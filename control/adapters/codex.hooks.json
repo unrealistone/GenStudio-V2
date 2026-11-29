@@ -1,0 +1,77 @@
+{
+  "hooks": {
+    "SessionStart": [
+      {
+        "hooks": [
+          {
+            "type": "command",
+            "command": "node \"$(git rev-parse --show-toplevel)/control/hook.cjs\" codex",
+            "commandWindows": "node \"$(git rev-parse --show-toplevel)/control/hook.cjs\" codex",
+            "timeout": 10,
+            "additionalContextLimit": 12000
+          }
+        ]
+      }
+    ],
+    "UserPromptSubmit": [
+      {
+        "hooks": [
+          {
+            "type": "command",
+            "command": "node \"$(git rev-parse --show-toplevel)/control/hook.cjs\" codex",
+            "commandWindows": "node \"$(git rev-parse --show-toplevel)/control/hook.cjs\" codex",
+            "timeout": 10
+          }
+        ]
+      }
+    ],
+    "PreToolUse": [
+      {
+        "hooks": [
+          {
+            "type": "command",
+            "command": "node \"$(git rev-parse --show-toplevel)/control/hook.cjs\" codex",
+            "commandWindows": "node \"$(git rev-parse --show-toplevel)/control/hook.cjs\" codex",
+            "timeout": 10
+          }
+        ]
+      }
+    ],
+    "Stop": [
+      {
+        "hooks": [
+          {
+            "type": "command",
+            "command": "node \"$(git rev-parse --show-toplevel)/control/hook.cjs\" codex",
+            "commandWindows": "node \"$(git rev-parse --show-toplevel)/control/hook.cjs\" codex",
+            "timeout": 10
+          }
+        ]
+      }
+    ],
+    "Interrupt": [
+      {
+        "hooks": [
+          {
+            "type": "command",
+            "command": "node \"$(git rev-parse --show-toplevel)/control/hook.cjs\" codex",
+            "commandWindows": "node \"$(git rev-parse --show-toplevel)/control/hook.cjs\" codex",
+            "timeout": 10
+          }
+        ]
+      }
+    ],
+    "SessionEnd": [
+      {
+        "hooks": [
+          {
+            "type": "command",
+            "command": "node \"$(git rev-parse --show-toplevel)/control/hook.cjs\" codex",
+            "commandWindows": "node \"$(git rev-parse --show-toplevel)/control/hook.cjs\" codex",
+            "timeout": 10
+          }
+        ]
+      }
+    ]
+  }
+}

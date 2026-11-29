@@ -1,0 +1,37 @@
+const { evaluate } = require("./core.cjs");
+const policy = require("./policy.json");
+function tests(evaluate,policy) {
+  const out=[];const run=(name,fn)=>{if(!fn())throw Error("FAIL "+name);out.push(name)};
+  const evt=(type,extra={})=>({session_id:"s",hook_event_name:type,...extra});
+  const step=(type,state,extra={},platform="claude")=>evaluate(evt(type,extra),state,policy,platform);
+  const stopped=step("SessionStart",null).state;
+  const proposal=(s,labels)=>step("Stop",s,{last_assistant_message:"Planı açıkladım.\nYetki kapsamı: "+labels}).state;
+  const grant=(labels,platform="claude")=>step("UserPromptSubmit",proposal(stopped,labels),{prompt:"GO",turn_id:"t1"},platform).state;
+  const call=(s,tool,input={},platform="claude",turn_id="t1")=>step("PreToolUse",s,{tool_name:tool,tool_input:input,turn_id},platform).allow;
+  run("no_go",()=>!call(stopped,"Read"));
+  run("quoted_go",()=>!step("UserPromptSubmit",proposal(stopped,"web araştırması"),{prompt:'"GO" nedir?'}).state.active);
+  run("missing_scope",()=>!step("UserPromptSubmit",stopped,{prompt:"go"}).state.active);
+  run("scoped_go",()=>!!step("UserPromptSubmit",proposal(stopped,"web araştırması"),{prompt:"BAŞLA"}).state.active);
+  run("multiple_calls",()=>{const s=grant("yerel çalışma");return call(s,"Bash")&&call(s,"Read")&&call(s,"Write",{file_path:"work/output.js"})});
+  run("wrong_scope",()=>!call(grant("web araştırması"),"Bash"));
+  run("web_denied",()=>!call(grant("yerel çalışma"),"WebSearch"));
+  run("web_allowed",()=>call(grant("web araştırması"),"WebSearch"));
+  run("message_denied",()=>!call(grant("yerel çalışma"),"SendMessage"));
+  run("message_allowed",()=>call(grant("iletişim"),"SendMessage"));
+  run("memory_denied",()=>!call(grant("yerel çalışma"),"Write",{file_path:"memory/new.md"}));
+  run("memory_allowed",()=>call(grant("yerel çalışma, kalıcı kayıt"),"Write",{file_path:"memory/new.md"}));
+  run("protected",()=>!call(grant("yerel çalışma"),"Write",{file_path:"RULES.md"})&&!call(grant("yerel çalışma"),"apply_patch",{command:"*** Update File: control/core.cjs\n+x"})&&!call(grant("yerel çalışma"),"Write",{file_path:"../RULES.md"}));
+  run("background",()=>!call(grant("yerel çalışma"),"Bash",{run_in_background:true}));
+  run("unknown",()=>!call(grant("yerel çalışma"),"unknown_tool"));
+  run("malformed",()=>!call(grant("yerel çalışma"),"Write",{})&&!evaluate({},stopped,policy,"claude").allow);
+  run("stop",()=>!call(step("Stop",grant("yerel çalışma"),{last_assistant_message:"Bitti."}).state,"Bash"));
+  run("reset",()=>!call(step("UserPromptSubmit",grant("yerel çalışma"),{prompt:"Bir şey soracağım."}).state,"Bash"));
+  run("turn_mismatch",()=>{let s=grant("yerel çalışma","codex");return call(s,"Bash",{},"codex","t1")&&!call(s,"Bash",{},"codex","t2")});
+  run("invalid_proposal",()=>!step("UserPromptSubmit",proposal(stopped,"yerel çalışma, bilinmeyen"),{prompt:"go"}).state.active);
+  run("revoke_on_interrupt",()=>!call(step("Interrupt",grant("yerel çalışma")).state,"Bash"));
+  run("compact",()=>call(step("SessionStart",grant("yerel çalışma"),{source:"compact"}).state,"Bash"));
+  run("delegation",()=>!call(grant("yerel çalışma"),"Agent")&&call(grant("alt ajan"),"Agent"));
+  run("coverage",()=>Object.keys(policy.rules).length===10&&Object.values(policy.rules).every(r=>(r.tests??[]).every(t=>out.includes(t))));
+  return out;
+}
+console.log(tests(evaluate, policy).length + ' test geçti');
