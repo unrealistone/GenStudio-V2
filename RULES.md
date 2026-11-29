@@ -46,3 +46,8 @@ Bu kurallar ana ajan, alt ajan ve diğer modeller için ortaktır. Her video tü
 ## 9. Kurallara uyum
 - Bu maddeler tavsiye değildir. Ajanlar bunları kendi inisiyatifleriyle değiştiremez, yorumlayarak esnetemez veya atlayamaz. Çelişki veya uygulanamayan kural varsa durumu açıkça bildir; sessizce ihlal etme.
 - Teknik olarak engellenebilen ihlaller için zorunlu mekanizmalar oluşturulması gerekir. Böyle bir mekanizma mevcut değilse veya uyumu garanti etmiyorsa bunu açıkça belirt. Yalnızca talimat dosyasının varlığını kesin uygulama garantisi olarak sunma.
+
+## 10. Model ve platform bağımsızlığı
+- GenStudio herhangi bir yapay zekâ modeline, sağlayıcısına veya ajan platformuna bağımlı olmayacak şekilde tasarlanır. Claude Code, Codex, Antigravity, Kimi ve gelecekte kullanılabilecek diğer sistemler zorunlu veya ayrıcalıklı değildir.
+- Genel kurallar, yetenekler, video türlerine özel yöntemler ve üretim altyapısı ortak tutulur. Modele veya platforma özgü bağlantı ve uyumluluk dosyaları ayrı tutulur; ortak kuralların yerine geçmez.
+- Model veya platform değiştiğinde sistemin tamamını yeniden kurmayı gerektiren bağımlılıklar oluşturma. Bir platformun desteklemediği işlevleri veya kural uygulama mekanizmalarını açıkça belirt; uyumluluğu doğrulamadan varmış gibi gösterme.
