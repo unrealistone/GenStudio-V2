@@ -17,6 +17,8 @@ try {
   event=JSON.parse(fs.readFileSync(0,"utf8"));
   if(typeof event.session_id!=="string"||!event.session_id.trim())throw Error("Oturum kimliği eksik");
   const rules=fs.readFileSync(path.join(root,"RULES.md"),"utf8");
+  // Generated Codex instructions must match the canonical rules before any grant.
+  if(platform==="codex" && fs.readFileSync(path.join(root,"AGENTS.md"),"utf8")!=="# GenStudio\n\nOturum başında aşağıdaki ortak kurallar otomatik olarak geçerlidir. Başlatma izni verilmeden araştırma veya üretim işlemi yapma. Kuralları okumak izin değildir. Yetki denetiminin çalışmadığı bir ortamı doğrulanmış sayma.\n\n"+rules.trimEnd()+"\n")throw Error("AGENTS.md ortak kurallarla eşleşmiyor");
   const policyRaw=fs.readFileSync(path.join(__dirname,"policy.json"),"utf8");
   const policy=JSON.parse(policyRaw);
   const fingerprint=hash(rules+"\0"+policyRaw+"\0"+fs.readFileSync(path.join(__dirname,"core.cjs"),"utf8")+"\0"+fs.readFileSync(__filename,"utf8"));
@@ -40,8 +42,8 @@ try {
   }
   if(!verdict.allow){process.stderr.write("GenStudio: "+verdict.reason);process.exitCode=2;}
   else if(verdict.context==="rules"){
-    const protocol="\n\n# Yetki akışı\nKurallar otomatik yüklendi; ayrı dosya okuma çağrısı gerekmez. İşlem önerisini kullanıcıyla netleştir. Üzerinde anlaşılmış işlemin kısa açıklamasından sonra, yalnız gereken yetkileri şu biçimde son satırda bildir: Yetki kapsamı: dosya okuma, web araştırması, yerel çalışma, alt ajan, iletişim, kalıcı kayıt. Örnek liste tüm yetkileri istemen gerektiği anlamına gelmez. Kullanıcı yalnız GO/BAŞLA yazınca o kapsam açılır. Yerel çalışma dosya okuma ve uygulama araçlarını kapsar; web ve kalıcı kayıt ayrı yetkilerdir. Tanımsız aracı, yetkiyi veya kapsamı başka yöntemle aşma. Gerekli yetenekler mevcut değilse işe başlamadan açıkla. İşlem sonunda varsa kalan sorunları kısa bildir. Kural ihlalini düzeltmek için yeni iş başlatma.";
-    console.log(JSON.stringify({hookSpecificOutput:{hookEventName:"SessionStart",additionalContext:rules+protocol}}));
+    const protocol="\n\n# Yetki akışı\nGenStudio başlangıç denetimi çalıştı. Ortak kurallar proje giriş dosyasından yüklenir; ayrı dosya okuma çağrısı gerekmez. İşlem önerisini kullanıcıyla netleştir. Üzerinde anlaşılmış işlemin kısa açıklamasından sonra, yalnız gereken yetkileri şu biçimde son satırda bildir: Yetki kapsamı: dosya okuma, web araştırması, yerel çalışma, alt ajan, iletişim, kalıcı kayıt. Örnek liste tüm yetkileri istemen gerektiği anlamına gelmez. Kullanıcı yalnız GO/BAŞLA yazınca o kapsam açılır. Yerel çalışma dosya okuma ve uygulama araçlarını kapsar; web ve kalıcı kayıt ayrı yetkilerdir. Tanımsız aracı, yetkiyi veya kapsamı başka yöntemle aşma. Gerekli yetenekler mevcut değilse işe başlamadan açıkla. İşlem sonunda varsa kalan sorunları kısa bildir. Kural ihlalini düzeltmek için yeni iş başlatma.";
+    console.log(JSON.stringify({hookSpecificOutput:{hookEventName:"SessionStart",additionalContext:(event.source==="compact"?rules:"GenStudio başlangıç denetimi çalıştı.")+protocol}}));
   } else if(verdict.context) {
     console.log(JSON.stringify({hookSpecificOutput:{hookEventName:"UserPromptSubmit",additionalContext:contextText[verdict.context]}}));
   } else if(type==="Stop")console.log("{}");
