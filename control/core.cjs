@@ -136,4 +136,10 @@ function adaptAntigravityEvent(raw,state,transcriptInfo={}) {
   return {event:{session_id,hook_event_name:name},skip:false};
 }
 
-module.exports = { evaluate, adaptAntigravityEvent };
+function buildRuleReminder(rulesText) {
+  const clean=typeof rulesText==="string"?rulesText.replace(/\r\n/g,"\n").trim():"";
+  if(!clean)return "";
+  return "[GenStudio Zorunlu Kural Kontrolü]\nCevap veya çıktı vermeden önce aşağıdaki güncel kuralların TAMAMINI (sonradan eklenenler dahil) tek tek kontrol et. Varsayım, peşin hüküm, gereksiz uzunluk, doğrulanmamış iddia veya kapsam aşımı varsa göndermeden düzelt; iç kontrolünü kullanıcıya dökme.\n\n"+clean;
+}
+
+module.exports = { evaluate, adaptAntigravityEvent, buildRuleReminder };

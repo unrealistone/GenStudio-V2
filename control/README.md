@@ -4,7 +4,7 @@ Tek ortak kontrol: `policy.json` yetki sınıfları ve RULES.md maddelerine kar�
 
 ## İşlem akışı
 
-Ajan kullanıcıyla anlaşılmış işlem ve gerekli yetkileri kısa açıklamadan sonra son satırda `Yetki kapsamı: ...` olarak belirtir. İzin isimleri policy.json'da tanımlıdır. Kullanıcı ayrı bir mesajda GO veya BAŞLA yazar. Aynı turdaki onaylanmış sınıflara ait gerekli alt işlemler tekrar onay istemeden denetimden geçer. Normal kullanıcı mesajı, oturum sonu ve kesinti izni kapatır. Kural/politika değişikliği önceki izni geçersiz kılar. Yerel oturum durumu kullanıcıya ait geçici yetki kaydıdır; konuşma içeriği veya öğrenilen bilgi saklamaz.
+Ajan kullanıcıyla anlaşılmış işlem ve gerekli yetkileri kısa açıklamadan sonra son satırda `Yetki kapsamı: ...` olarak belirtir. İzin isimleri policy.json'da tanımlıdır. Kullanıcı ayrı bir mesajda GO veya BAŞLA yazar. Aynı turdaki onaylanmış sınıflara ait gerekli alt işlemler tekrar onay istemeden denetimden geçer. Normal kullanıcı mesajı, oturum sonu ve kesinti izni kapatır. Kural/politika değişikliği önceki izni geçersiz kılar. Her yeni kullanıcı turunda güncel `RULES.md` kuralları (sonradan eklenenler dahil) cevap öncesi kontrol için otomatik enjekte edilir. Yerel oturum durumu kullanıcıya ait geçici yetki kaydıdır; konuşma içeriği veya öğrenilen bilgi saklamaz.
 
 ## Platform bağlantısı
 

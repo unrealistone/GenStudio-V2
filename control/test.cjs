@@ -1,4 +1,4 @@
-const { evaluate, adaptAntigravityEvent } = require("./core.cjs");
+const { evaluate, adaptAntigravityEvent, buildRuleReminder } = require("./core.cjs");
 const policy = require("./policy.json");
 function tests(evaluate,policy) {
   const out=[];const run=(name,fn)=>{if(!fn())throw Error("FAIL "+name);out.push(name)};
@@ -88,6 +88,11 @@ function tests(evaluate,policy) {
       &&!call(s,"WriteFile",{path:"RULES.md"},"kimi")
       &&!call(s,"SearchWeb",{query:"test"},"kimi")
       &&call(sw,"SearchWeb",{query:"test"},"kimi");
+  });
+  run("dynamic_rule_reminder",()=>{
+    const sample="# Kurallar\r\n## 1. İlk\r\n- A\r\n## 11. Sonradan eklenen kural\r\n- B";
+    const out=buildRuleReminder(sample);
+    return out.includes("Zorunlu Kural Kontrolü")&&out.includes("11. Sonradan eklenen kural")&&!out.includes("\r");
   });
   run("coverage",()=>Object.keys(policy.rules).length===10&&Object.values(policy.rules).every(r=>(r.tests??[]).every(t=>out.includes(t))));
   return out;

@@ -177,7 +177,8 @@
         "shell_protected_denied",
         "shell_state_denied",
         "config_change_denied",
-        "shell_escalation_denied"
+        "shell_escalation_denied",
+        "dynamic_rule_reminder"
       ],
       "limit": "not an OS security boundary"
     },

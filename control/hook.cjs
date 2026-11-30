@@ -2,7 +2,7 @@ const fs = require("node:fs");
 const os = require("node:os");
 const path = require("node:path");
 const crypto = require("node:crypto");
-const { evaluate, adaptAntigravityEvent } = require("./core.cjs");
+const { evaluate, adaptAntigravityEvent, buildRuleReminder } = require("./core.cjs");
 const root = path.resolve(__dirname,"..");
 const platform = process.argv[2];
 let rawEvent={}, event={}, statePath;
@@ -86,6 +86,7 @@ try {
       fs.renameSync(temp,statePath);
     }
   }
+  const ruleReminder=buildRuleReminder(rules);
   if(platform==="antigravity"){
     if(rawType==="PreToolUse"){
       console.log(JSON.stringify(verdict.allow?{decision:"allow"}:{decision:"deny",reason:"GenStudio: "+verdict.reason}));
@@ -93,7 +94,7 @@ try {
       console.log(JSON.stringify({injectSteps:[{systemMessage:{systemMessage:"GenStudio başlangıç denetimi çalıştı."+protocol}}]}));
     } else if(rawType==="PreInvocation"){
       if(!verdict.allow)console.log(JSON.stringify({injectSteps:[{errorMessage:{userMessage:"GenStudio: "+verdict.reason}}],terminationBehavior:"terminate"}));
-      else if(verdict.context)console.log(JSON.stringify({injectSteps:[{systemMessage:{systemMessage:contextText[verdict.context]}}]}));
+      else if(verdict.context)console.log(JSON.stringify({injectSteps:[{systemMessage:{systemMessage:contextText[verdict.context]+"\n\n"+ruleReminder}}]}));
       else console.log("{}");
     } else {
       console.log("{}");
@@ -104,7 +105,7 @@ try {
   else if(verdict.context==="rules"){
     console.log(JSON.stringify({hookSpecificOutput:{hookEventName:"SessionStart",additionalContext:(event.source==="compact"?rules:"GenStudio başlangıç denetimi çalıştı.")+protocol}}));
   } else if(verdict.context) {
-    console.log(JSON.stringify({hookSpecificOutput:{hookEventName:"UserPromptSubmit",additionalContext:contextText[verdict.context]}}));
+    console.log(JSON.stringify({hookSpecificOutput:{hookEventName:"UserPromptSubmit",additionalContext:contextText[verdict.context]+"\n\n"+ruleReminder}}));
   } else if(type==="Stop")console.log("{}");
 } catch(e){
   const evName=platform==="antigravity"?rawEvent.hookEventName:event.hook_event_name;
