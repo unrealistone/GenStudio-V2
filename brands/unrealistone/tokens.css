@@ -1,0 +1,23 @@
+/* UNREALISTONE Brand Tokens — import into HyperFrames / Motion-Kit / Map-Kit scenes */
+:root {
+  --gs-bg: #F2ECE1;
+  --gs-bg-dark: #16181A;
+  --gs-surface: #E5DCCB;
+  --gs-surface-dark: #212529;
+  --gs-ink: #1B1A18;
+  --gs-ink-dark: #F0EAE0;
+  --gs-muted: #5E584E;
+  --gs-muted-dark: #A7A196;
+  --gs-accent: #A83E2B;
+  --gs-accent-secondary: #244C66;
+  --gs-font-display: "Playfair Display", Georgia, "Times New Roman", serif;
+  --gs-font-body: "Inter", "Segoe UI", system-ui, -apple-system, sans-serif;
+  --gs-font-mono: "JetBrains Mono", Consolas, monospace;
+}
+
+.theme-dark {
+  --gs-bg: var(--gs-bg-dark);
+  --gs-surface: var(--gs-surface-dark);
+  --gs-ink: var(--gs-ink-dark);
+  --gs-muted: var(--gs-muted-dark);
+}

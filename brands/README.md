@@ -5,6 +5,9 @@ Her YouTube kanalı, sosyal medya hesabı veya müşteri işi kendi klasöründe
 ```text
 brands/
 ├── _template/BRAND.md       # Yeni kanal veya müşteri için başlangıç şablonu
+├── unrealistone/            # Ana kanal (UNREALISTONE) profili ve CSS tokenları
+│   ├── BRAND.md
+│   └── tokens.css
 └── <kanal-veya-musteri>/
     ├── BRAND.md             # Kilitli görsel kimlik, anlatım dili ve yasaklar
     └── references/          # Onaylı stil/karakter referans görselleri (isteğe bağlı)
