@@ -1,0 +1,9 @@
+# Projeyi sürdürme
+
+Ortak kurallar `../RULES.md` ile geçerlidir. Bir proje dizini ham kaynakları, düzenlenebilir kurgu dosyalarını, üretilen varlıkları ve `project-state/` içindeki değişmez aşama kayıtlarını birlikte taşır. Dizin kullanıcıya ait depolamada tutulur, bu repoda video dosyası biriktirilmez. Her ortamda erişilen proje dizini aynı proje olmalıdır. Sağlayıcıya özgü aktarım ve yetkilendirme bu araç tarafından yapılmaz.
+
+Yetkilendirilmiş iş kapsamında ajan, Python 3.11+ ile `python projects/project.py <proje-dizini> resume` çalıştırarak son tamamlanan işi, sıradaki işi ve gerekli dosyaları okur. İşlem tamamlanınca `python projects/project.py <proje-dizini> checkpoint --parent <son-kayit-id-veya-none> --type <video-turu> --done <tamamlanan-is> --next <sonraki-is> --file <goreli-dosya-yolu>` çağrısıyla kayıt oluşturur. `--file` gerektiği kadar tekrar edilebilir; önceki dosyalar korunur. Kurgu ve çıktıların yeni sürümlerini farklı dosya adlarıyla kaydet; kaynakları değiştirme. Onaylı proje brieﬁ, zaman çizelgesi, metin, ses ve varlıklar gerektiğinde göreli dosya olarak kayda dahil edilir. Bir sonraki işin kaydedilmesi onun başlatılmasına izin vermez; GO/BAŞLA izni taşınmaz. Proje aşama kaydı genel kural veya kalıcı öğrenme kaydı değildir.
+
+Eksik, değişmiş dosya, eski aşamadan kayıt veya ayrışan geçmiş tespit edilirse hiçbir sürümü ezme. Aktarımın tamamlanmasını bekle; çakışma varsa kullanıcıya bildir. Aynı anda aynı projeye yazma. Bu araç bulut sağlayıcısının eşzamanlı yazma kilidi veya otomatik senkronizasyonu değildir. Bulut aktarımı ayrıca doğrulanmalıdır. Dosya doğrulaması tüm kayıtlı varlıkları okur; büyük projelerde işlem süresini hesaba kat.
+
+Test: `python projects/test_project.py` (FFmpeg ve FFprobe gerektirir). Test geçici klasörlerde gerçek bir video oluşturur, keser, başka çalışma dizininde sürdürür; eksik/bozuk varlık ve çakışma durumlarını sınar. Gerçek bulut erişim testi yerine geçmez.
