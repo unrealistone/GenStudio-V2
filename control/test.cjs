@@ -7,7 +7,7 @@ function tests(evaluate,policy) {
   const stopped=step("SessionStart",null).state;
   const proposal=(s,labels)=>step("Stop",s,{last_assistant_message:"Planı açıkladım.\nYetki kapsamı: "+labels}).state;
   const grant=(labels,platform="claude")=>step("UserPromptSubmit",proposal(stopped,labels),{prompt:"GO",turn_id:"t1"},platform).state;
-  const call=(s,tool,input={},platform="claude",turn_id="t1")=>step("PreToolUse",s,{tool_name:tool,tool_input:input,turn_id},platform).allow;
+  const call=(s,tool,input=tool==="Bash"?{command:"ffmpeg -version"}:{},platform="claude",turn_id="t1")=>step("PreToolUse",s,{tool_name:tool,tool_input:input,turn_id},platform).allow;
   run("no_go",()=>!call(stopped,"Read"));
   run("quoted_go",()=>!step("UserPromptSubmit",proposal(stopped,"web araştırması"),{prompt:'"GO" nedir?'}).state.active);
   run("missing_scope",()=>!step("UserPromptSubmit",stopped,{prompt:"go"}).state.active);
@@ -26,11 +26,22 @@ function tests(evaluate,policy) {
   run("malformed",()=>!call(grant("yerel çalışma"),"Write",{})&&!evaluate({},stopped,policy,"claude").allow);
   run("stop",()=>!call(step("Stop",grant("yerel çalışma"),{last_assistant_message:"Bitti."}).state,"Bash"));
   run("reset",()=>!call(step("UserPromptSubmit",grant("yerel çalışma"),{prompt:"Bir şey soracağım."}).state,"Bash"));
-  run("turn_mismatch",()=>{let s=grant("yerel çalışma","codex");return call(s,"Bash",{},"codex","t1")&&!call(s,"Bash",{},"codex","t2")});
+  run("turn_mismatch",()=>{let s=grant("yerel çalışma","codex");return call(s,"Bash",{command:"ffmpeg -version"},"codex","t1")&&!call(s,"Bash",{command:"ffmpeg -version"},"codex","t2")});
   run("invalid_proposal",()=>!step("UserPromptSubmit",proposal(stopped,"yerel çalışma, bilinmeyen"),{prompt:"go"}).state.active);
   run("revoke_on_interrupt",()=>!call(step("Interrupt",grant("yerel çalışma")).state,"Bash"));
   run("compact",()=>call(step("SessionStart",grant("yerel çalışma"),{source:"compact"}).state,"Bash"));
   run("delegation",()=>!call(grant("yerel çalışma"),"Agent")&&call(grant("alt ajan"),"Agent"));
+  run("shell_web_denied",()=>!call(grant("yerel çalışma"),"Bash",{command:"curl https://example.com"}));
+  run("shell_web_allowed",()=>call(grant("yerel çalışma, web araştırması"),"Bash",{command:"curl https://example.com"}));
+  run("shell_protected_denied",()=>!call(grant("yerel çalışma"),"Bash",{command:"node -e \"require('fs').writeFileSync('RULES.md','test')\""}));
+  run("shell_background_denied",()=>!call(grant("yerel çalışma"),"Bash",{command:"sleep 100 &"}));
+  run("shell_regular_allowed",()=>call(grant("yerel çalışma"),"Bash",{command:"ffmpeg -version && node --version"}));
+  run("shell_quoted_ampersand",()=>call(grant("yerel çalışma"),"Bash",{command:"ffmpeg -metadata title='A & B' output.mp4"}));
+  run("shell_state_denied",()=>!call(grant("yerel çalışma"),"Bash",{command:"rm ~/.genstudio/sessions/state.json"}));
+  run("shell_escalation_denied",()=>!call(grant("yerel çalışma"),"Bash",{command:"ffmpeg -version",dangerouslyDisableSandbox:true}));
+  run("shell_missing_denied",()=>!call(grant("yerel çalışma"),"Bash",{}));
+  run("config_change_denied",()=>!step("ConfigChange",grant("yerel çalışma")).allow);
+  run("skill_shell",()=>step("PreSkillShellCommand",grant("yerel çalışma"),{tool_input:{command:"ffmpeg -version"}}).allow&&!step("PreSkillShellCommand",grant("yerel çalışma"),{tool_input:{command:"curl https://example.com"}}).allow);
   run("coverage",()=>Object.keys(policy.rules).length===10&&Object.values(policy.rules).every(r=>(r.tests??[]).every(t=>out.includes(t))));
   return out;
 }

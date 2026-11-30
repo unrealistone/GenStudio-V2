@@ -107,7 +107,44 @@
           }
         ]
       }
+    ],
+    "ConfigChange": [
+      {
+        "hooks": [
+          {
+            "type": "command",
+            "command": "node",
+            "args": [
+              "${CLAUDE_PROJECT_DIR}/control/hook.cjs",
+              "claude"
+            ],
+            "timeout": 10,
+            "onFailure": "block"
+          }
+        ]
+      }
     ]
   },
-  "autoMemoryEnabled": false
+  "autoMemoryEnabled": false,
+  "permissions": {
+    "deny": [
+      "Edit(/RULES.md)",
+      "Edit(/RULES.md/**)",
+      "Edit(/CLAUDE.md)",
+      "Edit(/CLAUDE.md/**)",
+      "Edit(/AGENTS.md)",
+      "Edit(/AGENTS.md/**)",
+      "Edit(/control)",
+      "Edit(/control/**)",
+      "Edit(/.git)",
+      "Edit(/.git/**)",
+      "Edit(/.claude)",
+      "Edit(/.claude/**)",
+      "Edit(/.codex)",
+      "Edit(/.codex/**)",
+      "Edit(/.genstudio)",
+      "Edit(/.genstudio/**)",
+      "Edit(~/.genstudio/**)"
+    ]
+  }
 }

@@ -27,6 +27,34 @@ function writePaths(name,input) {
   return typeof p==="string"&&p.trim()?[p]:[];
 }
 
+
+// Explicit command guard, not OS isolation. Hidden program side effects are not inspected.
+function explicitShellViolation(command,scopes,policy) {
+  if(typeof command!=="string"||!command.trim())return "Komut doğrulanamadı.";
+  const normalized=command.replace(/\\/g,"/");
+  for(const item of policy.protected){
+    const escaped=item.split(".").join("\\.");
+    if(new RegExp("(?:^|[^a-z0-9_.-])"+escaped+"(?:$|[^a-z0-9_.-])","i").test(normalized))
+      return "Korunan dosyaya kabuk üzerinden erişilemez. Okuma gerekiyorsa dosya okuma aracını kullan.";
+  }
+  if(!scopes.includes("memory")&&/(?:^|[\/\s"'=])(?:memory|memories|learned|learning)(?:[\/\s"'=]|$)/i.test(normalized))
+    return "Kalıcı kayıt yetkisi yok.";
+  if(!scopes.includes("web")&&/(?:\b(?:https?|ftp):\/\/|\b(?:curl|wget|Invoke-WebRequest|Invoke-RestMethod|iwr|irm|rclone|gwscli|ssh|scp)\b|\b(?:git\s+(?:fetch|pull|push|clone)|(?:npm|pnpm|yarn)\s+(?:install|add|publish)|pip(?:3)?\s+install)\b)/i.test(command))
+    return "Açık ağ işlemi için ayrı web yetkisi gerekir.";
+  let quote="",escaped=false;
+  for(let i=0;i<command.length;i++){
+    const ch=command[i];
+    if(escaped){escaped=false;continue;}
+    if(ch==="\\"&&quote!=="'"){escaped=true;continue;}
+    if(quote){if(ch===quote)quote="";continue;}
+    if(ch==="'"||ch==='"'){quote=ch;continue;}
+    if(ch==="&"&&command[i+1]==="&"){i++;continue;}
+    if(ch==="&"&&command[i-1]!==">"&&command[i+1]!==">")return "Arka plan veya dolaylı kabuk işlemi yetkilendirilmedi.";
+  }
+  if(/\b(?:nohup|disown|Start-Job|Start-Process|setsid)\b/i.test(command))return "Arka plan işlemi yetkilendirilmedi.";
+  return null;
+}
+
 function evaluate(event,state,policy,platform) {
   const empty={pending:[],active:null};
   const deny=(reason,next=state)=>({allow:false,reason,state:next});
@@ -36,6 +64,7 @@ function evaluate(event,state,policy,platform) {
   const type=event.hook_event_name;
   if(type==="SessionStart")return allow(event.source==="compact"?state:empty,"rules");
   if(["SessionEnd","Interrupt","StopFailure"].includes(type))return allow(empty);
+  if(type==="ConfigChange")return deny("GenStudio çalışırken yapılandırma değiştirilemez.");
   if(type==="Stop")return allow({pending:parseScope(event.last_assistant_message,policy),active:null});
   if(type==="UserPromptSubmit"){
     if(typeof event.prompt!=="string")return deny("Kullanıcı mesajı doğrulanamadı.",empty);
@@ -54,6 +83,11 @@ function evaluate(event,state,policy,platform) {
   if(!(scopes.includes(category)||(category==="read"&&scopes.includes("work"))))return deny("Araç onaylanan işlemin dışında.");
   const input=event.tool_input??{};
   if(input.run_in_background===true||input.background===true)return deny("Oturum dışına taşan arka plan işlemi onaylanmadı.");
+  if(["Bash","PowerShell","exec_command","shell_command"].includes(name)){
+    if(input.dangerouslyDisableSandbox===true||input.sandbox_permissions==="require_escalated")return deny("Denetim dışı komut çalıştırılamaz.");
+    const violation=explicitShellViolation(input.command,scopes,policy);
+    if(violation)return deny(violation);
+  }
   if(policy.directWrites.includes(name)){
     const paths=writePaths(name,input);
     if(!paths.length)return deny("Yazılacak dosya doğrulanamadı.");

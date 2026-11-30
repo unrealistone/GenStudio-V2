@@ -85,7 +85,12 @@
         "reset",
         "turn_mismatch",
         "stop",
-        "background"
+        "background",
+        "shell_background_denied",
+        "shell_regular_allowed",
+        "shell_quoted_ampersand",
+        "shell_missing_denied",
+        "skill_shell"
       ]
     },
     "2": {
@@ -114,7 +119,9 @@
       "method": "web_scope_and_behavior",
       "tests": [
         "web_denied",
-        "web_allowed"
+        "web_allowed",
+        "shell_web_denied",
+        "shell_web_allowed"
       ],
       "limit": "only intercepted tools"
     },
@@ -135,7 +142,11 @@
       "tests": [
         "protected",
         "unknown",
-        "malformed"
+        "malformed",
+        "shell_protected_denied",
+        "shell_state_denied",
+        "config_change_denied",
+        "shell_escalation_denied"
       ],
       "limit": "not an OS security boundary"
     },
