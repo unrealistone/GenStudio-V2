@@ -18,7 +18,7 @@ try {
   if(typeof event.session_id!=="string"||!event.session_id.trim())throw Error("Oturum kimliği eksik");
   const rules=fs.readFileSync(path.join(root,"RULES.md"),"utf8");
   // Generated Codex instructions must match the canonical rules before any grant.
-  if(platform==="codex" && fs.readFileSync(path.join(root,"AGENTS.md"),"utf8")!=="# GenStudio\n\nOturum başında aşağıdaki ortak kurallar otomatik olarak geçerlidir. Başlatma izni verilmeden araştırma veya üretim işlemi yapma. Kuralları okumak izin değildir. Yetki denetiminin çalışmadığı bir ortamı doğrulanmış sayma.\n\n"+rules.trimEnd()+"\n")throw Error("AGENTS.md ortak kurallarla eşleşmiyor");
+  if(platform==="codex" && fs.readFileSync(path.join(root,"AGENTS.md"),"utf8")!=="# GenStudio\n\nOturum başında aşağıdaki ortak kurallar otomatik olarak geçerlidir. Başlatma izni verilmeden araştırma veya üretim işlemi yapma. Kuralları okumak izin değildir. Yetki denetiminin çalışmadığı bir ortamı doğrulanmış sayma.\n\nVideo projelerinde, kullanıcının belirttiği Google Drive proje klasörünü doğrudan çalışma dizini olarak kullan. İşe başlama yetkisi verildikten sonra projects/README.md talimatlarını ve varsa proje klasöründeki PROJECT.md dosyasını oku. İş tamamlanınca proje durumunu aynı klasörde kaydet; yeni işe başlama izni taşınmaz. Klasör erişilemiyorsa başka yerde yeni kopya açıp eşitlendiğini iddia etme.\n\n"+rules.trimEnd()+"\n")throw Error("AGENTS.md ortak kurallarla eşleşmiyor");
   const policyRaw=fs.readFileSync(path.join(__dirname,"policy.json"),"utf8");
   const policy=JSON.parse(policyRaw);
   const fingerprint=hash(rules+"\0"+policyRaw+"\0"+fs.readFileSync(path.join(__dirname,"core.cjs"),"utf8")+"\0"+fs.readFileSync(__filename,"utf8"));

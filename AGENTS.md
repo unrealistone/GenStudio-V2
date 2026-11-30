@@ -2,6 +2,8 @@
 
 Oturum başında aşağıdaki ortak kurallar otomatik olarak geçerlidir. Başlatma izni verilmeden araştırma veya üretim işlemi yapma. Kuralları okumak izin değildir. Yetki denetiminin çalışmadığı bir ortamı doğrulanmış sayma.
 
+Video projelerinde, kullanıcının belirttiği Google Drive proje klasörünü doğrudan çalışma dizini olarak kullan. İşe başlama yetkisi verildikten sonra projects/README.md talimatlarını ve varsa proje klasöründeki PROJECT.md dosyasını oku. İş tamamlanınca proje durumunu aynı klasörde kaydet; yeni işe başlama izni taşınmaz. Klasör erişilemiyorsa başka yerde yeni kopya açıp eşitlendiğini iddia etme.
+
 # Değişmez genel ajan kuralları
 
 Bu kurallar ana ajan, alt ajan ve diğer modeller için ortaktır. Her video türünde, her konu ve oturumda geçerlidir. Video türüne özel kurallar, skill'ler, araç talimatları ve ajanların kendi tercihleri bu kuralları geçersiz kılamaz. Kullanıcı açıkça onaylamadıkça kurallar değiştirilemez, çıkarılamaz veya esnetilemez.

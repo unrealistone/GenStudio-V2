@@ -1,9 +1,25 @@
-# Projeyi sürdürme
+# Ortak video projeleri
 
-Ortak kurallar `../RULES.md` ile geçerlidir. Bir proje dizini ham kaynakları, düzenlenebilir kurgu dosyalarını, üretilen varlıkları ve `project-state/` içindeki değişmez aşama kayıtlarını birlikte taşır. Dizin kullanıcıya ait depolamada tutulur, bu repoda video dosyası biriktirilmez. Her ortamda erişilen proje dizini aynı proje olmalıdır. Sağlayıcıya özgü aktarım ve yetkilendirme bu araç tarafından yapılmaz.
+Genel kurallar her zaman geçerlidir. Google Drive dosya senkronizasyonu için kullanılır; GitHub yalnızca GenStudio'nun ortak kurallarını ve araçlarını taşır. Ayrı senkronizasyon yazılımı veya ücretli hizmet gerekmez.
 
-Yetkilendirilmiş iş kapsamında ajan, Python 3.11+ ile `python projects/project.py <proje-dizini> resume` çalıştırarak son tamamlanan işi, sıradaki işi ve gerekli dosyaları okur. İşlem tamamlanınca `python projects/project.py <proje-dizini> checkpoint --parent <son-kayit-id-veya-none> --type <video-turu> --done <tamamlanan-is> --next <sonraki-is> --file <goreli-dosya-yolu>` çağrısıyla kayıt oluşturur. `--file` gerektiği kadar tekrar edilebilir; önceki dosyalar korunur. Kurgu ve çıktıların yeni sürümlerini farklı dosya adlarıyla kaydet; kaynakları değiştirme. Onaylı proje brieﬁ, zaman çizelgesi, metin, ses ve varlıklar gerektiğinde göreli dosya olarak kayda dahil edilir. Bir sonraki işin kaydedilmesi onun başlatılmasına izin vermez; GO/BAŞLA izni taşınmaz. Proje aşama kaydı genel kural veya kalıcı öğrenme kaydı değildir.
+## Çalışma klasörü
 
-Eksik, değişmiş dosya, eski aşamadan kayıt veya ayrışan geçmiş tespit edilirse hiçbir sürümü ezme. Aktarımın tamamlanmasını bekle; çakışma varsa kullanıcıya bildir. Aynı anda aynı projeye yazma. Bu araç bulut sağlayıcısının eşzamanlı yazma kilidi veya otomatik senkronizasyonu değildir. Bulut aktarımı ayrıca doğrulanmalıdır. Dosya doğrulaması tüm kayıtlı varlıkları okur; büyük projelerde işlem süresini hesaba kat.
+- Google Drive > GenStudio Projects > ilgili video projesi. Kullanıcı mevcut bir Drive proje klasörü belirtirse doğrudan onu kullan; taşıma veya kopyalama yapma.
+- Ev ve iş bilgisayarında aynı Google hesabındaki Drive for desktop klasörünü kullan. Sürücü harfi ve tam dosya yolu cihaza göre farklı olabilir. Belirli bir sürücü harfini varsayma.
+- Ham görüntüler, sesler, metinler, düzenlenebilir kurgu dosyaları, çıktılar ve PROJECT.md ilgili video klasöründe kalır. Mümkün olduğunda proje içi göreli dosya yollarını kullan. Düzenleme yazılımı mutlak yol gerektiriyorsa yalnızca gerekli kaynakları yeniden bağla.
+- Ajan, proje dışında geçici çalışma alanı kullanmak zorundaysa kalıcı dosyaları iş bitiminde aynı Drive klasörüne kaydetmeli; eşitlenmeden cihaz değiştirilmemeli. Drive'ın eşitlemesi tamamlanmadan tamamlandı deme. Aynı projeyi iki cihazda eşzamanlı düzenleme. Ham kaynakları koru; düzenlenebilir dosyaların önceki sürümlerini gerektiğinde sakla.
+- iPad veya bağımsız bulut ortamı aynı Drive klasörüne okuma ve yazma erişimi sağlayabiliyorsa bu klasörü kullanır. Erişim yoksa projeye devam edebildiğini iddia etme. Google Drive bağlantısının bulunması tek başına video dosyalarını işleme veya geri kaydetme yeteneğini kanıtlamaz.
 
-Test: `python projects/test_project.py` (FFmpeg ve FFprobe gerektirir). Test geçici klasörlerde gerçek bir video oluşturur, keser, başka çalışma dizininde sürdürür; eksik/bozuk varlık ve çakışma durumlarını sınar. Gerçek bulut erişim testi yerine geçmez.
+## Kaldığın yerden devam etme
+
+Yetki verildikten sonra proje klasöründeki PROJECT.md dosyasını ve gerekli mevcut dosyaları incele. PROJECT.md yoksa ilk yetkilendirilmiş çalışma sırasında oluştur. Bu dosya sohbet dökümü veya genel hafıza değildir. Yalnızca sonraki ajanın işi sürdürebilmesi için gereken güncel proje bilgisini içerir:
+
+- Video türü ve kullanıcının onayladığı brief (veya dosya yolu).
+- Mevcut aşama ve tamamlanan işler.
+- Kullanılan kaynakların, düzenlenebilir kurgu dosyasının ve son çıktının proje içindeki yolları.
+- Kullanıcının bu video için onayladığı kararlar.
+- Eksik kalan işler ve sıradaki adım.
+
+Yetkilendirilmiş aşama tamamlandığında PROJECT.md dosyasını aynı klasörde güncelle. Başka cihaz veya başka ajan aynı dosyayı okuyarak devam eder. Önceki GO/BAŞLA izni taşınmaz. Genel kurallarda değişiklik ve kalıcı öğrenme ayrı onaya tabidir. Proje ilerlemesi kaydedilirken yeni üretim aşaması kendiliğinden başlatılmaz.
+
+Google Drive for desktop resmi bilgi: https://support.google.com/drive/answer/13401938
