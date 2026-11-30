@@ -1,0 +1,121 @@
+[
+  {
+    "repo": "iart-ai/kinetic-typography-skills",
+    "license": "MIT",
+    "category": "kinetic-typography",
+    "files": [
+      "kinetic-typography/kinetic-typography.md"
+    ]
+  },
+  {
+    "repo": "iart-ai/map-animation-skills",
+    "license": "MIT",
+    "category": "map-animation",
+    "files": [
+      "map-animation/map-animation.md"
+    ]
+  },
+  {
+    "repo": "iart-ai/explainer-video-skills",
+    "license": "MIT",
+    "category": "explainer-video",
+    "files": [
+      "explainer-video/diagram-animation.md",
+      "explainer-video/explainer-video.md",
+      "explainer-video/isometric-animation.md",
+      "explainer-video/whiteboard-animation.md",
+      "explainer-video/wrapped-video.md"
+    ]
+  },
+  {
+    "repo": "iart-ai/data-animation-skills",
+    "license": "MIT",
+    "category": "data-animation",
+    "files": [
+      "data-animation/animated-infographic.md",
+      "data-animation/chart-animation.md",
+      "data-animation/presentation-video.md"
+    ]
+  },
+  {
+    "repo": "iart-ai/b-roll-skills",
+    "license": "MIT",
+    "category": "b-roll-talking-head",
+    "files": [
+      "b-roll-talking-head/talking-head-b-roll.md"
+    ]
+  },
+  {
+    "repo": "iart-ai/lower-thirds-skills",
+    "license": "MIT",
+    "category": "lower-thirds",
+    "files": [
+      "lower-thirds/lower-thirds.md"
+    ]
+  },
+  {
+    "repo": "iart-ai/tiktok-video-skills",
+    "license": "MIT",
+    "category": "short-form-vertical",
+    "files": [
+      "short-form-vertical/caption-animation.md",
+      "short-form-vertical/countdown-video.md",
+      "short-form-vertical/lower-thirds.md",
+      "short-form-vertical/short-form-video.md"
+    ]
+  },
+  {
+    "repo": "iart-ai/manim-skills",
+    "license": "MIT",
+    "category": "manim-math-geometry",
+    "files": [
+      "manim-math-geometry/manim.md"
+    ]
+  },
+  {
+    "repo": "iart-ai/motion-design-skills",
+    "license": "MIT",
+    "category": "motion-design",
+    "files": [
+      "motion-design/after-effects.md",
+      "motion-design/animation-principles.md",
+      "motion-design/beat-sync-editing.md",
+      "motion-design/color-motion.md",
+      "motion-design/logo-animation.md",
+      "motion-design/motion-art-direction.md",
+      "motion-design/motion-background.md",
+      "motion-design/remotion-video.md",
+      "motion-design/shot-composition.md"
+    ]
+  },
+  {
+    "repo": "iart-ai/generative-illustration-skills",
+    "license": "MIT",
+    "category": "generative-illustration",
+    "files": [
+      "generative-illustration/generative-illustration.md"
+    ]
+  },
+  {
+    "repo": "jakubkrehel/skills",
+    "license": "MIT",
+    "category": "design-craft",
+    "files": [
+      "design-craft/better-motion.md",
+      "design-craft/better-typography.md",
+      "design-craft/better-colors.md",
+      "design-craft/better-layout.md"
+    ]
+  },
+  {
+    "repo": "heygen-com/hyperframes",
+    "license": "Apache-2.0",
+    "category": "hyperframes-engine",
+    "files": [
+      "hyperframes-engine/hyperframes.md",
+      "hyperframes-engine/media-use.md",
+      "hyperframes-engine/reverse-any-video.md",
+      "hyperframes-engine/style-sampling.md"
+    ]
+  }
+]

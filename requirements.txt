@@ -1,0 +1,9 @@
+# GenStudio Core Cross-Device Python Stack (CPU-only, zero GPU lock-in)
+pillow>=10.0.0
+numpy>=1.26.0
+scenedetect>=0.6.4
+faster-whisper>=1.0.3
+auto-editor>=29.0.0
+opentimelineio>=0.17.0
+pedalboard>=0.9.0
+yt-dlp>=2025.0.0

@@ -79,6 +79,12 @@ def main() -> None:
             keyframes.append(kf)
 
     loudness = measure_audio(args.video) if a_stream else None
+    audio_sr = int(a_stream.get("sample_rate")) if a_stream and a_stream.get("sample_rate") else None
+    warnings = []
+    if a_stream and audio_sr not in (44100, 48000):
+        warnings.append(f"AUDIO_SAMPLE_RATE_RISK: {audio_sr}Hz (re-master via tools/audio_master.py to 48000Hz!)")
+    if int(v_stream.get("width") or 0) < 1080:
+        warnings.append(f"LOW_RESOLUTION_VIDEO: {v_stream.get('width')}x{v_stream.get('height')}")
     report = {
         "video": os.path.abspath(args.video),
         "size_bytes": os.path.getsize(args.video),
@@ -87,7 +93,9 @@ def main() -> None:
         "height": v_stream.get("height"),
         "fps": v_stream.get("r_frame_rate"),
         "has_audio": bool(a_stream),
+        "audio_sample_rate": audio_sr,
         "loudness": loudness,
+        "warnings": warnings,
         "contact_sheet": sheet_path if os.path.exists(sheet_path) else None,
         "keyframes": keyframes,
     }

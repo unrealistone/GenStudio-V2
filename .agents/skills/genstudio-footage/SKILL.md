@@ -1,40 +1,47 @@
 ---
 name: genstudio-footage
 description: >-
-  Analyze raw footage and screen recordings deeply, extract word-level speech
-  timestamps, detect UI/scene changes, build frame-accurate rough cuts, and
-  synchronize voiceovers (such as ElevenLabs recordings) tightly with on-screen
-  actions. Use for tutorials, talking-head cuts, documentary raw footage
-  logging, or any media-sync step.
+  Analyze raw footage and screen recordings, extract CPU word-level timestamps,
+  run silence/rough cuts with auto-editor, align voiceovers (ElevenLabs) to exact
+  screen clicks, and export editable timelines (OTIO/FCPXML) without MCP.
 ---
 
 # Görüntü, Ekran Kaydı Analizi ve Hassas Senkron
 
-Rastgele birkaç kareye bakarak bir ekran kaydını veya ham görüntüyü anladığını varsaymak yasaktır.
+Rastgele birkaç kareye bakarak bir ekran kaydını veya ham görüntüyü anladığını varsaymak yasaktır. Tüm adımlar `tools/footage_sync.py` ve `tools/export_timeline.py` üzerinden deterministik yürütülür.
 
-## 1. Ortam Kontrolü
-Yerel araçları görmek için önce `python tools/check_env.py` çalıştır. Ücretsiz yerel yığın: `ffmpeg`, `ffprobe`, yerel Whisper (`faster-whisper` / `whisperx` / Apple Silicon'da `mlx-whisper`), `scenedetect` (PySceneDetect), isteğe bağlı `auto-editor`.
+## 1. Ekran Kaydı Tutorial Akışı
+1. **Ortam kontrolü:** `python tools/check_env.py`
+2. **Sahne/eylem çıkarımı:**
+   ```bash
+   python tools/footage_sync.py analyze <raw/screen.mp4> <preview/analysis>
+   ```
+   Oluşan `action_log.json` ve sahne karelerini gözle incele; menü, tıklama, yazım ve bekleme anlarını kronolojik olarak doldur.
+3. **Seslendirme metni ve kelime zaman damgaları:**
+   - Metin Eylem Günlüğüne birebir dayanır; kullanıcı ElevenLabs veya kendi sesiyle kaydettiğinde:
+   ```bash
+   python tools/footage_sync.py transcribe <audio/vo.wav> <audio/transcript> --language tr
+   ```
+   Bu komut CPU üzerinde `faster-whisper` ile `words.json`, `captions.srt` ve `transcript.txt` üretir.
+4. **Kare hassasiyetinde senkron (`sync-exec`):**
+   - `words.json` içindeki eylem kelimelerini ekrandaki gerçek tıklama/yazım anlarına eşleyen `sync_plan.json` hazırla (bekleme anlarında hızlandırma `speed: 2.0-3.0`, anlatımın uzadığı anlarda son kare dondurma `freeze_end`).
+   - Önemli hiçbir tıklamayı veya yazım adımını kesme!
+   ```bash
+   python tools/footage_sync.py sync-exec <scenes/sync_plan.json> <exports/synced_screen.mp4>
+   ```
 
-## 2. Ekran Kaydı Tutorial Akışı (Özel Yöntem)
-Kullanıcı önce ekran kaydını alıp verdiğinde:
-1. **Derin görsel inceleme:**
-   - `scenedetect` veya FFmpeg sahne değişimi filtresiyle (`select='gt(scene,0.08)'` / periyodik + değişim bazlı kareler) zaman damgalı kare şeritleri (contact sheet) ve kritik an kareleri çıkar.
-   - Çıkarılan kareleri gözle incele: hangi menüye girildi, nereye tıklandı, ne yazıldı, hangi sonuç çıktı, nerede bekleme/yükleme oldu — kronolojik **Eylem Günlüğü (Action Log)** çıkar (`mm:ss.ms → ekrandaki işlem`).
-2. **Araştırma ve seslendirme metni:**
-   - Gerekirse konu hakkında doğrulama araştırması yap.
-   - Eylem günlüğüne birebir dayanan, doğal, samimi, ekrandaki adımlarla uyumlu seslendirme metnini hazırla ve kullanıcıya ver (kullanıcı ElevenLabs'ta seslendirir).
-3. **Kelime düzeyinde hassas senkron:**
-   - Kullanıcı seslendirme dosyasını verdiğinde yerel `whisperx` veya `faster-whisper` (`word_timestamps=True`) ile **kelime kelime zaman damgaları** çıkar.
-   - Seslendirmedeki her eylem cümlesini ("şu butona tıklıyoruz", "buraya bunu yazıyoruz", "sonuç ekranda") Eylem Günlüğündeki gerçek zaman noktasına bağla.
-   - **Zamanlama uyumu:** Görüntü seslendirmeden uzunsa gereksiz bekleme/yükleme kısımlarını kes veya akıcı hızlandır (`setpts`); görüntü seslendirmeden kısaysa kritik kareyi dondur/yavaşlat (`tpad` / `setpts`). Önemli tek bir tıklama veya yazım adımını asla atlama.
-
-## 3. Ham Konuşma / Belgesel / Röportaj Kaba Kurgusu
-1. Yerel Whisper ile zaman damgalı döküm çıkar.
-2. **İki aşamalı kesim:**
-   - *Anlamsal kesimler (dil sürçmesi, tekrar alınan cümle, gereksiz sapma):* Önce zaman damgalı tablo hâlinde kullanıcıya göster ve onayla; onaysız içerik silme.
-   - *Mekanik sessizlik/ritim kesimi:* Ham koordinatlarda önce anlamsal kesimleri FFmpeg `select`/`aselect` ile yap, ardından gerekiyorsa `auto-editor` veya FFmpeg ile boşlukları türe uygun ritimde ayarla (belgeselde nefes payı bırak, hızlı anlatımda sıkılaştır).
-3. Kesim sonrası yeni zaman çizelgesini yeniden eşleştir ki grafikler ve ses efektleri kaymasın.
-
-## 4. Çıktı Disiplini
-- Kesim listesi ve eylem günlüğü proje klasörüne kaydedilir (tekrar analiz yapıp limit yakmamak için).
-- Geçici dev video dosyaları yerel scratch klasöründe işlenir, temiz çıktı Google Drive proje klasörüne aktarılır.
+## 2. Konuşma / Röportaj / Belgesel Kaba Kurgusu
+1. `python tools/footage_sync.py transcribe <raw/cam.mp4> <audio/transcript> --language tr`
+2. **Anlamsal kesimler (tekrar/hata):** Önce zaman damgalı tablo halinde kullanıcıya göster ve onay al; onaysız cümle silme.
+3. **Mekanik sessizlik kesimi (`auto-editor`) ve NLE çıktısı:**
+   - Hızlı anlatım/Shorts: `--margin 0.12s`
+   - Eğitim/konuşma: `--margin 0.18s`
+   - Belgesel/hikâye: agresif sessizlik kesimi YAPMA (nefes payı koru).
+   ```bash
+   python tools/footage_sync.py rough-cut <raw/cam.mp4> <exports/rough_cut.fcpxml> --export resolve --margin 0.18s
+   ```
+4. **Düzenlenebilir zaman çizelgesi (MCP'siz):**
+   ```bash
+   python tools/export_timeline.py <scenes/sync_plan.json> <exports/timeline>
+   ```
+   Aynı anda `.otio`, DaVinci Resolve Free uyumlu `.fcpxml` ve `.edl` üretir.

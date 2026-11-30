@@ -1,0 +1,66 @@
+<!doctype html>
+<html lang="tr">
+<head>
+  <meta charset="utf-8" />
+  <title>GenStudio Editorial Map Route Template</title>
+  <style>
+    :root {
+      --gs-bg: #EFE9DC;
+      --gs-land: #DFD6C3;
+      --gs-water: #CAD8DC;
+      --gs-ink: #1E1C1A;
+      --gs-accent: #B33B24;
+    }
+    * { box-sizing: border-box; margin: 0; padding: 0; }
+    html, body, #stage { width: 1920px; height: 1080px; overflow: hidden; background: var(--gs-water); }
+    #stage { position: relative; font-family: Georgia, serif; }
+    .map-title {
+      position: absolute; left: 90px; top: 72px; z-index: 10;
+      background: rgba(239, 233, 220, 0.92); padding: 18px 28px;
+      border-left: 6px solid var(--gs-accent); color: var(--gs-ink);
+    }
+    .map-title h1 { font-size: 42px; line-height: 1.1; }
+    .map-title p { font-size: 20px; opacity: 0.78; margin-top: 6px; font-family: "Segoe UI", sans-serif; }
+    svg { width: 1920px; height: 1080px; display: block; }
+  </style>
+  <script src="../../node_modules/gsap/dist/gsap.min.js"></script>
+  <script src="../motion-kit/genstudio-kit.js"></script>
+</head>
+<body>
+  <div id="stage" data-composition-id="editorial-map" data-width="1920" data-height="1080" data-duration="6" data-fps="30">
+    <div class="map-title" id="titleBox">
+      <h1>Editoryal Harita Şablonu</h1>
+      <p>Vektör rota çizimi + kamera hareketi (offline, GPU gerektirmez)</p>
+    </div>
+    <svg id="mapSvg" viewBox="0 0 1920 1080">
+      <g id="cameraGroup">
+        <!-- Replace with real GeoJSON projected via D3 or high-res historical map image -->
+        <path d="M 0,180 C 320,160 540,260 880,220 C 1180,190 1520,120 1920,210 L 1920,1080 L 0,1080 Z"
+              fill="var(--gs-land)" stroke="#ACA28D" stroke-width="3" />
+        <path id="routeLine" d="M 380,760 C 640,680 860,520 1240,470 C 1380,450 1510,390 1610,330"
+              fill="none" stroke="var(--gs-accent)" stroke-width="8" stroke-linecap="round" />
+        <circle id="pinStart" cx="380" cy="760" r="14" fill="var(--gs-ink)" />
+        <circle id="pinEnd" cx="1610" cy="330" r="16" fill="var(--gs-accent)" />
+        <text x="340" y="818" font-size="30" fill="var(--gs-ink)" font-weight="bold">Başlangıç</text>
+        <text x="1555" y="295" font-size="30" fill="var(--gs-accent)" font-weight="bold">Hedef</text>
+      </g>
+    </svg>
+  </div>
+  <script>
+    (function () {
+      var kit = window.GenStudioKit;
+      kit.mountFixedGrain(document.getElementById("stage"), 0.04);
+      var tl = gsap.timeline({ paused: true });
+      kit.maskedClipWipe(tl, document.getElementById("titleBox"), 0.1, { direction: "left", duration: 0.7 });
+      kit.svgStrokeDraw(tl, document.getElementById("routeLine"), 0.6, { duration: 2.8, ease: "power2.inOut" });
+      tl.fromTo("#cameraGroup",
+        { scale: 1.0, transformOrigin: "960px 540px" },
+        { scale: 1.12, x: -70, y: 35, duration: 5.5, ease: "sine.inOut" },
+        0.2
+      );
+      window.__hf = { duration: 6, seek: function (s) { tl.seek(s, false); } };
+      tl.seek(2.4, false);
+    })();
+  </script>
+</body>
+</html>

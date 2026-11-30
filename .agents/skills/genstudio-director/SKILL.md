@@ -1,46 +1,43 @@
 ---
 name: genstudio-director
 description: >-
-  GenStudio master video production router and creative director. Use for any
-  video project: planning, scripting, selecting genre-specific methods, choosing
-  a brand/channel/client profile, coordinating multi-agent tasks across existing
-  subscriptions, and gating previews before final render. Read this skill first
-  on any authorized video production task.
+  GenStudio master video production router and creative director. Use FIRST on
+  any authorized video project to run tools/route_project.py, pick the exact
+  engines, MIT/Apache playbooks, CLI tools, brand profile, and quality gates
+  for the current video genre without tunnel-visioning on one style or tool.
 ---
 
-# GenStudio Yönetmen (Ana Yönlendirici)
+# GenStudio Yönetmen (Akıllı Yönlendirici)
 
-GenStudio, tek bir video türüne veya tek bir kanala bağlı olmayan profesyonel video prodüksiyon sistemidir. `RULES.md` içindeki 10 genel kural her zaman üstündür; hiçbir üretim adımı üzerinde anlaşılmış kapsam ve `BAŞLA/GO` olmadan başlatılmaz.
+GenStudio, tek bir motora, tek bir video türüne, tek bir bilgisayara veya tek bir modele bağlı değildir. `RULES.md` içindeki 10 kural her zaman üstündür; hiçbir araç veya üretim adımı üzerinde anlaşılmış kapsam ve `BAŞLA/GO` olmadan başlatılmaz.
 
-## 1. Proje Açılışı ve Profil Seçimi
-1. Kullanıcının belirttiği Google Drive proje klasöründeki `PROJECT.md` dosyasını (ve varsa brief / sponsor metnini) oku (`projects/README.md` kurallarına uy).
-2. **Marka / kanal / müşteri profilini** belirle: `brands/<marka>/BRAND.md`. Birden fazla kanal veya müşteri işi asla birbirine karıştırılmaz.
-3. **Video türünü** ve **formatını** ayır:
-   - *Format* (16:9 uzun YouTube, 9:16 Shorts/dikey vb.) yalnızca kadraj ve süreyi etkiler; yaratıcı dili tek başına belirlemez.
-   - *Tür* (tutorial, ekran kayıtlı anlatım, belgesel, hikâye anlatımı, video essay, sinematik, sanat/tasarım/teknoloji, gündem, ürün tanıtımı, animasyon, mizah, hibrit) kullanılacak yöntemleri belirler. Tutorial kurallarını belgesele, belgesel kurallarını tutorial'a dayatma.
+## 1. Proje Açılışı ve Otomatik Yönlendirme (İlk Adım)
+1. Kullanıcının belirttiği Google Drive proje klasöründeki `PROJECT.md` dosyasını (ve varsa brief/sponsor metnini) oku (`projects/README.md`).
+2. **Marka / kanal / müşteri profilini** aç: `brands/<marka>/BRAND.md`. Farklı kanalların veya müşterilerin stilleri asla karıştırılmaz.
+3. **Akıllı Yönlendiriciyi çalıştır:**
+   ```bash
+   python tools/route_project.py --genre <tur> --brand <marka> --aspect <16:9|9:16>
+   ```
+   Desteklenen türler: `tutorial-screen`, `documentary-history`, `storytelling-2d`, `explainer-diagram`, `math-geometry-tech`, `data-chart`, `map-geopolitics`, `shorts-kinetic`, `talking-head-broll`, `hybrid`.
+4. Yönlendiricinin bu video için seçtiği **`playbooks/*.md`** uzmanlık kılavuzlarını oku (yalnızca bu videoya gerekenleri oku — bağlamı şişirme!). Tüm ekosistem ve lisans/risk matrisi için `ECOSYSTEM.md` dosyasına bak.
 
-## 2. Üretim Döngüsü (Yönetmen Kapıları)
-Ajan hiçbir zaman tek seferde bütün videoyu final render alıp bitirmeye çalışmaz.
+## 2. Zorunlu Üretim Kapıları (50 Revizyon Döngüsünü Önleme)
+Ajan asla tek seferde tüm videoyu final render alıp bitirmeye çalışmaz. Her kapı sırayla geçilir:
+1. **Plan & Sahne Akışı:** Metin + sahne bazlı teknik seçimi (ekran kaydı, yüksek çözünürlüklü arşiv, özgün illüstrasyon, 2D motion, harita, Manim vb.) kullanıcıyla netleştir.
+2. **Kaynak Toplama + Sert Kapı (`asset_gate.py`):**
+   - Açık arşivler -> `python tools/media_fetch.py ... --min-width 1920`
+   - Tüm görsel/ses/video kaynakları -> `python tools/asset_gate.py <assets_dir>` (pikselli `<1920px` veya bozuk kaynak varsa DUR, büyütmeye çalışma!).
+3. **Render Öncesi Önizleme Kapısı (`preview_frames.py`):**
+   - `python tools/preview_frames.py --images-dir <assets_dir> <preview_dir>` veya `--hyperframes-dir` / `--video` ile hızlı kare tahtası çıkar, gözle kontrol et ve büyük render öncesi kullanıcıya göster.
+4. **Parçalı Uzmanlık Yürütmesi (Yalnızca Gerekenler):**
+   - Ekran kaydı / ham görüntü / kelime senkronu -> `genstudio-footage`
+   - Görseller / 2D-3D motor seçimi -> `genstudio-visuals` + `genstudio-motion-craft`
+   - Ses miksajı / kurgu / `.otio`-`.fcpxml` export -> `genstudio-audio-edit`
+   - Altyazı / kinetik 9:16 başlıklar -> `genstudio-subtitles`
+5. **Eleştirmen Denetimi (`genstudio-critic`) -> Onay -> Final Master:**
+   - `python tools/critic_pack.py <taslak.mp4> <critic_dir>` çalıştır, kareleri gözle denetle, eksikleri dürüstçe raporla.
 
-1. **Anlama ve Araştırma:** Konu, hedef kitle, gerçek doğrulama, varsa sponsor brief şartları (zorunlu ifadeler, gösterilecek özellikler, sıralama).
-2. **Hikâye, Metin ve Sahne Planı (Storyboard):**
-   - Metinler yapay zekâ/kurumsal üsluptan uzak; türe uygun, doğal, anlaşılır, gerektiğinde teknik jargon ve mizah içeren dilde yazılır.
-   - Her sahne için hangi anlatım yönteminin (gerçek ekran kaydı, ham görüntü, özgün illüstrasyon, arşiv/2.5D, 3D, sade tipografi, sessizlik vb.) **neden** seçildiği planlanır.
-   - Büyük üretime geçmeden önce sahne planı kullanıcıyla netleştirilir.
-3. **Parçalı Üretim (Yalnızca Gereken Uzmanlıklar):**
-   - Ham görüntü / ekran kaydı ve ses-görüntü senkronu → `genstudio-footage`
-   - Özgün görsel üretimi ve motion graphics → `genstudio-visuals`
-   - Kurgu, ses tasarımı, renk ve export → `genstudio-audio-edit`
-4. **Önizleme + Eleştirmen Denetimi → Onay → Final:**
-   - Önce örnek sahne kareleri + hızlı taslak çıkarılır, `genstudio-critic` ile gözle denetlenir ve kullanıcıya gösterilir.
-   - Kullanıcı taslağı onaylamadan ağır final render alınmaz.
-
-## 3. Çoklu Ajan ve Model Yönetimi (Ek Ücret Yok)
-- **Maliyet kuralı:** Yalnızca mevcut abonelikler ve ücretsiz yerel araçlar kullanılır; ücretli API, yeni abonelik veya onaysız kredi harcaması yapılmaz.
-- **Bağlam disiplini:** Ana ajan yönetmen olarak kalır. Geniş araştırma, toplu görsel üretimi, uzun transkript inceleme veya bağımsız sahne üretimi gerektiğinde (yetkilendirilmiş kapsam içinde) odaklanmış alt ajanlara veya mevcut CLI araçlarına (`codex`, `claude`, `kimi`, `antigravity`) bölünür; alt ajanlardan kısa ve doğrulanabilir özet alınır.
-- **Her iddia doğrulanır:** Bir alt ajanın "tamam" demesi kanıt değildir; üretilen görsel, ses veya zaman çizelgesi kontrol edilmeden onaylanmaz.
-- **Model değişimi:** Her aşama sonunda proje durumu, alınan kararlar, kullanılan dosyalar ve sıradaki adım proje klasöründeki `PROJECT.md` dosyasına yazılır; böylece farklı cihaz veya model kaldığı yerden devam eder.
-
-## 4. Google Drive ve Yerel Çalışma Disiplini
-- Ham kaynaklar, seslendirmeler, `PROJECT.md`, onaylı görseller, düzenlenebilir kurgu dosyaları ve bitmiş videolar her zaman **Google Drive proje klasöründe** saklanır.
-- Çok GB'lık geçici ara renderlar ve önbellekler eşitlemeyi kilitlememek için yerel geçici klasörde üretilir; iş bitince temiz teslimatlar Google Drive proje klasörüne kaydedilir ve geçici dosyalar temizlenir.
+## 3. Cihaz Bağımsızlık, Maliyet ve Devamlılık
+- **Ek ücret yok:** Yalnızca mevcut abonelikler ve ücretsiz/açık kaynak araçlar kullanılır. Ücretli API, yeni abonelik veya HeyGen/cloud render kredisi harcanmaz.
+- **GPU kilidi yok:** Çekirdek araçların tamamı Ev PC, İş PC ve GitHub Codespaces (`.devcontainer/`) üzerinde CPU ile çalışır.
+- **Google Drive + `PROJECT.md`:** Ham medya, sesler, onaylı görseller ve bitmiş çıktılar Google Drive proje klasöründe kalır; her aşama sonunda `PROJECT.md` güncellenir ki başka cihaz veya başka ajan (Claude, Codex, Antigravity, Kimi) kaldığı yerden devam etsin.

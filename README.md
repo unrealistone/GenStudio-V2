@@ -1,9 +1,22 @@
 # GenStudio
 
+Modelden, platformdan, cihazdan ve NLE MCP'lerinden bağımsız profesyonel yapay zekâ video prodüksiyon sistemi.
+
+## Hızlı Başlangıç (Herhangi Bir PC veya Bulut)
+```bash
+python tools/setup_env.py          # Python + Node + ortam ve kural testlerini kurar/doğrular
+python tools/check_env.py          # Kurulu araçları ve kılavuzları raporlar
+python tools/route_project.py --list  # Video türüne göre motor/araç/kılavuz seçiciyi gör
+```
+PC kapalıyken tarayıcıdan/iPad'den çalışmak için repoyu **GitHub Codespaces** ile açman yeterli (`.devcontainer/devcontainer.json` FFmpeg + Python + Node + kütüphaneleri otomatik kurar).
+
+## Sistem Haritası
 - [Genel ajan kuralları](RULES.md)
 - [Claude Code giriş dosyası](CLAUDE.md)
 - [Ortak ajan giriş dosyası (Codex, Antigravity, Kimi)](AGENTS.md)
-- [Ortak yetenekler (Skills)](.agents/skills/README.md)
+- [Ekosistem, motorlar ve risk/fayda matrisi](ECOSYSTEM.md)
+- [Ortak ajan yetenekleri (7 Çekirdek Skill)](.agents/skills/README.md)
+- [İhtiyaca göre yüklenen uzmanlık kılavuzları (35 MIT/Apache Playbook)](playbooks/THIRD_PARTY_LICENSES.md)
 - [Marka, kanal ve müşteri profilleri](brands/README.md)
 - [Denetim ve platform bağlantıları](control/README.md)
-- [Proje devamlılığı](projects/README.md)
+- [Proje devamlılığı ve Google Drive disiplini](projects/README.md)

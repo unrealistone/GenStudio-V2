@@ -1,0 +1,27 @@
+# Dependencies & caches
+node_modules/
+__pycache__/
+*.pyc
+.venv/
+venv/
+.pytest_cache/
+
+# Local runtime state & temporary renders (never push video media to GitHub; use Google Drive)
+.genstudio/
+_scratch/
+tmp/
+*.mp4
+*.mov
+*.mkv
+*.webm
+*.wav
+*.mp3
+*.m4a
+*.flac
+*.aac
+*.ogg
+
+# OS junk
+.DS_Store
+Thumbs.db
+desktop.ini

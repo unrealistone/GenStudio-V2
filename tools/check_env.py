@@ -1,37 +1,45 @@
 #!/usr/bin/env python3
-"""Check available free local media and agent tools for GenStudio."""
+"""Check available free cross-device media, engine, and agent tools for GenStudio."""
 import json
+import os
 import shutil
-import subprocess
 import sys
+
+ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 
 BINARIES = [
     "ffmpeg",
     "ffprobe",
     "node",
     "npx",
+    "npm",
     "python",
     "python3",
     "git",
+    "auto-editor",
+    "scenedetect",
+    "yt-dlp",
+    "manim",
     "blender",
     "codex",
     "claude",
     "kimi",
-    "auto-editor",
-    "scenedetect",
-    "whisper",
-    "whisperx",
 ]
 
 PY_MODULES = [
     "PIL",
     "numpy",
-    "faster_whisper",
-    "whisperx",
     "scenedetect",
+    "faster_whisper",
     "opentimelineio",
-    "auto_editor",
+    "pedalboard",
+    "yt_dlp",
+    "manim",
+    "pycaps",
+    "stable_whisper",
 ]
+
+JS_PACKAGES = ["gsap", "roughjs", "d3"]
 
 
 def check_py_module(name: str) -> bool:
@@ -42,31 +50,58 @@ def check_py_module(name: str) -> bool:
         return False
 
 
+def check_js_pkg(name: str) -> bool:
+    return os.path.isdir(os.path.join(ROOT, "node_modules", name))
+
+
+def count_playbooks() -> int:
+    manifest = os.path.join(ROOT, "playbooks", "manifest.json")
+    if not os.path.isfile(manifest):
+        return 0
+    try:
+        with open(manifest, "r", encoding="utf-8") as f:
+            data = json.load(f)
+        return sum(len(item.get("files", [])) for item in data)
+    except Exception:
+        return 0
+
+
 def main() -> None:
     report = {
         "platform": sys.platform,
         "python": sys.version.split()[0],
+        "repo_root": ROOT,
         "binaries": {b: shutil.which(b) for b in BINARIES},
         "python_modules": {m: check_py_module(m) for m in PY_MODULES},
+        "js_packages": {p: check_js_pkg(p) for p in JS_PACKAGES},
+        "playbooks_installed": count_playbooks(),
     }
     if "--json" in sys.argv:
         print(json.dumps(report, indent=2, ensure_ascii=False))
         return
 
     print(f"Platform: {report['platform']} | Python: {report['python']}")
-    print("\nKurulu araçlar:")
+    print(f"Installed craft playbooks: {report['playbooks_installed']}")
+    print("\nKurulu komut satiri araclari:")
     for k, v in report["binaries"].items():
         if v:
             print(f"  [OK] {k}: {v}")
-    missing = [k for k, v in report["binaries"].items() if not v]
-    if missing:
-        print("  [YOK] " + ", ".join(missing))
+    missing_bin = [k for k, v in report["binaries"].items() if not v]
+    if missing_bin:
+        print("  [YOK / OPSIYONEL] " + ", ".join(missing_bin))
 
-    print("\nPython medya modülleri:")
+    print("\nPython modulleri:")
     have_m = [k for k, v in report["python_modules"].items() if v]
     miss_m = [k for k, v in report["python_modules"].items() if not v]
     print("  [OK] " + (", ".join(have_m) if have_m else "yok"))
-    print("  [YOK] " + (", ".join(miss_m) if miss_m else "yok"))
+    print("  [YOK / OPSIYONEL] " + (", ".join(miss_m) if miss_m else "yok"))
+
+    print("\nMotion-kit JS kutuphaneleri:")
+    have_j = [k for k, v in report["js_packages"].items() if v]
+    miss_j = [k for k, v in report["js_packages"].items() if not v]
+    print("  [OK] " + (", ".join(have_j) if have_j else "yok"))
+    if miss_j:
+        print("  [YOK] " + ", ".join(miss_j) + " (npm install calistirin)")
 
 
 if __name__ == "__main__":

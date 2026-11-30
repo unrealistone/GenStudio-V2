@@ -1,0 +1,127 @@
+<!doctype html>
+<html lang="tr">
+<head>
+  <meta charset="utf-8" />
+  <title>GenStudio Motion-Kit Starter</title>
+  <style>
+    :root {
+      --gs-bg: #F4EFE6;
+      --gs-surface: #EAE2D3;
+      --gs-ink: #1C1B18;
+      --gs-muted: #5D584F;
+      --gs-accent: #B34028;
+      --gs-font-display: Georgia, "Times New Roman", serif;
+      --gs-font-body: "Segoe UI", system-ui, -apple-system, sans-serif;
+    }
+    * { box-sizing: border-box; margin: 0; padding: 0; }
+    html, body {
+      width: 1920px;
+      height: 1080px;
+      overflow: hidden;
+      background: var(--gs-bg);
+      color: var(--gs-ink);
+      font-family: var(--gs-font-body);
+    }
+    #stage {
+      position: relative;
+      width: 1920px;
+      height: 1080px;
+      overflow: hidden;
+    }
+    .grid-rule {
+      position: absolute;
+      left: 120px;
+      right: 120px;
+      top: 112px;
+      height: 2px;
+      background: var(--gs-ink);
+      opacity: 0.14;
+      transform-origin: left center;
+    }
+    .kicker {
+      position: absolute;
+      left: 120px;
+      top: 150px;
+      font-size: 24px;
+      letter-spacing: 0.16em;
+      text-transform: uppercase;
+      color: var(--gs-accent);
+      font-weight: 700;
+    }
+    .headline {
+      position: absolute;
+      left: 120px;
+      top: 220px;
+      width: 1280px;
+      font-family: var(--gs-font-display);
+      font-size: 98px;
+      line-height: 1.06;
+      font-weight: 700;
+      color: var(--gs-ink);
+    }
+    .subcopy {
+      position: absolute;
+      left: 120px;
+      top: 520px;
+      width: 960px;
+      font-size: 34px;
+      line-height: 1.45;
+      color: var(--gs-muted);
+    }
+    #sketchLayer {
+      position: absolute;
+      inset: 0;
+      width: 1920px;
+      height: 1080px;
+      pointer-events: none;
+    }
+  </style>
+  <script src="../../node_modules/gsap/dist/gsap.min.js"></script>
+  <script src="../../node_modules/roughjs/bundled/rough.js"></script>
+  <script src="./genstudio-kit.js"></script>
+</head>
+<body>
+  <div id="stage" data-composition-id="starter" data-width="1920" data-height="1080" data-duration="5" data-fps="30">
+    <div class="grid-rule" id="ruleTop"></div>
+    <div class="kicker" id="kicker">GENSTUDIO MOTION KIT</div>
+    <h1 class="headline" id="headline">Her video türüne uyarlanan temiz tipografi ve 2D hareket.</h1>
+    <p class="subcopy" id="subcopy">Sabit şablon dayatması yok — marka paleti, el çizimi vurgu ve deterministik kare akışı.</p>
+    <svg id="sketchLayer" viewBox="0 0 1920 1080"></svg>
+  </div>
+
+  <script>
+    (function () {
+      var kit = window.GenStudioKit;
+      var stage = document.getElementById("stage");
+      kit.mountFixedGrain(stage, 0.045);
+
+      var svg = document.getElementById("sketchLayer");
+      var underline = kit.drawRoughAccent(svg, "line", [120, 468, 760, 468], {
+        seed: 21,
+        roughness: 1.6,
+        strokeWidth: 6
+      });
+
+      var tl = gsap.timeline({ paused: true });
+      tl.fromTo("#ruleTop", { scaleX: 0 }, { scaleX: 1, duration: 0.7, ease: "power3.out" }, 0.05);
+      kit.maskedWordReveal(tl, document.getElementById("kicker"), 0.15, { duration: 0.45, stagger: 0.04 });
+      kit.maskedWordReveal(tl, document.getElementById("headline"), 0.35, { duration: 0.7, stagger: 0.05 });
+      if (underline) {
+        var paths = underline.querySelectorAll("path");
+        paths.forEach(function (p) {
+          kit.svgStrokeDraw(tl, p, 1.05, { duration: 0.75 });
+        });
+      }
+      kit.maskedClipWipe(tl, document.getElementById("subcopy"), 1.35, { direction: "left", duration: 0.85 });
+
+      // HyperFrames deterministic seek hook
+      window.__hf = {
+        duration: 5,
+        seek: function (sec) { tl.seek(sec, false); }
+      };
+      // If opened standalone in a browser, show at 2.2s hero frame
+      tl.seek(2.2, false);
+    })();
+  </script>
+</body>
+</html>

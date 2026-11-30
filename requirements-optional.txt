@@ -1,0 +1,9 @@
+# GenStudio Optional On-Demand Python Engines (install only when a project needs them)
+# Mathematical / geometric / algorithmic animations (MIT, CPU Cairo renderer; LaTeX optional for MathTex):
+#   pip install manim
+# CSS-styled animated kinetic subtitles for Reels/Shorts (MIT):
+#   pip install pycaps
+# Stabilized forced word alignment for difficult noisy audio (MIT):
+#   pip install stable-ts
+# Heavy AI speech denoise (pulls PyTorch ~2GB - use only when FFmpeg/Pedalboard cleanup isn't enough):
+#   pip install deepfilternet
