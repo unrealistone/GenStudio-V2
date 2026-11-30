@@ -16,6 +16,17 @@ function pathParts(p) {
   return p.replace(/\\/g,"/").toLowerCase().split("/").filter(x=>x&&x!==".");
 }
 
+function matchesProtected(parts,protectedList) {
+  for(const item of protectedList){
+    const segs=pathParts(item);
+    if(!segs.length)continue;
+    for(let i=0;i<=parts.length-segs.length;i++){
+      if(segs.every((s,j)=>parts[i+j]===s))return true;
+    }
+  }
+  return false;
+}
+
 function writePaths(name,input) {
   if(!input||typeof input!=="object")return [];
   if(name==="apply_patch"){
@@ -23,7 +34,7 @@ function writePaths(name,input) {
     if(typeof patch!=="string")return [];
     return [...patch.matchAll(/^\*\*\* (?:Add File|Update File|Delete File|Move to): (.+)$/gm)].map(m=>m[1].trim());
   }
-  const p=input.file_path??input.path??input.notebook_path;
+  const p=input.file_path??input.path??input.Path??input.notebook_path;
   return typeof p==="string"&&p.trim()?[p]:[];
 }
 
@@ -71,21 +82,23 @@ function evaluate(event,state,policy,platform) {
     if(!/^(?:go|başla)$/iu.test(event.prompt.trim().toLocaleLowerCase("tr")))return allow(empty,"locked");
     if(!state.pending.length)return allow(empty,"no_scope");
     if(platform==="codex"&&!(typeof event.turn_id==="string"&&event.turn_id))return deny("Tur kimliği eksik.",empty);
-    return allow({pending:[],active:{scopes:state.pending,turn:platform==="codex"?event.turn_id:null}},"granted");
+    const turn=(platform==="codex"||platform==="antigravity")&&(typeof event.turn_id==="string"&&event.turn_id)?event.turn_id:null;
+    return allow({pending:[],active:{scopes:state.pending,turn}},"granted");
   }
   if(type!=="PreToolUse"&&type!=="PreSkillShellCommand")return deny("Tanımsız denetim olayı.");
   if(!state.active)return deny("BAŞLA/GO ile onaylanmış işlem yok.");
-  if(platform==="codex"&&event.turn_id!==state.active.turn)return deny("İzin bu konuşma turuna ait değil.");
+  if((platform==="codex"||platform==="antigravity")&&state.active.turn&&event.turn_id!==state.active.turn)return deny("İzin bu konuşma turuna ait değil.");
   const name=type==="PreSkillShellCommand"?"Bash":event.tool_name;
   const category=toolCategory(name,policy);
   if(!category)return deny("Bu araç için doğrulanmış yetki sınıfı yok.");
   const scopes=state.active.scopes;
   if(!(scopes.includes(category)||(category==="read"&&scopes.includes("work"))))return deny("Araç onaylanan işlemin dışında.");
   const input=event.tool_input??{};
-  if(input.run_in_background===true||input.background===true)return deny("Oturum dışına taşan arka plan işlemi onaylanmadı.");
-  if(["Bash","PowerShell","exec_command","shell_command"].includes(name)){
+  if(input.run_in_background===true||input.background===true||input.IsDaemon===true)return deny("Oturum dışına taşan arka plan işlemi onaylanmadı.");
+  if(["Bash","PowerShell","exec_command","shell_command","run_command","Shell"].includes(name)){
     if(input.dangerouslyDisableSandbox===true||input.sandbox_permissions==="require_escalated")return deny("Denetim dışı komut çalıştırılamaz.");
-    const violation=explicitShellViolation(input.command,scopes,policy);
+    if(input.BypassSandbox===true&&!scopes.includes("web"))return deny("Sandbox dışı işlem için ayrı web yetkisi gerekir.");
+    const violation=explicitShellViolation(input.command??input.CommandLine,scopes,policy);
     if(violation)return deny(violation);
   }
   if(policy.directWrites.includes(name)){
@@ -93,11 +106,34 @@ function evaluate(event,state,policy,platform) {
     if(!paths.length)return deny("Yazılacak dosya doğrulanamadı.");
     for(const p of paths){
       const parts=pathParts(p);
-      if(parts.includes("..")||policy.protected.some(x=>parts.includes(x.toLowerCase())))return deny("Kural ve denetim dosyalarını değiştirme yetkisi yok.");
+      if(parts.includes("..")||matchesProtected(parts,policy.protected))return deny("Kural ve denetim dosyalarını değiştirme yetkisi yok.");
       if(parts.some(x=>["memory","memories","learned","learning"].includes(x))&&!scopes.includes("memory"))return deny("Kalıcı öğrenme onaylanmadı.");
     }
   }
   return allow();
 }
 
-module.exports = { evaluate };
+function adaptAntigravityEvent(raw,state,transcriptInfo={}) {
+  if(!raw||typeof raw!=="object")return {event:raw,skip:false};
+  const session_id=raw.conversationId;
+  const name=raw.hookEventName;
+  if(name==="SessionStart")return {event:{session_id,hook_event_name:"SessionStart"},skip:false};
+  if(name==="PreInvocation"){
+    const turnId=transcriptInfo.turnId??(raw.invocationNum!=null?"inv:"+raw.invocationNum:null);
+    if(state&&state.active&&turnId&&state.active.turn===turnId)return {event:null,skip:true};
+    return {event:{session_id,hook_event_name:"UserPromptSubmit",prompt:raw.lastUserInput,turn_id:turnId},skip:false};
+  }
+  if(name==="PreToolUse"){
+    const tc=raw.toolCall&&typeof raw.toolCall==="object"?raw.toolCall:{};
+    const turnId=transcriptInfo.turnId??(state&&state.active?state.active.turn:null);
+    return {event:{session_id,hook_event_name:"PreToolUse",tool_name:tc.name,tool_input:tc.args??{},turn_id:turnId},skip:false};
+  }
+  if(name==="Stop"){
+    if(["USER_CANCELED","ERROR","MAX_INVOCATIONS","MAX_FORCED_INVOCATIONS","MAX_TOKEN_BUDGET_EXCEEDED","TERMINAL_CUSTOM_HOOK"].includes(raw.terminationReason))
+      return {event:{session_id,hook_event_name:"Interrupt"},skip:false};
+    return {event:{session_id,hook_event_name:"Stop",last_assistant_message:transcriptInfo.lastAssistantMessage??""},skip:false};
+  }
+  return {event:{session_id,hook_event_name:name},skip:false};
+}
+
+module.exports = { evaluate, adaptAntigravityEvent };

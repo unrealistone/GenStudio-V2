@@ -1,0 +1,28 @@
+# Kimi Code CLI bağlantı şablonu (~/.kimi-code/config.toml içine eklenir).
+# <GENSTUDIO_PATH> yerine GenStudio klasörünün tam yolunu yazın.
+# Not: Kimi Code CLI hook'ları cihaz genelinde tanımlanır ve hata durumunda izin verir (fail-open).
+
+[[hooks]]
+event = "SessionStart"
+command = "node \"<GENSTUDIO_PATH>/control/hook.cjs\" kimi"
+timeout = 10
+
+[[hooks]]
+event = "UserPromptSubmit"
+command = "node \"<GENSTUDIO_PATH>/control/hook.cjs\" kimi"
+timeout = 10
+
+[[hooks]]
+event = "PreToolUse"
+command = "node \"<GENSTUDIO_PATH>/control/hook.cjs\" kimi"
+timeout = 10
+
+[[hooks]]
+event = "Stop"
+command = "node \"<GENSTUDIO_PATH>/control/hook.cjs\" kimi"
+timeout = 10
+
+[[hooks]]
+event = "SessionEnd"
+command = "node \"<GENSTUDIO_PATH>/control/hook.cjs\" kimi"
+timeout = 3

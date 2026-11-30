@@ -142,6 +142,9 @@
       "Edit(/.claude/**)",
       "Edit(/.codex)",
       "Edit(/.codex/**)",
+      "Edit(/.agents/hooks.json)",
+      "Edit(/.agents/rules)",
+      "Edit(/.agents/rules/**)",
       "Edit(/.genstudio)",
       "Edit(/.genstudio/**)",
       "Edit(~/.genstudio/**)"
