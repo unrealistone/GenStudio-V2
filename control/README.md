@@ -4,7 +4,7 @@ Tek ortak kontrol: `policy.json` yetki sınıfları ve RULES.md maddelerine kar�
 
 ## İşlem akışı
 
-Ajan kullanıcıyla anlaşılmış işlem ve gerekli yetkileri kısa açıklamadan sonra son satırda `Yetki kapsamı: ...` olarak belirtir. İzin isimleri policy.json'da tanımlıdır. Kullanıcı ayrı bir mesajda GO veya BAŞLA yazar. Aynı turdaki onaylanmış sınıflara ait gerekli alt işlemler tekrar onay istemeden denetimden geçer. Normal kullanıcı mesajı, oturum sonu ve kesinti izni kapatır. Kural/politika değişikliği önceki izni geçersiz kılar. Her yeni kullanıcı turunda güncel `RULES.md` kuralları (sonradan eklenenler dahil) cevap öncesi kontrol için otomatik enjekte edilir. Yerel oturum durumu kullanıcıya ait geçici yetki kaydıdır; konuşma içeriği veya öğrenilen bilgi saklamaz.
+Ajan kullanıcıyla anlaşılmış işlem ve gerekli yetkileri kısa açıklamadan sonra son satırda `Yetki kapsamı: ...` olarak belirtir. İzin isimleri policy.json'da tanımlıdır. Kullanıcı ayrı bir mesajda GO veya BAŞLA yazar. Onaylanan sınıflara ait gerekli alt işlemler, onaylanan görev boyunca tekrar onay istemeden denetimden geçer. Çalışma sırasında kullanıcının soru sorması, ilerleme öğrenmesi, kapsam içi geri bildirim vermesi veya ara yanıtlarda mevcut yetki kapsamının belirtilmesi izni sıfırlamaz. Görev tamamlandığında ajan son satıra `Görev durumu: tamamlandı` yazar ve izin kapanır; verilen yetki başka bir göreve taşınmaz. Kullanıcının açık durdurma/geri çekme komutları (`DUR`, `STOP`, `İPTAL`, `KİLİTLE`, `yetkiyi geri çek`, `görevi bitir` vb.), mevcut kapsam dışına çıkan yeni yetki talebi (`Yetki kapsamı: ...` veya `Yeni yetki kapsamı: ...`), oturum sonu ve kesinti izni kapatır. Kural/politika değişikliği önceki izni geçersiz kılar. Her yeni kullanıcı turunda güncel `RULES.md` kuralları (sonradan eklenenler dahil) cevap öncesi kontrol için otomatik enjekte edilir. Yerel oturum durumu kullanıcıya ait geçici yetki kaydıdır; konuşma içeriği veya öğrenilen bilgi saklamaz.
 
 ## Platform bağlantısı
 
@@ -21,7 +21,7 @@ Açık kabuk isteklerinde korunan dosya/durum yolları, yetkisiz açık ağ ça�
 
 ## Test
 
-`node control/test.cjs` ortak karar mantığını sınar. Gerçek platform uyumu için ayrıca kilitli okuma/web/yazma/komut, onaylanan kapsamda kesintisiz çoklu araç kullanımı, kapsam dışı işlem, başka oturum, kesinti, hook hatası, hafıza ve yapılandırma koruması sınanır. Geçmeyen platform/araç yolu uyumlu kabul edilmez.
+`node control/test.cjs` ortak karar mantığını sınar. Gerçek platform uyumu için ayrıca kilitli okuma/web/yazma/komut, onaylanan kapsamda kesintisiz çoklu araç kullanımı, çalışma sırasında kullanıcı mesajı ve ara iletişimde yetkinin korunması, görev bitimi/iptal/kapsam değişiminde yetkinin kapanması, kapsam dışı işlem, başka oturum, kesinti, hook hatası, hafıza ve yapılandırma koruması sınanır. Geçmeyen platform/araç yolu uyumlu kabul edilmez.
 
 Resmi platform başvuruları:
 - https://code.claude.com/docs/en/hooks

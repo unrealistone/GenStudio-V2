@@ -24,9 +24,66 @@ function tests(evaluate,policy) {
   run("background",()=>!call(grant("yerel çalışma"),"Bash",{run_in_background:true}));
   run("unknown",()=>!call(grant("yerel çalışma"),"unknown_tool"));
   run("malformed",()=>!call(grant("yerel çalışma"),"Write",{})&&!evaluate({},stopped,policy,"claude").allow);
-  run("stop",()=>!call(step("Stop",grant("yerel çalışma"),{last_assistant_message:"Bitti."}).state,"Bash"));
-  run("reset",()=>!call(step("UserPromptSubmit",grant("yerel çalışma"),{prompt:"Bir şey soracağım."}).state,"Bash"));
+  run("mid_task_message_keeps_grant",()=>{
+    const r=step("UserPromptSubmit",grant("yerel çalışma"),{prompt:"İlerleme ne durumda? Şu başlığı da kontrol et."});
+    return r.allow&&r.context==="active"&&call(r.state,"Bash")&&!call(r.state,"WebSearch");
+  });
+  run("mid_task_stop_keeps_grant",()=>{
+    const s=step("Stop",grant("yerel çalışma"),{last_assistant_message:"İlk adımı tamamladım, şimdi ikinci adıma geçiyorum."}).state;
+    return call(s,"Bash")&&!call(s,"WebSearch");
+  });
+  run("mid_task_current_scope_mention_keeps_grant",()=>{
+    const s1=step("Stop",grant("yerel çalışma"),{last_assistant_message:"İlerleme raporu.\nMevcut yetki kapsamı: yerel çalışma"}).state;
+    const s2=step("Stop",grant("yerel çalışma"),{last_assistant_message:"İlerleme raporu.\nYetki kapsamı: yerel çalışma"}).state;
+    const s3=step("Stop",grant("yerel çalışma"),{last_assistant_message:"Okuma sürüyor.\nYetki kapsamı: dosya okuma"}).state;
+    return call(s1,"Bash")&&call(s2,"Bash")&&call(s3,"Bash");
+  });
+  run("mid_task_new_scope_request_resets",()=>{
+    const s=step("Stop",grant("dosya okuma"),{last_assistant_message:"Web araması gerekiyor.\nYetki kapsamı: dosya okuma, web araştırması"}).state;
+    const afterGo=step("UserPromptSubmit",s,{prompt:"GO",turn_id:"t2"}).state;
+    return !call(s,"Read")&&s.pending.includes("web")&&call(afterGo,"WebSearch");
+  });
+  run("mid_task_explicit_new_scope_resets",()=>{
+    const s=step("Stop",grant("yerel çalışma"),{last_assistant_message:"Bu ayrı bir yeni iş.\nYeni yetki kapsamı: yerel çalışma"}).state;
+    return !call(s,"Bash")&&s.pending.includes("work");
+  });
+  run("task_completed_closes_grant",()=>{
+    const s=step("Stop",grant("yerel çalışma"),{last_assistant_message:"Tüm değişiklikler bitti.\nGörev durumu: tamamlandı"}).state;
+    const nextMsg=step("UserPromptSubmit",s,{prompt:"Yeni bir iş yapalım."});
+    return !call(s,"Bash")&&!call(nextMsg.state,"Bash")&&nextMsg.context==="locked";
+  });
+  run("task_completed_with_next_proposal",()=>{
+    const s=step("Stop",grant("yerel çalışma"),{last_assistant_message:"İlk görev bitti.\nGörev durumu: tamamlandı\nYetki kapsamı: yerel çalışma"}).state;
+    const nextGo=step("UserPromptSubmit",s,{prompt:"BAŞLA",turn_id:"t2"}).state;
+    return !call(s,"Bash")&&s.pending.includes("work")&&call(nextGo,"Bash");
+  });
+  run("revoke_commands",()=>{
+    const cmds=["DUR","stop","İPTAL","cancel","KİLİTLE","lock","yetkiyi geri çek","Yetkiyi iptal et.","Görevi bitir!"];
+    return cmds.every(cmd=>{
+      const r=step("UserPromptSubmit",grant("yerel çalışma"),{prompt:cmd,turn_id:"t2"});
+      return r.allow&&r.context==="revoked"&&!call(r.state,"Bash");
+    });
+  });
+  run("revoke_non_command_safe",()=>{
+    const msgs=["Durum nedir?",'"DUR" yazınca ne oluyor?',"Bir dakika dur bakalım, şu dosyaya bak."];
+    return msgs.every(msg=>{
+      const r=step("UserPromptSubmit",grant("yerel çalışma"),{prompt:msg,turn_id:"t2"});
+      return r.allow&&r.context==="active"&&call(r.state,"Bash");
+    });
+  });
+  run("mid_task_repeat_go_keeps_grant",()=>{
+    const r=step("UserPromptSubmit",grant("yerel çalışma"),{prompt:"go",turn_id:"t2"});
+    return r.allow&&r.context==="active"&&call(r.state,"Bash");
+  });
   run("turn_mismatch",()=>{let s=grant("yerel çalışma","codex");return call(s,"Bash",{command:"ffmpeg -version"},"codex","t1")&&!call(s,"Bash",{command:"ffmpeg -version"},"codex","t2")});
+  run("codex_mid_task_turn_update",()=>{
+    const s1=grant("yerel çalışma","codex");
+    const r=step("UserPromptSubmit",s1,{prompt:"İlerleme nedir?","turn_id":"t2"},"codex");
+    return r.allow&&r.context==="active"
+      &&call(r.state,"Bash",{command:"ffmpeg -version"},"codex","t1")
+      &&call(r.state,"Bash",{command:"ffmpeg -version"},"codex","t2")
+      &&!call(r.state,"Bash",{command:"ffmpeg -version"},"codex","t3");
+  });
   run("invalid_proposal",()=>!step("UserPromptSubmit",proposal(stopped,"yerel çalışma, bilinmeyen"),{prompt:"go"}).state.active);
   run("revoke_on_interrupt",()=>!call(step("Interrupt",grant("yerel çalışma")).state,"Bash"));
   run("compact",()=>call(step("SessionStart",grant("yerel çalışma"),{source:"compact"}).state,"Bash"));
@@ -53,8 +110,24 @@ function tests(evaluate,policy) {
     if(!mid.skipped)return false;
     if(!ag({conversationId:"c1",hookEventName:"PreToolUse",toolCall:{name:"write_file",args:{Path:".agents/skills/demo/SKILL.md"}}},mid.state,{turnId:"2"}).allow)return false;
     if(ag({conversationId:"c1",hookEventName:"PreToolUse",toolCall:{name:"search_web",args:{query:"test"}}},mid.state,{turnId:"2"}).allow)return false;
-    const next=ag({conversationId:"c1",hookEventName:"PreInvocation",lastUserInput:"teşekkürler",invocationNum:1},mid.state,{turnId:"4"}).state;
-    return !ag({conversationId:"c1",hookEventName:"PreToolUse",toolCall:{name:"read_file",args:{Path:"README.md"}}},next,{turnId:"4"}).allow;
+    // Ara yanit (gorev devam ediyor) yetkiyi kesmemeli
+    s=ag({conversationId:"c1",hookEventName:"Stop",terminationReason:"NO_TOOL_CALL"},mid.state,{lastAssistantMessage:"İlk kısmı yaptım.\nMevcut yetki kapsamı: yerel çalışma"}).state;
+    // Calisma sirasinda kullanici mesaji yetkiyi kesmemeli
+    const followup=ag({conversationId:"c1",hookEventName:"PreInvocation",lastUserInput:"ilerleme ne durumda?",invocationNum:1},s,{turnId:"4"});
+    if(!followup.allow||followup.context!=="active")return false;
+    if(!ag({conversationId:"c1",hookEventName:"PreToolUse",toolCall:{name:"read_file",args:{Path:"README.md"}}},followup.state,{turnId:"4"}).allow)return false;
+    // Gorev tamamlandiginda yetki kapanmali
+    const done=ag({conversationId:"c1",hookEventName:"Stop",terminationReason:"NO_TOOL_CALL"},followup.state,{lastAssistantMessage:"İşlem tamam.\nGörev durumu: tamamlandı"}).state;
+    if(ag({conversationId:"c1",hookEventName:"PreToolUse",toolCall:{name:"read_file",args:{Path:"README.md"}}},done,{turnId:"4"}).allow)return false;
+    const afterDone=ag({conversationId:"c1",hookEventName:"PreInvocation",lastUserInput:"teşekkürler",invocationNum:1},done,{turnId:"6"}).state;
+    return !ag({conversationId:"c1",hookEventName:"PreToolUse",toolCall:{name:"read_file",args:{Path:"README.md"}}},afterDone,{turnId:"6"}).allow;
+  });
+  run("antigravity_revoke_not_skipped",()=>{
+    const ag=(raw,st,info)=>{const a=adaptAntigravityEvent(raw,st,info);return a.skip?{allow:true,state:st,skipped:true}:evaluate(a.event,st,policy,"antigravity");};
+    const s=grant("yerel çalışma","antigravity");
+    // Transcript turnId gecikse bile DUR komutu atlanmamali ve yetkiyi kesmeli
+    const rev=ag({conversationId:"c1",hookEventName:"PreInvocation",lastUserInput:"DUR",invocationNum:3},s,{turnId:"t1"});
+    return !rev.skipped&&rev.context==="revoked"&&!ag({conversationId:"c1",hookEventName:"PreToolUse",toolCall:{name:"read_file",args:{Path:"README.md"}}},rev.state,{turnId:"t1"}).allow;
   });
   run("antigravity_protected",()=>{
     const s=grant("yerel çalışma","antigravity");

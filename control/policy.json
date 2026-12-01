@@ -106,16 +106,25 @@
   ],
   "rules": {
     "1": {
-      "method": "turn_grant",
+      "method": "task_grant",
       "tests": [
         "no_go",
         "quoted_go",
         "missing_scope",
         "scoped_go",
         "multiple_calls",
-        "reset",
+        "mid_task_message_keeps_grant",
+        "mid_task_stop_keeps_grant",
+        "mid_task_current_scope_mention_keeps_grant",
+        "mid_task_new_scope_request_resets",
+        "mid_task_explicit_new_scope_resets",
+        "task_completed_closes_grant",
+        "task_completed_with_next_proposal",
+        "revoke_commands",
+        "revoke_non_command_safe",
+        "mid_task_repeat_go_keeps_grant",
         "turn_mismatch",
-        "stop",
+        "codex_mid_task_turn_update",
         "background",
         "shell_background_denied",
         "shell_regular_allowed",
@@ -190,6 +199,7 @@
         "antigravity_protected",
         "antigravity_shell",
         "antigravity_cancel",
+        "antigravity_revoke_not_skipped",
         "kimi_flow"
       ],
       "limit": "platform integration verification required"
