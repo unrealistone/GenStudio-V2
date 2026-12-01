@@ -7,11 +7,15 @@ const root = path.resolve(__dirname,"..");
 const platform = process.argv[2];
 let rawEvent={}, event={}, statePath;
 const hash = s=>crypto.createHash("sha256").update(s).digest("hex");
-const contextText = {
-  locked:"GenStudio kilitli. Yalnızca konuş. İşlem önerini kullanıcıya kısa açıkla. İşlem üzerinde anlaşılırsa son satıra izin kapsamını yaz; GO bekle.",
-  no_scope:"Geçerli işlem kapsamı bulunmadı. İşlem yapma. Önce kullanıcıyla kapsamı netleştir.",
-  granted:"GenStudio: üzerinde anlaşılan işlem yetkilendirildi. Gerekli alt adımları tekrar izin istemeden yap; kapsamı aşma."
-};
+function buildContextText(policy) {
+  const scopeLabels = Object.keys(policy.scopes).join(", ");
+  const scopeInstruction = "Üzerinde anlaşılan işlemin kısa açıklamasından sonra son satıra tam olarak \"Yetki kapsamı: \" ön ekini ve yalnızca gereken geçerli etiketleri virgülle ayırarak, ek açıklama veya biçimlendirme olmadan yaz. Geçerli etiketler: " + scopeLabels + ". Örnek: Yetki kapsamı: dosya okuma. Ardından kullanıcıdan ayrı mesajda yalnız BAŞLA veya GO bekle.";
+  return {
+    locked:"GenStudio kilitli. Yalnızca konuş. İşlem önerini kullanıcıya kısa açıkla. " + scopeInstruction,
+    no_scope:"Geçerli işlem kapsamı bulunmadı. İşlem yapma. Önce kullanıcıyla kapsamı netleştir. " + scopeInstruction,
+    granted:"GenStudio: üzerinde anlaşılan işlem yetkilendirildi. Gerekli alt adımları tekrar izin istemeden yap; kapsamı aşma."
+  };
+}
 const protocol = "\n\n# Yetki akışı\nGenStudio başlangıç denetimi çalıştı. Ortak kurallar proje giriş dosyasından yüklenir; ayrı dosya okuma çağrısı gerekmez. İşlem önerisini kullanıcıyla netleştir. Üzerinde anlaşılmış işlemin kısa açıklamasından sonra, yalnız gereken yetkileri şu biçimde son satırda bildir: Yetki kapsamı: dosya okuma, web araştırması, yerel çalışma, alt ajan, iletişim, kalıcı kayıt. Örnek liste tüm yetkileri istemen gerektiği anlamına gelmez. Kullanıcı yalnız GO/BAŞLA yazınca o kapsam açılır. Yerel çalışma dosya okuma ve uygulama araçlarını kapsar; web ve kalıcı kayıt ayrı yetkilerdir. Tanımsız aracı, yetkiyi veya kapsamı başka yöntemle aşma. Gerekli yetenekler mevcut değilse işe başlamadan açıkla. İşlem sonunda varsa kalan sorunları kısa bildir. Kural ihlalini düzeltmek için yeni iş başlatma.";
 
 function readAntigravityTranscript(transcriptPath) {
@@ -56,6 +60,7 @@ try {
   if(["codex","antigravity","kimi"].includes(platform) && norm(fs.readFileSync(path.join(root,"AGENTS.md"),"utf8"))!=="# GenStudio\n\nOturum başında aşağıdaki ortak kurallar otomatik olarak geçerlidir. Başlatma izni verilmeden araştırma veya üretim işlemi yapma. Kuralları okumak izin değildir. Yetki denetiminin çalışmadığı bir ortamı doğrulanmış sayma.\n\nVideo projelerinde, kullanıcının belirttiği Google Drive proje klasörünü doğrudan çalışma dizini olarak kullan. İşe başlama yetkisi verildikten sonra projects/README.md talimatlarını ve varsa proje klasöründeki PROJECT.md dosyasını oku. İş tamamlanınca proje durumunu aynı klasörde kaydet; yeni işe başlama izni taşınmaz. Klasör erişilemiyorsa başka yerde yeni kopya açıp eşitlendiğini iddia etme.\n\n"+rules.trimEnd()+"\n")throw Error("AGENTS.md ortak kurallarla eşleşmiyor");
   const policyRaw=fs.readFileSync(path.join(__dirname,"policy.json"),"utf8");
   const policy=JSON.parse(policyRaw);
+  const contextText=buildContextText(policy);
   const fingerprint=hash(rules+"\0"+policyRaw+"\0"+fs.readFileSync(path.join(__dirname,"core.cjs"),"utf8")+"\0"+fs.readFileSync(__filename,"utf8"));
   const sessionId=platform==="antigravity"?rawEvent.conversationId:rawEvent.session_id;
   if(typeof sessionId!=="string"||!sessionId.trim())throw Error("Oturum kimliği eksik");
