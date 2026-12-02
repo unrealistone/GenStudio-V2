@@ -18,13 +18,17 @@ GenStudio'da tek bir stil veya tek bir motor dayatılmaz; ancak **"pikselli kü�
    - **Editoryal Harita:** `engine/map-kit/route_map_template.html` (offline D3/SVG) veya gerektiğinde MapLibre GL + `playbooks/map-animation/map-animation.md`
    - **Matematik / Geometri / Algoritma:** `Manim Community` (`engine/manim-kit/starter_scene.py`, MIT, CPU Cairo) + `playbooks/manim-math-geometry/manim.md`
    - **React / SaaS / Dinamik UI:** İhtiyaç varsa `engine/remotion-kit/` (3 kişiye kadar ücretsiz lisans sınırını gözet)
-   - **Özgün 2D İllüstrasyon / Karakter / Obje:** Mevcut aboneliğin yerleşik görsel üreticisi (Antigravity `image-generator` veya Codex `image_gen` — ek ücret yok)
+   - **Özgün / Sinematik / Modern Konu Görselleri:** Yerel GPU gerektirmeden `tools/image_cloud.py` (Cloudflare Workers AI veya Google Gemini Image — anahtarlar `tools/env_loader.py` ile Google Drive `GenStudio/.env` dosyasından otomatik okunur; hem `16:9` hem `9:16` destekler) veya mevcut aboneliğin yerleşik görsel üreticisi (ek ücret yok).
+   - **Tarayıcı GPU 3D / 2.5D Sinema & Harita Render:** Ağır 3D yazılımları (Blender) veya MCP yerine `tools/render_webgl.mjs` (`Three.js` / `MapLibre GL JS`) ve gerektiğinde `tools/depth_map.py` + `engine/motion-kit/parallax_25d.html` kullan.
 
-## 2. Yüksek Çözünürlüklü Arşiv ve Sert Kalite Kapısı (Zorunlu)
-1. Açık arşivlerden sadece **tam çözünürlüklü orijinal** görsel çek:
-   ```bash
-   python tools/media_fetch.py "<ingilizce arama>" <assets_dir> --sources cleveland,wikimedia,nasa,loc --min-width 1920
-   ```
+## 2. Yüksek Çözünürlüklü Kaynak Toplama ve Sert Kalite Kapısı (Zorunlu)
+1. **Konuya uygun kaynak seç:**
+   - **Tarihi / arşiv konuları:** Açık arşivlerden sadece tam çözünürlüklü orijinal görsel çek:
+     ```bash
+     python tools/media_fetch.py "<ingilizce arama>" <assets_dir> --sources cleveland,wikimedia,nasa,loc --min-width 1920
+     ```
+   - **Modern konular (şirket, finans, teknoloji, güncel anlatım vb.):** Müze arşivine sıkışma; doğrulanmış açık medya, resmi marka/kurum görselleri, gerçek veri grafikleri ve `tools/image_cloud.py` ile üretilmiş tutarlı görselleri birleştir.
+   - **Stil vs. hareket/kurgu ayrımı:** Görsel dil (renk/tema) marka profilinden ve konudan gelir; hareket, geçiş ve kurgu kalitesi her konuda aynı yüksek standartta tutulur.
 2. **Render öncesi sert kalite kapısından geçir:**
    ```bash
    python tools/asset_gate.py <assets_dir> --min-width 1920 --zoom 1.15

@@ -328,7 +328,7 @@ def scaffold_project(project_dir: str, title: str, genre: str, brand: str, aspec
             "",
             "## Klasör Yapısı (Göreli Yollar)",
             "- `raw/` — Ham ekran kayıtları ve kamera görüntüleri",
-            "- `audio/` — Seslendirme (ElevenLabs vb.), müzik, gerçek SFX ve master ses",
+            "- `audio/` — Seslendirme (kendi sesin veya tools/tts_natural.py), müzik, gerçek SFX ve master ses",
             "- `assets/` — Onaylı yüksek çözünürlüklü görseller, illüstrasyonlar, haritalar",
             "- `scenes/` — HyperFrames / Manim / Remotion sahne kodları",
             "- `preview/` — Render öncesi tek-kare önizlemeler ve onay görselleri",

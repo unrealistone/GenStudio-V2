@@ -30,13 +30,14 @@
 - **Doku ve atmosfer:** Sabit tohumlu (`seed="17"`) hafif taş/kâğıt greni (`opacity: 0.04`), yumuşak vinyet; kareler arasında titreme yapmayan deterministik doku.
 
 ## 3. Referans Görsel Rehberi (Asset Bible)
-- **Görsel üretim dili:** Video türüne göre seçilir — belgeselde 1920px+ gerçek açık arşiv + harita, hikâye anlatımında referans zincirli özgün 2D illüstrasyon, eğitimde temiz ekran kaydı + şeffaf vurgular, geometrik anlatımda Manim / SVG.
-- **Tutarlılık kuralı:** Aynı videoda üretilen her yeni illüstrasyon, ilk onaylı stil görseli (Asset Bible) referans verilerek üretilir.
+- **Görsel stil vs. hareket/kurgu zanaatı ayrımı:** Görsel dil (renk, tema, malzeme) marka profilinden ve videonun konusundan gelir; animasyon, motion graphics, kamera geçişleri ve kurgu kalitesi ise tüm konularda stüdyo seviyesinde tutulur (referans videolardaki kalite beklentisi hareket/kurgu zanaatıdır, tek bir temayı kopyalamak değildir).
+- **Görsel üretim dili:** Video türüne ve konusuna göre seçilir — tarihi/arşiv konularda 1920px+ açık arşiv + harita, modern konularda (şirket, finans, teknoloji vb.) resmi/doğrulanmış medya + veri grafikleri + bulut görsel üretimi (`tools/image_cloud.py`), hikâye anlatımında referans zincirli özgün 2D/sinematik görseller, eğitimde temiz ekran kaydı + şeffaf vurgular, geometrik anlatımda Manim / SVG.
+- **Tutarlılık kuralı:** Aynı videoda üretilen her yeni özgün görsel, ilk onaylı stil görseli (Asset Bible) referans verilerek üretilir.
 
 ## 4. Anlatım ve Ses Tonu
 - **Konuşma dili:** Doğal, zeki, meraklı, samimi gündelik Türkçe. "Bu videoda sizlerle...", "Hadi birlikte keşfedelim" gibi yapay zekâ/kurumsal kalıplar kullanılmaz.
 - **Mizah / kültür dozu:** Yerinde, zeki ve doğal; zorlama şaka veya yapay heyecan yok.
-- **Seslendirme ve müzik karakteri:** Kendi sesi veya ElevenLabs; konuşma anlaşılırlığı daima öncelikli, gerçek enstrümanlı/sinematik/editoryal müzik (`sidechaincompress` ile konuşma altında yumuşakça kısılır), kesin `48kHz / -14 LUFS`.
+- **Seslendirme ve müzik karakteri:** Öncelikle kullanıcının kendi sesi veya ücretsiz doğal Türkçe bulut TTS (`tools/tts_natural.py` — Google AI Studio Gemini TTS, anahtar Google Drive `GenStudio/.env` içinden otomatik okunur). Robotik TTS veya ek ücretli API kullanılmaz; üretilen Türkçe ses teslim öncesi mutlaka dinlenip telaffuz açısından doğrulanır. Gerçek enstrümanlı/sinematik/editoryal müzik (`sidechaincompress` ile konuşma altında yumuşakça kısılır), kesin `48kHz / -14 LUFS`.
 
 ## 5. Kesin Yasaklar ("Asla Yapma" Listesi)
 - Oryantalist/Ramazan TV klişeleri (altın varak, parlak kandil, rastgele süsleme kubbe/arabesk kalabalığı)

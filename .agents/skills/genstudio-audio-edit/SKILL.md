@@ -17,7 +17,14 @@ Ses kalitesi, videonun profesyonellik algısının yarısıdır. **Python sinüs
   ```
 - **Gerçek SFX:** Sonniss GDC ücretsiz paketlerinden seçme temel efektler + Freesound `CC0` + Kenney `CC0`. *(BBC Sound Effects ücretsiz sitesi ticari YouTube videolarında KULLANILMAZ.)*
 - **Telif güvenli müzik:** YouTube Audio Library, Uppbeat (ücretsiz katman + kredi), Incompetech (`CC-BY`).
-- **Seslendirme:** Öncelikle kullanıcının kendi sesi veya mevcut ElevenLabs aboneliği. Robotik `edge-tts` nihai kaliteli videolarda KULLANILMAZ (yalnızca kullanıcı açıkça hızlı zamanlama taslağı isterse geçici yer tutucu olabilir).
+- **Seslendirme (ek ücretsız & cihaz bağımsız):**
+  - Kullanıcının kendi sesi varsa doğrudan onu kullan.
+  - Hazır ses yoksa ücretsiz doğal Türkçe bulut TTS aracını kullan:
+    ```bash
+    python tools/tts_natural.py --file <metin.txt> --voice Charon --out <audio/vo.wav>
+    ```
+    *(Anahtar `tools/env_loader.py` ile ortam değişkeninden veya Google Drive `GenStudio/.env` dosyasından otomatik okunur; ek ücretli ElevenLabs/bulut API varsayma, yerel ağır GPU TTS kurmaya kalkma.)*
+  - **Zorunlu telaffuz kontrolü:** Üretilen Türkçe sesi teslim etmeden veya videoya gömmeden önce mutlaka dinleyip/inceleyip yabancı aksan, harf yutma veya son saniye tıklaması olmadığını doğrula (gerekirse son tıkı kırp). Robotik `edge-tts` nihai videolarda KULLANILMAZ.
 
 ## 2. Tek Komutla Yayın Standardı Miksaj (`tools/audio_master.py`)
 Tüm ses miksajları `tools/audio_master.py` üzerinden yapılır:

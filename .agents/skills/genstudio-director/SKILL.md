@@ -38,7 +38,9 @@ Ajan asla tek seferde tüm videoyu final render alıp bitirmeye çalışmaz. Her
 5. **Eleştirmen Denetimi (`genstudio-critic`) -> Onay -> Final Master:**
    - `python tools/critic_pack.py <taslak.mp4> <critic_dir>` çalıştır, kareleri gözle denetle, eksikleri dürüstçe raporla.
 
-## 3. Cihaz Bağımsızlık, Maliyet ve Devamlılık
-- **Ek ücret yok:** Yalnızca mevcut abonelikler ve ücretsiz/açık kaynak araçlar kullanılır. Ücretli API, yeni abonelik veya HeyGen/cloud render kredisi harcanmaz.
-- **GPU kilidi yok:** Çekirdek araçların tamamı Ev PC, İş PC ve GitHub Codespaces (`.devcontainer/`) üzerinde CPU ile çalışır.
+## 3. Cihaz Bağımsızlık, Maliyet, İletişim ve Devamlılık
+- **Ek ücret yok:** Yalnızca mevcut abonelikler ve ücretsiz/açık kaynak araçlar kullanılır. Ücretli API, yeni abonelik veya cloud render kredisi harcanmaz.
+- **Ortak ücretsiz bulut anahtarları:** `tools/env_loader.py` mevcut ortam değişkenlerini veya Google Drive `GenStudio/.env` dosyasını otomatik okur (`GEMINI_API_KEY`, `CLOUDFLARE_*` vb.). Ücretsiz bulut seslendirme (`tools/tts_natural.py`) ve bulut görsel üretimi (`tools/image_cloud.py`) her cihazda yerel GPU gerektirmeden çalışır.
+- **Ağır yerel kurulum ve MCP yok:** Blender, ComfyUI veya ağır yerel GPU modelleri yerine her cihazda çalışan hafif tarayıcı/WebGL/CPU araçları tercih edilir.
+- **Sade ve kısa iletişim:** Kullanıcıya iç sistem terimleriyle uzun soru listeleri (hangi teknik tür etiketi, `PROJECT.md` yazılsın mı vb.) yığma. İç teknik kararlar için en uygun varsayılanı önerip yalnızca gerçekten netleştirilmesi gereken yaratıcı/içerik kararlarını kısa ve sade Türkçe ile sor.
 - **Google Drive + `PROJECT.md`:** Ham medya, sesler, onaylı görseller ve bitmiş çıktılar Google Drive proje klasöründe kalır; her aşama sonunda `PROJECT.md` güncellenir ki başka cihaz veya başka ajan (Claude, Codex, Antigravity, Kimi) kaldığı yerden devam etsin.
