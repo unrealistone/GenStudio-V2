@@ -19,7 +19,8 @@ GenStudio, tek bir motora, tek bir video türüne, tek bir bilgisayara veya tek 
    python tools/route_project.py --genre <tur> --brand <marka> --aspect <16:9|9:16>
    ```
    Desteklenen türler: `tutorial-screen`, `documentary-history`, `storytelling-2d`, `explainer-diagram`, `math-geometry-tech`, `data-chart`, `map-geopolitics`, `shorts-kinetic`, `talking-head-broll`, `hybrid`.
-4. Yönlendiricinin bu video için seçtiği **`playbooks/*.md`** uzmanlık kılavuzlarını oku (yalnızca bu videoya gerekenleri oku — bağlamı şişirme!). Tüm ekosistem ve lisans/risk matrisi için `ECOSYSTEM.md` dosyasına bak.
+4. Uzmanlık bilgisi gerekiyorsa `knowledge/README.md` uyarınca AI Brain'de yalnız ilgili konuyu araştır. Wiki karar desteğidir, kural değildir; mevcut marka profili, onaylı kişisel tercihler, skill ve araç yöntemi korunur. Erişim yoksa yapılabilen işi sürdür, zorunlu eksik bilgiyi bildir.
+5. Yönlendiricinin bu video için seçtiği **`playbooks/*.md`** uzmanlık kılavuzlarını oku (yalnızca bu videoya gerekenleri oku — bağlamı şişirme!). Tüm ekosistem ve lisans/risk matrisi için `ECOSYSTEM.md` dosyasına bak.
 
 ## 2. Zorunlu Üretim Kapıları (50 Revizyon Döngüsünü Önleme)
 Ajan asla tek seferde tüm videoyu final render alıp bitirmeye çalışmaz. Her kapı sırayla geçilir:

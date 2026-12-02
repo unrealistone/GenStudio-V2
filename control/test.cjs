@@ -108,7 +108,7 @@ function tests(evaluate,policy) {
     if(!ag({conversationId:"c1",hookEventName:"PreToolUse",toolCall:{name:"read_file",args:{Path:"README.md"}}},s,{turnId:"2"}).allow)return false;
     const mid=ag({conversationId:"c1",hookEventName:"PreInvocation",lastUserInput:"başla",invocationNum:2},s,{turnId:"2"});
     if(!mid.skipped)return false;
-    if(!ag({conversationId:"c1",hookEventName:"PreToolUse",toolCall:{name:"write_file",args:{Path:".agents/skills/demo/SKILL.md"}}},mid.state,{turnId:"2"}).allow)return false;
+    if(!ag({conversationId:"c1",hookEventName:"PreToolUse",toolCall:{name:"write_file",args:{Path:"work/demo.md"}}},mid.state,{turnId:"2"}).allow)return false;
     if(ag({conversationId:"c1",hookEventName:"PreToolUse",toolCall:{name:"search_web",args:{query:"test"}}},mid.state,{turnId:"2"}).allow)return false;
     // Ara yanit (gorev devam ediyor) yetkiyi kesmemeli
     s=ag({conversationId:"c1",hookEventName:"Stop",terminationReason:"NO_TOOL_CALL"},mid.state,{lastAssistantMessage:"İlk kısmı yaptım.\nMevcut yetki kapsamı: yerel çalışma"}).state;
@@ -135,7 +135,7 @@ function tests(evaluate,policy) {
       &&!call(s,"edit_file",{Path:".agents/hooks.json"},"antigravity","t1")
       &&!call(s,"write_file",{Path:".agents/rules/x.md"},"antigravity","t1")
       &&!call(s,"write_file",{Path:"memory/note.md"},"antigravity","t1")
-      &&call(s,"write_file",{Path:".agents/skills/kurgu/SKILL.md"},"antigravity","t1");
+      &&!call(s,"write_file",{Path:".agents/skills/kurgu/SKILL.md"},"antigravity","t1");
   });
   run("antigravity_shell",()=>{
     const s=grant("yerel çalışma","antigravity");
@@ -166,6 +166,33 @@ function tests(evaluate,policy) {
     const sample="# Kurallar\r\n## 1. İlk\r\n- A\r\n## 11. Sonradan eklenen kural\r\n- B";
     const out=buildRuleReminder(sample);
     return out.includes("Zorunlu Kural Kontrolü")&&out.includes("11. Sonradan eklenen kural")&&!out.includes("\r");
+  });
+  run("knowledge_write_scope",()=>{
+    const s=grant("yerel çalışma"), m=grant("yerel çalışma, kalıcı kayıt");
+    const path="G:/Drive'ım/Obsidian/AI Brain/wiki/Video Üretimi/not.md";
+    return !call(s,"Write",{file_path:path}) && call(m,"Write",{file_path:path})
+      && !call(s,"Write",{file_path:"wiki/not.md"})
+      && !call(s,"Write",{file_path:"raw/source.txt",cwd:"G:/Drive'ım/Obsidian/AI Brain"})
+      && call(s,"Write",{file_path:"project/raw/source.txt"});
+  });
+  run("capability_write_scope",()=>{
+    const s=grant("yerel çalışma"), m=grant("yerel çalışma, kalıcı kayıt");
+    return [".agents/skills/new/SKILL.md","brands/unrealistone/BRAND.md","brands/unrealistone/tokens.css","playbooks/new.md","knowledge/README.md"].every(file_path=>!call(s,"Write",{file_path})&&call(m,"Write",{file_path}))
+      && !call(m,"Write",{file_path:"RULES.md"})
+      && !call(s,"apply_patch",{command:"*** Update File: brands/unrealistone/BRAND.md\n+x"});
+  });
+  run("wiki_index_scope",()=>{
+    const s=grant("yerel çalışma"),m=grant("yerel çalışma, kalıcı kayıt");
+    return !call(s,"Bash",{command:"python tools/wiki.py index"})&&call(m,"Bash",{command:"python tools/wiki.py index"})
+      && call(s,"Bash",{command:"python tools/wiki.py search renk"})&&call(s,"Bash",{command:"python tools/wiki.py lint"});
+  });
+  run("knowledge_read_scope",()=>call(grant("dosya okuma"),"Read",{file_path:"G:/Drive'ım/Obsidian/AI Brain/wiki/Dizin.md"})&&call(grant("dosya okuma"),"Read",{file_path:"brands/unrealistone/BRAND.md"}));
+  run("persistent_shell_scope",()=>{
+    const s=grant("yerel çalışma"),m=grant("yerel çalışma, kalıcı kayıt");
+    return !call(s,"PowerShell",{command:"Set-Content 'G:/Drive/Obsidian/AI Brain/wiki/note.md' 'x'"})
+      && call(m,"PowerShell",{command:"Set-Content 'G:/Drive/Obsidian/AI Brain/wiki/note.md' 'x'"})
+      && !call(s,"Bash",{command:"echo x > brands/unrealistone/tokens.css"})
+      && call(s,"Bash",{command:"python tools/route_project.py --brand unrealistone --genre tutorial-screen"});
   });
   run("coverage",()=>Object.keys(policy.rules).length===10&&Object.values(policy.rules).every(r=>(r.tests??[]).every(t=>out.includes(t))));
   return out;

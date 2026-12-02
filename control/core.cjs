@@ -93,6 +93,22 @@ function matchesProtected(parts, protectedList) {
   return false;
 }
 
+function isPersistentPath(p, policy) {
+  const parts = pathParts(p);
+  return parts.some(x => ["memory", "memories", "learned", "learning"].includes(x)) ||
+    matchesProtected(parts, policy.persistentWrites ?? []);
+}
+
+function explicitPersistentShellWrite(command, policy) {
+  const normalized = command.replace(/\\/g, "/");
+  if (/\bwiki\.py["']?\s+index(?:\s|$)/i.test(normalized)) return true;
+  const mutates = /\b(?:Set-Content|Add-Content|Out-File|New-Item|Remove-Item|Move-Item|Copy-Item|mkdir|rmdir|rm|mv|cp|del|ren|writeFileSync|writeFile|write_text|write_bytes|unlink)\b|>{1,2}(?!=)/i.test(normalized);
+  if (!mutates) return false;
+  const tokens = normalized.toLowerCase().split(/["'\s;|()<>=]+/).flatMap(s=>s.split("/"));
+  return tokens.includes("brands") || tokens.includes("playbooks") || tokens.includes("knowledge") || tokens.includes("wiki") ||
+    normalized.toLowerCase().includes(".agents/skills") || normalized.toLowerCase().includes("ai brain");
+}
+
 function writePaths(name, input) {
   if (!input || typeof input !== "object") return [];
   if (name === "apply_patch") {
@@ -114,6 +130,7 @@ function explicitShellViolation(command, scopes, policy) {
     if (new RegExp("(?:^|[^a-z0-9_.-])" + escaped + "(?:$|[^a-z0-9_.-])", "i").test(normalized))
       return "Korunan dosyaya kabuk üzerinden erişilemez. Okuma gerekiyorsa dosya okuma aracını kullan.";
   }
+  if (!scopes.includes("memory") && explicitPersistentShellWrite(command, policy)) return "Kalıcı bilgi veya yetenek değişikliği için ayrı kalıcı kayıt yetkisi gerekir.";
   if (!scopes.includes("memory") && /(?:^|[\/\s"'=])(?:memory|memories|learned|learning)(?:[\/\s"'=]|$)/i.test(normalized))
     return "Kalıcı kayıt yetkisi yok.";
   if (!scopes.includes("web") && /(?:\b(?:https?|ftp):\/\/|\b(?:curl|wget|Invoke-WebRequest|Invoke-RestMethod|iwr|irm|rclone|gwscli|ssh|scp)\b|\b(?:git\s+(?:fetch|pull|push|clone)|(?:npm|pnpm|yarn)\s+(?:install|add|publish)|pip(?:3)?\s+install)\b)/i.test(command))
@@ -199,7 +216,10 @@ function evaluate(event, state, policy, platform) {
     for (const p of paths) {
       const parts = pathParts(p);
       if (parts.includes("..") || matchesProtected(parts, policy.protected)) return deny("Kural ve denetim dosyalarını değiştirme yetkisi yok.");
-      if (parts.some(x => ["memory", "memories", "learned", "learning"].includes(x)) && !scopes.includes("memory")) return deny("Kalıcı öğrenme onaylanmadı.");
+      const relative = !/^(?:[a-z]:[\\/]|[\\/])/i.test(p);
+      const cwd = input.cwd ?? input.workdir ?? input.WorkingDirectory ?? event.cwd;
+      const scopedPath = relative && typeof cwd === "string" ? cwd + "/" + p : p;
+      if (isPersistentPath(scopedPath, policy) && !scopes.includes("memory")) return deny("Kalıcı bilgi veya yetenek değişikliği onaylanmadı.");
     }
   }
   return allow();

@@ -173,9 +173,14 @@
       "method": "memory_scope_and_protection",
       "tests": [
         "memory_denied",
-        "memory_allowed"
+        "memory_allowed",
+        "knowledge_write_scope",
+        "capability_write_scope",
+        "wiki_index_scope",
+        "knowledge_read_scope",
+        "persistent_shell_scope"
       ],
-      "limit": "native automatic memory and shell require separate protection"
+      "limit": "Explicit paths and known wiki write commands only; approval content, hidden shell side effects, arbitrary external vault aliases and non-intercepted tools require separate protection; semantic knowledge vs rule separation"
     },
     "9": {
       "method": "protected_paths_and_default_deny",
@@ -204,5 +209,13 @@
       ],
       "limit": "platform integration verification required"
     }
-  }
+  },
+  "persistentWrites": [
+    "AI Brain",
+    "wiki",
+    ".agents/skills",
+    "brands",
+    "playbooks",
+    "knowledge"
+  ]
 }
