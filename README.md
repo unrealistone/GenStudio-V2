@@ -20,3 +20,4 @@ PC kapalıyken tarayıcıdan/iPad'den çalışmak için repoyu **GitHub Codespac
 - [Marka, kanal ve müşteri profilleri](brands/README.md)
 - [Denetim ve platform bağlantıları](control/README.md)
 - [Proje devamlılığı ve Google Drive disiplini](projects/README.md)
+- [Ortak AI Second Brain bağlantısı](knowledge/README.md)
