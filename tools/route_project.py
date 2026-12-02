@@ -41,12 +41,12 @@ ROUTES = {
     "documentary-history": {
         "label": "Documentary / History / Editorial Video Essay",
         "primary_engines": [
-            "Motionsmith (2.5D rack-focus camera, archival paper/document DOF, zoom/whip transitions, selective motion blur, parallel render)",
-            "MapLibre GL JS + AWS Terrarium 3D DEM (real topographic maps)",
             "HyperFrames + Motion-Kit (layered 2.5D parallax & editorial typography)",
+            "MapLibre GL JS + AWS Terrarium 3D DEM (real topographic maps)",
             "FFmpeg Master Assembly",
         ],
         "optional_engines": [
+            "Motionsmith (manuvegax/motionsmith, if installed locally; otherwise ask before installing or use HyperFrames with the same asset/depth standards)",
             "rembg (u2net CPU ONNX transparent cutouts for layered props)",
             "Rough.js (hand-drawn annotations)",
             "Three.js (lightweight WebGL GPU 3D; avoid heavy Blender unless explicitly requested)",
@@ -66,10 +66,10 @@ ROUTES = {
             "python tools/critic_pack.py <final.mp4> <critic_dir>",
         ],
         "risks": [
-            "NEVER draw primitive raw <canvas> fillRect walls/buildings or hand-coded 20-point map polygons; use real MapLibre 3D DEM plates, museum prints, or rembg cutouts.",
-            "NEVER zoom low-res thumbnails (<1920px) onto a 1080p canvas; inspect archive photos for modern anachronisms (buildings, cars, flags) before use.",
-            "Keep motion blur selective (only during fast zoom/whip transitions, maxSamples <= 6), pre-scale large raster assets to display size, and use parallel render with chunk reuse (reused_chunks).",
-            "NEVER synthesize SFX (cannons, paper, wind) with Python sine waves; use real commercial-safe SFX from Google Drive.",
+            "NEVER substitute raw primitive shapes or hand-coded coarse map polygons for real high-resolution visual assets or real geographic data.",
+            "NEVER zoom low-res thumbnails (<1920px) onto a 1080p canvas; visually inspect sourced images for period or context mismatches before use.",
+            "Keep motion blur selective (fast transitions only), pre-scale oversized raster assets to display size, and re-render only changed segments on revisions.",
+            "NEVER synthesize realistic SFX with code waveforms; use commercial-safe SFX from Google Drive.",
             "Leave natural breathing room in pacing; do not run aggressive silence removal on narrative docs.",
         ],
     },

@@ -26,8 +26,8 @@ Profesyonel bir videoyu amatör "yapay zekâ slaytı"ndan ayıran şey teknoloji
 - **Kademeli akış (stagger):** Öğeler aynı milisaniyede pat diye belirmesin; 40–80ms kademeli sıralamayla gözü yönlendir.
 - **Bilinçli durgunluk:** Her saniye her şey hareket etmek zorunda değil; güçlü bir görsel veya cümlede sahnenin nefes almasına izin ver.
 - **Derinlik katmanları:** İmkân varsa arka plan + orta katman (obje/harita) + ön plan (tipografi/ince doku) arasında hafif paralaks ve sabit tohumlu hafif gren kullan.
-- **Fiili oynat:** Ekrandaki hareket anlatıcının söylediği eylemi fiziksel olarak canlandırır (ör. zincir gerilip gemiyi geri teper, metin fosforlu kalemle çizilir, darbe anında flaş ve kamera sarsıntısı olur).
-- **Taşıyıcı geçişler ve seçici motion blur:** Kopuk fade yerine anahtar kelime içinden `zoom-through`, hareket bulanıklıklı `whip-pan` veya perde geçişi kullan; motion blur'ı yalnızca hızlı geçiş pencerelerinde (`5–6` örnek) açıp sakin sahnelerde `1` örnek tut.
+- **Anlatı-hareket uyumu:** Ekrandaki hareket yalnızca süs olmasın; anlatıcının o anda aktardığı eylemi veya mekanizmayı görsel olarak desteklesin.
+- **Taşıyıcı geçişler ve seçici hareket bulanıklığı:** Sahneleri kopuk kesmeler yerine konuya uygun akıcı geçişlerle bağla; hareket bulanıklığını yalnızca hızlı geçiş anlarında uygulayıp sakin sahnelerde gereksiz render yükü oluşturma.
 
 ## 4. İlgili Uzmanlık Kılavuzları (`playbooks/`)
 Projeye göre `route_project.py` yönlendirmesiyle şu kurulu kılavuzları aç:

@@ -29,7 +29,7 @@ Bir videonun render almış olması veya 1080p çıkması **kalite kanıtı değ
 5. **Hareket ve Ritim:** Mekanik tekrar eden aynı slayt girişleri var mı, yoksa anlatıma hizmet eden gerçek hareket mi?
 6. **Hassas Senkron:** Konuşmada söylenen eylem/kavram ekrandaki görüntüyle tam oturuyor mu?
 7. **Ses Sağlığı:** `report.json` içinde `audio_sample_rate == 48000`, hedef `-14 LUFS` civarı ve kırpılma (`TP > -0.5`) yok mu?
-8. **Ham Şekil, Anakronizm ve Önizleme Kapısı:** İlkel `fillRect`/el poligonu çizimi, tarihi sahnede modern nesne (bina/araba/bayrak/vitrin) veya temizlenmemiş `rembg` kenar artığı varsa doğrudan **KALDI** sayılır; tam render öncesi tüm sahneleri kapsayan tek bir hızlı `--noblur` iletişim tablosu (`contact_sheet`) gözle kontrol edilmeden ağır render başlatılmaz.
+8. **İlkel Çizim, Bağlam Hatası ve Önizleme Kapısı:** Gerçek varlık yerine ilkel şekil/kaba harita çizimi, konuya veya döneme aykırı yabancı görsel unsur ya da temizlenmemiş kesim artığı varsa çıktı doğrudan **KALDI** sayılır; uzun tam render başlatılmadan önce tüm sahneleri kapsayan hızlı bir önizleme tablosu mutlaka gözle kontrol edilir.
 
 ## 3. Karar ve Dürüstlük Kuralı
 - Herhangi bir kriter **3 veya altındaysa** ya da `report.json` içinde teknik uyarı (`warnings`) varsa çıktı **KALDI** sayılır; sorunlar maddelenip kökünden düzeltilir.
