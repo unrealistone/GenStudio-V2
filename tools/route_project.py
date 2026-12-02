@@ -39,9 +39,18 @@ ROUTES = {
         ],
     },
     "documentary-history": {
-        "label": "Documentary / History / Video Essay",
-        "primary_engines": ["HyperFrames (layered 2.5D parallax, editorial typography, maps)", "FFmpeg Assembly"],
-        "optional_engines": ["MapLibre GL (animated geography)", "Rough.js (hand-drawn annotations)", "Blender (optional 3D cutaway)"],
+        "label": "Documentary / History / Editorial Video Essay",
+        "primary_engines": [
+            "Motionsmith (2.5D rack-focus camera, archival paper/document DOF, zoom/whip transitions, selective motion blur, parallel render)",
+            "MapLibre GL JS + AWS Terrarium 3D DEM (real topographic maps)",
+            "HyperFrames + Motion-Kit (layered 2.5D parallax & editorial typography)",
+            "FFmpeg Master Assembly",
+        ],
+        "optional_engines": [
+            "rembg (u2net CPU ONNX transparent cutouts for layered props)",
+            "Rough.js (hand-drawn annotations)",
+            "Three.js (lightweight WebGL GPU 3D; avoid heavy Blender unless explicitly requested)",
+        ],
         "playbooks": [
             "playbooks/map-animation/map-animation.md",
             "playbooks/motion-design/motion-art-direction.md",
@@ -57,7 +66,9 @@ ROUTES = {
             "python tools/critic_pack.py <final.mp4> <critic_dir>",
         ],
         "risks": [
-            "NEVER zoom low-res thumbnails (<1920px) onto a 1080p canvas; enforce asset_gate.py.",
+            "NEVER draw primitive raw <canvas> fillRect walls/buildings or hand-coded 20-point map polygons; use real MapLibre 3D DEM plates, museum prints, or rembg cutouts.",
+            "NEVER zoom low-res thumbnails (<1920px) onto a 1080p canvas; inspect archive photos for modern anachronisms (buildings, cars, flags) before use.",
+            "Keep motion blur selective (only during fast zoom/whip transitions, maxSamples <= 6), pre-scale large raster assets to display size, and use parallel render with chunk reuse (reused_chunks).",
             "NEVER synthesize SFX (cannons, paper, wind) with Python sine waves; use real commercial-safe SFX from Google Drive.",
             "Leave natural breathing room in pacing; do not run aggressive silence removal on narrative docs.",
         ],

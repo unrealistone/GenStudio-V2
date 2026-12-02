@@ -9,6 +9,7 @@ import sys
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 
 OPTIONAL_ENGINES = {
+    "rembg": {"pip": ["rembg"], "note": "MIT - Lightweight CPU ONNX background removal (use u2net model) for layered cutouts"},
     "manim": {"pip": ["manim"], "note": "MIT - Mathematical/geometric/algorithmic 2D/3D explainer engine (CPU Cairo)"},
     "pycaps": {"pip": ["pycaps"], "note": "MIT - CSS-styled animated kinetic subtitles for Shorts/Reels"},
     "stable-ts": {"pip": ["stable-ts"], "note": "MIT - Stabilized forced word alignment for difficult audio"},
