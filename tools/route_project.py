@@ -12,6 +12,26 @@ from datetime import datetime
 
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 
+UNIVERSAL_RISKS = [
+    "NEVER substitute raw primitive shapes or coarse hand-coded polygons for real high-resolution visual assets, authentic media, or real geographic/data sources.",
+    "NEVER zoom low-resolution thumbnails onto a full-frame canvas; visually inspect every sourced or generated visual for subject, context, or brand accuracy before rendering.",
+    "Keep motion blur selective (fast transitions only), pre-scale oversized raster assets to display size, and re-render only changed segments on revisions.",
+    "NEVER synthesize realistic SFX with code waveforms; use commercial-safe SFX from Google Drive.",
+]
+
+ASPECT_ADDONS = {
+    "9:16": {
+        "playbooks": [
+            "playbooks/short-form-vertical/short-form-video.md",
+            "playbooks/short-form-vertical/caption-animation.md",
+        ],
+        "risks": [
+            "Respect 9:16 platform safe zones (keep key subjects, titles, and captions clear of bottom 22% and right 15% platform UI overlays).",
+            "Compose natively for 1080x1920 vertical framing; never lazily crop or letterbox a 16:9 layout.",
+        ],
+    },
+}
+
 ROUTES = {
     "tutorial-screen": {
         "label": "Screen-Recorded Tutorial / Software Walkthrough",
@@ -39,16 +59,16 @@ ROUTES = {
         ],
     },
     "documentary-history": {
-        "label": "Documentary / History / Editorial Video Essay",
+        "label": "Documentary / Editorial Video Essay (History, Business, Finance, Science, Culture)",
         "primary_engines": [
-            "HyperFrames + Motion-Kit (layered 2.5D parallax & editorial typography)",
-            "MapLibre GL JS + AWS Terrarium 3D DEM (real topographic maps)",
+            "HyperFrames + Motion-Kit (layered 2.5D parallax & editorial typography; 16:9 or 9:16)",
+            "MapLibre GL JS + AWS Terrarium 3D DEM (real topographic maps when geography is needed)",
             "FFmpeg Master Assembly",
         ],
         "optional_engines": [
-            "Motionsmith (manuvegax/motionsmith, if installed locally; otherwise ask before installing or use HyperFrames with the same asset/depth standards)",
+            "Motionsmith (manuvegax/motionsmith, if installed locally; supports 16:9 and 9:16; otherwise ask before installing or use HyperFrames with the same asset/depth standards)",
             "rembg (u2net CPU ONNX transparent cutouts for layered props)",
-            "Rough.js (hand-drawn annotations)",
+            "D3.js / Rough.js (editorial charts & hand-drawn annotations)",
             "Three.js (lightweight WebGL GPU 3D; avoid heavy Blender unless explicitly requested)",
         ],
         "playbooks": [
@@ -66,17 +86,19 @@ ROUTES = {
             "python tools/critic_pack.py <final.mp4> <critic_dir>",
         ],
         "risks": [
-            "NEVER substitute raw primitive shapes or hand-coded coarse map polygons for real high-resolution visual assets or real geographic data.",
-            "NEVER zoom low-res thumbnails (<1920px) onto a 1080p canvas; visually inspect sourced images for period or context mismatches before use.",
-            "Keep motion blur selective (fast transitions only), pre-scale oversized raster assets to display size, and re-render only changed segments on revisions.",
-            "NEVER synthesize realistic SFX with code waveforms; use commercial-safe SFX from Google Drive.",
-            "Leave natural breathing room in pacing; do not run aggressive silence removal on narrative docs.",
+            "Match visual sourcing to the subject domain (archival collections for history; authentic high-res photography, official media, verified charts, or clean generated assets for modern topics).",
+            "Leave natural breathing room in pacing; do not run aggressive silence removal on narrative essays.",
         ],
     },
     "storytelling-2d": {
-        "label": "2D Animated Storytelling / Illustrated Essay (Avenox / Baris Ozcan Style)",
+        "label": "2D Animated Storytelling / Illustrated Essay",
         "primary_engines": ["HyperFrames + Motion-Kit (GSAP layered 2D scenes + alpha props)", "Built-in Image Generator (multi-image reference chain)"],
-        "optional_engines": ["Rough.js / p5.brush (organic ink/brush texture)", "OpenFilm Studio (visual timeline review)"],
+        "optional_engines": [
+            "Motionsmith (if installed locally; supports 16:9 and 9:16)",
+            "rembg (u2net CPU ONNX transparent cutouts)",
+            "Rough.js / p5.brush (organic ink/brush texture)",
+            "OpenFilm Studio (visual timeline review)",
+        ],
         "playbooks": [
             "playbooks/generative-illustration/generative-illustration.md",
             "playbooks/motion-design/animation-principles.md",
@@ -94,24 +116,31 @@ ROUTES = {
         ],
         "risks": [
             "Keep an Asset Bible reference image and chain it into every scene generation for visual consistency.",
-            "Never substitute empty HTML rounded cards for real illustrated visual metaphors.",
-            "Avoid tl.call() DOM mutations in HyperFrames; animate seek-safe GSAP fromTo/to layers.",
+            "Never substitute empty rounded cards for real illustrated visual metaphors.",
+            "Avoid seek-unsafe DOM mutations; animate deterministic timeline layers.",
         ],
     },
     "explainer-diagram": {
-        "label": "Explainer / Architecture / Diagram / Concept Breakdown",
-        "primary_engines": ["HyperFrames + Motion-Kit (GSAP + Rough.js + D3 SVG)", "Manim Community (optional for geometric/math proofs)"],
-        "optional_engines": ["Motion Canvas (MIT TypeScript voice-synced diagrams)", "Remotion (free <=3 users)"],
+        "label": "Explainer / Company & Concept Breakdown / Diagram / Architecture",
+        "primary_engines": ["HyperFrames + Motion-Kit (GSAP + Rough.js + D3 SVG; 16:9 or 9:16)", "Manim Community (optional for geometric/math proofs)"],
+        "optional_engines": [
+            "Motionsmith (if installed locally; supports 16:9 and 9:16)",
+            "rembg (u2net CPU ONNX transparent cutouts for layered editorial props)",
+            "Motion Canvas (MIT TypeScript voice-synced diagrams)",
+            "Remotion (free <=3 users)",
+        ],
         "playbooks": [
             "playbooks/explainer-video/explainer-video.md",
             "playbooks/explainer-video/diagram-animation.md",
             "playbooks/explainer-video/whiteboard-animation.md",
             "playbooks/explainer-video/isometric-animation.md",
+            "playbooks/motion-design/motion-art-direction.md",
             "playbooks/design-craft/better-layout.md",
         ],
         "tools_sequence": [
+            "python tools/asset_gate.py <assets_dir> --min-width 1280",
             "python tools/preview_frames.py --video <scene_preview.mp4> <preview_dir>",
-            "python tools/audio_master.py --voice <vo.wav> --music <bgm.mp3> --out <master.wav>",
+            "python tools/audio_master.py --voice <vo.wav> --music <bgm.mp3> --sfx-plan <sfx.json> --out <master.wav>",
             "python tools/critic_pack.py <final.mp4> <critic_dir>",
         ],
         "risks": [
@@ -120,7 +149,7 @@ ROUTES = {
         ],
     },
     "math-geometry-tech": {
-        "label": "Math / Geometry / Pattern / Algorithm Explainer (3Blue1Brown Style)",
+        "label": "Math / Geometry / Pattern / Algorithm Explainer",
         "primary_engines": ["Manim Community (MIT, Python CPU Cairo)", "HyperFrames (title cards & hybrid composite)"],
         "optional_engines": ["Motion Canvas (MIT code animations)", "D3 / SVG geometric tessellations"],
         "playbooks": [
@@ -140,18 +169,24 @@ ROUTES = {
         ],
     },
     "data-chart": {
-        "label": "Data Journalism / Animated Charts & Infographics",
-        "primary_engines": ["HyperFrames + D3.js + GSAP", "FFmpeg Assembly"],
-        "optional_engines": ["Remotion (for CSV-driven batch charts; free <=3 users)"],
+        "label": "Data Journalism / Finance & Market Visuals / Animated Charts & Infographics",
+        "primary_engines": ["HyperFrames + D3.js + GSAP (16:9 or 9:16)", "FFmpeg Assembly"],
+        "optional_engines": [
+            "Motionsmith (if installed locally; supports 16:9 and 9:16)",
+            "rembg (u2net CPU ONNX transparent cutouts)",
+            "Remotion (for CSV-driven batch charts; free <=3 users)",
+        ],
         "playbooks": [
             "playbooks/data-animation/chart-animation.md",
             "playbooks/data-animation/animated-infographic.md",
+            "playbooks/motion-design/motion-art-direction.md",
             "playbooks/design-craft/better-colors.md",
             "playbooks/design-craft/better-typography.md",
         ],
         "tools_sequence": [
+            "python tools/asset_gate.py <assets_dir> --min-width 1280",
             "python tools/preview_frames.py --video <chart_draft.mp4> <preview_dir>",
-            "python tools/audio_master.py --voice <vo.wav> --music <bgm.mp3> --out <master.wav>",
+            "python tools/audio_master.py --voice <vo.wav> --music <bgm.mp3> --sfx-plan <sfx.json> --out <master.wav>",
             "python tools/critic_pack.py <final.mp4> <critic_dir>",
         ],
         "risks": [
@@ -160,9 +195,13 @@ ROUTES = {
         ],
     },
     "map-geopolitics": {
-        "label": "Editorial Map Animation / Geopolitics / Travel / History Routes (Vox Style)",
-        "primary_engines": ["HyperFrames + MapLibre GL / D3-Geo + SVG Route Strokes", "FFmpeg Assembly"],
-        "optional_engines": ["High-res historical maps via media_fetch.py (LoC / Wikimedia)"],
+        "label": "Editorial Map Animation / Geopolitics / Travel / Routes",
+        "primary_engines": ["HyperFrames + MapLibre GL / D3-Geo + SVG Route Strokes (16:9 or 9:16)", "FFmpeg Assembly"],
+        "optional_engines": [
+            "Motionsmith (if installed locally; supports 16:9 and 9:16)",
+            "rembg (u2net CPU ONNX transparent cutouts)",
+            "High-res historical maps via media_fetch.py (LoC / Wikimedia)",
+        ],
         "playbooks": [
             "playbooks/map-animation/map-animation.md",
             "playbooks/motion-design/shot-composition.md",
@@ -171,32 +210,48 @@ ROUTES = {
         "tools_sequence": [
             "python tools/media_fetch.py \"<map query>\" <assets_dir> --sources loc,wikimedia --min-width 2000",
             "python tools/asset_gate.py <assets_dir> --min-width 1920",
+            "python tools/preview_frames.py --images-dir <assets_dir> <preview_dir>",
+            "python tools/audio_master.py --voice <vo.wav> --music <bgm.mp3> --sfx-plan <sfx.json> --out <master.wav>",
             "python tools/critic_pack.py <final.mp4> <critic_dir>",
         ],
         "risks": [
-            "Never draw off-theme glowing radar/HUD reticles on historical maps unless brand style demands sci-fi.",
-            "Keep place labels legible at 1080p with soft halo/backing; animate camera ease-in-out smoothly.",
+            "Never draw off-theme glowing radar/HUD reticles on maps unless brand style demands sci-fi.",
+            "Keep place labels legible at target resolution with soft halo/backing; animate camera ease-in-out smoothly.",
         ],
     },
     "shorts-kinetic": {
-        "label": "YouTube Shorts / Reels / TikTok (9:16 Kinetic Typography & Captions)",
-        "primary_engines": ["HyperFrames + Motion-Kit (9:16 1080x1920)", "Subtitle-Kit (word-level kinetic ASS) / PyCaps"],
-        "optional_engines": ["Auto-Editor (tight vertical pacing)", "Remotion Captions (free <=3 users)"],
+        "label": "Vertical Short-Form / Shorts / Reels / TikTok (9:16 Editorial, Explainer & Kinetic)",
+        "primary_engines": [
+            "HyperFrames + Motion-Kit (9:16 1080x1920 layered editorial visuals & kinetic typography)",
+            "Subtitle-Kit (word-level kinetic ASS) / PyCaps",
+            "FFmpeg Master Assembly",
+        ],
+        "optional_engines": [
+            "Motionsmith (manuvegax/motionsmith, if installed locally; supports 9:16 reel 1080x1920; otherwise ask before installing or use HyperFrames with the same asset/depth standards)",
+            "rembg (u2net CPU ONNX transparent cutouts for layered props)",
+            "D3.js / MapLibre GL (data charts or maps when topic needs them)",
+            "Auto-Editor (tight vertical pacing)",
+            "Remotion Captions (free <=3 users)",
+        ],
         "playbooks": [
             "playbooks/short-form-vertical/short-form-video.md",
             "playbooks/short-form-vertical/caption-animation.md",
             "playbooks/kinetic-typography/kinetic-typography.md",
+            "playbooks/motion-design/motion-art-direction.md",
+            "playbooks/motion-design/shot-composition.md",
             "playbooks/motion-design/beat-sync-editing.md",
         ],
         "tools_sequence": [
+            "python tools/asset_gate.py <assets_dir> --min-width 1080",
+            "python tools/preview_frames.py --images-dir <assets_dir> <preview_dir>",
             "python tools/footage_sync.py transcribe <vo.wav> <out_dir> --language tr",
             "python engine/subtitle-kit/make_ass.py <out_dir>/words.json <out_dir>/kinetic.ass --aspect 9:16",
-            "python tools/audio_master.py --voice <vo.wav> --music <bgm.mp3> --out <master.wav>",
+            "python tools/audio_master.py --voice <vo.wav> --music <bgm.mp3> --sfx-plan <sfx.json> --out <master.wav>",
             "python tools/critic_pack.py <final_9x16.mp4> <critic_dir>",
         ],
         "risks": [
-            "Respect 9:16 platform safe zones (bottom 22% and right 15% are covered by Shorts/Reels/TikTok UI buttons!).",
-            "Hook visually within the first 0.5 seconds.",
+            "Hook visually within the first 0.5 seconds using high-craft layered visuals, not empty text-on-solid-color slides.",
+            "Keep vertical pacing tight while maintaining clear visual hierarchy and safe-zone margins.",
         ],
     },
     "talking-head-broll": {
@@ -221,9 +276,16 @@ ROUTES = {
         ],
     },
     "hybrid": {
-        "label": "Hybrid Multi-Technique Video (Combine Engines Scene-by-Scene)",
-        "primary_engines": ["FFmpeg Master Assembly", "HyperFrames + Motion-Kit", "Select per scene: Screen Recording / Archives / 2D Illustration / Manim / Map"],
-        "optional_engines": ["OpenTimelineIO / FCPXML", "Remotion", "Motion Canvas", "OpenFilm"],
+        "label": "Hybrid Multi-Technique Video (Combine Engines Scene-by-Scene; 16:9 or 9:16)",
+        "primary_engines": ["FFmpeg Master Assembly", "HyperFrames + Motion-Kit", "Select per scene: Archives / Verified Media / Charts / 2D Illustration / Manim / Map / Screen Recording"],
+        "optional_engines": [
+            "Motionsmith (if installed locally; supports 16:9 and 9:16)",
+            "rembg (u2net CPU ONNX transparent cutouts)",
+            "OpenTimelineIO / FCPXML",
+            "Remotion",
+            "Motion Canvas",
+            "OpenFilm",
+        ],
         "playbooks": [
             "playbooks/motion-design/motion-art-direction.md",
             "playbooks/motion-design/shot-composition.md",
@@ -235,7 +297,7 @@ ROUTES = {
             "python tools/check_env.py",
             "python tools/asset_gate.py <assets_dir>",
             "python tools/preview_frames.py --images-dir <assets_dir> <preview_dir>",
-            "python tools/audio_master.py --voice <vo.wav> --music <bgm.mp3> --out <master.wav>",
+            "python tools/audio_master.py --voice <vo.wav> --music <bgm.mp3> --sfx-plan <sfx.json> --out <master.wav>",
             "python tools/critic_pack.py <final.mp4> <critic_dir>",
         ],
         "risks": [
@@ -285,6 +347,18 @@ def scaffold_project(project_dir: str, title: str, genre: str, brand: str, aspec
     return proj_md
 
 
+def resolve_route(genre: str, aspect: str) -> dict:
+    base = ROUTES[genre]
+    addon = ASPECT_ADDONS.get(aspect, {})
+    playbooks = list(dict.fromkeys(base["playbooks"] + addon.get("playbooks", [])))
+    risks = list(dict.fromkeys(base["risks"] + addon.get("risks", []) + UNIVERSAL_RISKS))
+    return {
+        **base,
+        "playbooks": playbooks,
+        "risks": risks,
+    }
+
+
 def main() -> None:
     p = argparse.ArgumentParser(description="Route a GenStudio video project to the right engines, playbooks, and tools.")
     p.add_argument("--list", action="store_true", help="List all supported video genres.")
@@ -301,7 +375,7 @@ def main() -> None:
             print(f"  {k:22} -> {v['label']}")
         return
 
-    route = ROUTES[args.genre]
+    route = resolve_route(args.genre, args.aspect)
     existing_playbooks = [
         pb for pb in route["playbooks"]
         if os.path.isfile(os.path.join(ROOT, pb))
