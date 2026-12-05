@@ -40,7 +40,11 @@
       "search_web",
       "search_marketplace",
       "SearchWeb",
-      "FetchURL"
+      "FetchURL",
+      "mcp__Claude_Browser__navigate",
+      "mcp__Claude_Browser__get_page_text",
+      "mcp__Claude_Browser__read_page",
+      "mcp__Claude_Browser__find"
     ],
     "work": [
       "Bash",
@@ -79,7 +83,11 @@
       "write_stdin",
       "EnterWorktree",
       "ExitWorktree",
-      "ReportFindings"
+      "ReportFindings",
+      "mcp__ccd_turn__update_plan",
+      "mcp__ccd_turn__wrap_up",
+      "mcp__ccd_session__mark_chapter",
+      "SendUserFile"
     ],
     "delegate": [
       "Agent",
@@ -168,14 +176,18 @@
         "builtin_discovery",
         "temporary_cleanup",
         "config_reload_no_widget",
-        "hook_permission_output"
+        "hook_permission_output",
+        "claude_app_tool_names",
+        "premiere_read_family",
+        "unknown_tool_reason"
       ]
     },
     "2": {
       "method": "message_scope",
       "tests": [
         "message_denied",
-        "message_allowed"
+        "message_allowed",
+        "mcp_mutations_still_ask"
       ]
     },
     "3": {
@@ -255,5 +267,29 @@
     "brands",
     "playbooks",
     "knowledge"
+  ],
+  "readOnlyToolFamilies": [
+    {
+      "serverNames": [
+        "premiere",
+        "premiere_pro",
+        "premiere-pro",
+        "adobe_premiere",
+        "adobe-premiere",
+        "adobe_premiere_pro",
+        "adobe-premiere-pro",
+        "premiere_mcp",
+        "premiere-mcp",
+        "premiere_pro_mcp",
+        "premiere-pro-mcp",
+        "adobe_premiere_pro_mcp",
+        "adobe-premiere-pro-mcp"
+      ],
+      "toolPrefixes": [
+        "get_",
+        "list_",
+        "inspect_"
+      ]
+    }
   ]
 }

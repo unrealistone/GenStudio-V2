@@ -97,8 +97,22 @@ function getAllowedTurns(active) {
 }
 
 function toolCategory(name, policy) {
+  if (typeof name !== "string") return null;
   const matches = Object.entries(policy.tools).filter(([, names]) => names.includes(name));
-  return matches.length === 1 ? matches[0][0] : null;
+  // Ambiguous exact entries fail closed. An explicit entry always wins.
+  if (matches.length) return matches.length === 1 ? matches[0][0] : null;
+  const m = /^mcp__([a-z0-9_-]+?)__([a-z][a-z0-9_]*)$/i.exec(name);
+  if (!m) return null;
+  const server = m[1].toLowerCase(), action = m[2].toLowerCase();
+  // Read-only family matching is restricted to named Premiere servers.
+  // Do not infer safety from get/list/inspect on other MCP servers, or
+  // auto-approve combined read-and-mutate operations.
+  const mutating = /(?:^|_)(?:delete|remove|erase|destroy|publish|upload|send|purchase|buy|pay|charge|write|save|create|update|set|modify|execute|run|reset|overwrite|commit|push|install|remember|forget)(?:_|$)/;
+  if (mutating.test(action)) return null;
+  for (const family of policy.readOnlyToolFamilies ?? []) {
+    if (family.serverNames.includes(server) && family.toolPrefixes.some(p=>action.startsWith(p) && action.length>p.length)) return "read";
+  }
+  return null;
 }
 
 function stripWorktreeContainer(p) {
@@ -263,7 +277,7 @@ function evaluate(event, state, policy, platform) {
   }
   const name = type === "PreSkillShellCommand" ? (event.tool_name === "PowerShell" ? "PowerShell" : "Bash") : event.tool_name;
   const category = toolCategory(name, policy);
-  if (!category) return ask("Bu araç için doğrulanmış yetki sınıfı yok.");
+  if (!category) return ask("Bu araç için doğrulanmış yetki sınıfı yok: " + (typeof name === "string" ? name : "(adsız araç)"));
   const scopes = state.active.scopes;
   if (!(scopes.includes(category) || (category === "read" && scopes.includes("work")))) return ask("Bu özel işlem için açık onay gerekiyor.");
   const input = event.tool_input ?? {};

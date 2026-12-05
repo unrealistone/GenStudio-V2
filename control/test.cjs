@@ -115,6 +115,50 @@ function tests(evaluate,policy) {
       step("ConfigChange",s,{source:"policy_settings"}).allow &&
       !call(s,"Write",{file_path:".claude/settings.json"});
   });
+  run("claude_app_tool_names",()=>{
+    const names=["mcp__ccd_turn__update_plan","mcp__ccd_turn__wrap_up","mcp__ccd_session__mark_chapter","SendUserFile",
+      "mcp__Claude_Browser__navigate","mcp__Claude_Browser__get_page_text","mcp__Claude_Browser__read_page","mcp__Claude_Browser__find"];
+    const s=grant("yerel çalışma");
+    return names.every(tool_name=>{
+      const e=evt("PreToolUse",{tool_name,tool_input:{}});
+      const v=evaluate(e,s,policy,"claude");
+      return v.allow && approvalRoute(e,v,"claude")===null &&
+        claudeToolDecision(e,v,policy)?.hookSpecificOutput?.permissionDecision==="allow" &&
+        !call(stopped,tool_name);
+    });
+  });
+  run("premiere_read_family",()=>{
+    const s=grant("yerel çalışma");
+    return ["premiere","Premiere_Pro","Adobe-Premiere-Pro","premiere-pro-mcp"].every(server=>
+      ["get_project","list_sequences","inspect_timeline","get_clip_info"].every(action=>{
+        const e=evt("PreToolUse",{tool_name:"mcp__"+server+"__"+action,tool_input:{}});
+        const v=evaluate(e,s,policy,"claude");
+        return v.allow && approvalRoute(e,v,"claude")===null &&
+          claudeToolDecision(e,v,policy)?.hookSpecificOutput?.permissionDecision==="allow";
+      })
+    ) && !call(stopped,"mcp__Premiere_Pro__get_project");
+  });
+  run("mcp_mutations_still_ask",()=>{
+    const s=grant("yerel çalışma");
+    const names=["mcp__ccd_session__send_message","mcp__ccd_session__write_memory","mcp__ccd_turn__update_plan_extra",
+      "mcp__Claude_Browser__click","mcp__Claude_Browser__type","mcp__Claude_Browser__upload",
+      "mcp__Premiere_Pro__delete_clip","mcp__Premiere_Pro__publish_video","mcp__Premiere_Pro__create_sequence",
+      "mcp__Premiere_Pro__get_and_delete","mcp__Premiere_Pro__list_and_publish",
+      "mcp__Premiere_Pro__inspect_and_save","mcp__unverified__get_project",
+      "mcp__higgsfield__generate_video","mcp__other_premiere__get_project","mcp__Premiere_Pro__get_"];
+    return names.every(tool_name=>{
+      const e=evt("PreToolUse",{tool_name,tool_input:{}});
+      const v=evaluate(e,s,policy,"claude");
+      return !v.allow && v.ask===true && approvalRoute(e,v,"claude")==="claude" &&
+        claudeToolDecision(e,v,policy)===null;
+    }) && !call(s,"Write",{file_path:"RULES.md"}) && !call(s,"Write",{file_path:"memory/a.md"}) && !call(s,"SendMessage");
+  });
+  run("unknown_tool_reason",()=>{
+    const name="mcp__unknown__example";
+    const e=evt("PreToolUse",{tool_name:name});
+    const v=evaluate(e,grant("yerel çalışma"),policy,"claude");
+    return !v.allow && v.reason.includes(name);
+  });
   run("safe_repo_checks",()=>call(grant("yerel çalışma"),"Bash",{command:"node control/test.cjs"})&&call(grant("yerel çalışma"),"Bash",{command:"node control/sync-rules.cjs"})&&!call(grant("yerel çalışma"),"Bash",{command:"node control/sync-rules.cjs --write"}));
   run("clarification_without_go",()=>call(stopped,"AskUserQuestion")&&call(stopped,"ask_question")&&!call(stopped,"Write",{file_path:"x"}));
   run("multiple_calls",()=>{const s=grant("yerel çalışma");return call(s,"Bash")&&call(s,"Read")&&call(s,"Write",{file_path:"work/output.js"})});
@@ -374,6 +418,17 @@ function tests(evaluate,policy) {
         ["Bash",{command:"cat RULES.md"}],
         ["Bash",{command:"ffmpeg -i input.mp4 output.mp4",run_in_background:true}],
         ["ToolSearch",{query:"search"}],
+        ["mcp__ccd_turn__update_plan",{}],
+        ["mcp__ccd_turn__wrap_up",{}],
+        ["mcp__ccd_session__mark_chapter",{}],
+        ["SendUserFile",{}],
+        ["mcp__Claude_Browser__navigate",{url:"https://example.com"}],
+        ["mcp__Claude_Browser__get_page_text",{}],
+        ["mcp__Claude_Browser__read_page",{}],
+        ["mcp__Claude_Browser__find",{query:"example"}],
+        ["mcp__Premiere_Pro__get_project",{}],
+        ["mcp__Premiere_Pro__list_sequences",{}],
+        ["mcp__Premiere_Pro__inspect_timeline",{}],
         ["Bash",{command:"rm work/preview.png"}]
       ];
       for(const [name,input] of cases){
@@ -382,6 +437,10 @@ function tests(evaluate,policy) {
       }
       const special=tool("Write",{file_path:path.join(root,".claude","worktrees","demo","RULES.md")});
       if(special.status!==0||decision(special)!=="ask")return false;
+      for(const name of ["mcp__Claude_Browser__click","mcp__Premiere_Pro__delete_clip","mcp__Premiere_Pro__get_and_delete","mcp__unknown__get_project","mcp__higgsfield__generate_video"]){
+        const r=tool(name,{});
+        if(r.status!==0||decision(r)!=="ask")return false;
+      }
       const reload=invoke("ConfigChange",{source:"local_settings"});
       if(reload.status!==2||decision(reload)==="ask")return false;
       const stillActive=tool("Read",{file_path:path.join(root,"RULES.md")});
