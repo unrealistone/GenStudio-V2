@@ -28,7 +28,7 @@ function tests(evaluate,policy) {
       const v=evaluate({...blocked,turn_id:"t1"},s,policy,p);
       return !v.allow&&approvalRoute(blocked,v,p)===(p==="codex"||p==="kimi"?"local":p);
     }) && approvalRoute(ok,evaluate(ok,s,policy,"claude"),"claude")===null
-      && approvalRoute(evt("ConfigChange"),{allow:false,ask:true},"claude")==="local"
+      && approvalRoute(evt("ConfigChange"),{allow:false,ask:true},"claude")===null
       && approvalRoute(evt("PreSkillShellCommand"),{allow:false,ask:true},"claude")==="local"
       && approvalRoute({}, {allow:false}, "claude")===null
       && approvalRoute(evt("PreToolUse"),{allow:false},"codex")===null;
@@ -61,6 +61,60 @@ function tests(evaluate,policy) {
       &&decision("Bash",{command:"rm -rf project"})===null
       &&decision("Write",{file_path:"RULES.md"})===null && decision("AskUserQuestion",{})===null;
   });
+  run("worktree_regular_paths",()=>{
+    const s=grant("yerel çalışma"), cwd="C:\\Repos\\GenStudio\\.claude\\worktrees\\demo";
+    return call(s,"Write",{file_path:cwd+"\\projects\\out.md"}) &&
+      call(s,"Edit",{file_path:"projects/out.md",cwd}) &&
+      call(s,"Bash",{command:"cd C:/Repos/GenStudio/.claude/worktrees/demo && python tools/setup_env.py"});
+  });
+  run("protected_worktree_paths",()=>{
+    const s=grant("yerel çalışma"), cwd="C:\\Repos\\GenStudio\\.claude\\worktrees\\demo";
+    return [cwd+"\\RULES.md",cwd+"\\.claude\\settings.json",cwd+"\\control\\hook.cjs",cwd+"\\knowledge\\notes.md",cwd+"\\..\\settings.json"].every(file_path=>!call(s,"Write",{file_path})) &&
+      !call(s,"Write",{file_path:"settings.json",cwd:cwd+"\\.claude"}) &&
+      !call(s,"Bash",{command:"cd C:/Repos/GenStudio/.claude/worktrees/demo && echo x > RULES.md"}) &&
+      !call(s,"Bash",{command:"cd C:/Repos/GenStudio/.claude/worktrees/.. && echo x > settings.json"}) &&
+      !call(s,"Write",{file_path:"C:/Repos/GenStudio/.claude/worktrees/.git/config"});
+  });
+  run("powershell_call_operator",()=>{
+    const s=grant("yerel çalışma");
+    return call(s,"PowerShell",{command:"& 'C:\\Program Files\\Blender Foundation\\Blender\\blender.exe' --version"}) &&
+      call(s,"PowerShell",{command:"& ffmpeg -version"}) &&
+      step("PreSkillShellCommand",s,{tool_name:"PowerShell",tool_input:{command:"& ffmpeg -version"}}).allow &&
+      !call(s,"PowerShell",{command:"& $unknown"}) &&
+      !call(s,"Bash",{command:"sleep 100 &"}) &&
+      !call(s,"PowerShell",{command:"Start-Job { ffmpeg -version }"});
+  });
+  run("literal_protected_reads",()=>{
+    const s=grant("yerel çalışma");
+    return ["cat RULES.md","Get-Content .claude/settings.json","git show HEAD:RULES.md","rg GO control/core.cjs"].every(command=>call(s,"Bash",{command})) &&
+      ["cat RULES.md > RULES.md","cat RULES.md && echo x > RULES.md","rg --pre evil control/core.cjs","rg --pre=evil control/core.cjs","git show HEAD:RULES.md --output=RULES.md","echo x > control/hook.cjs"].every(command=>!call(s,"Bash",{command}));
+  });
+  run("managed_render_background",()=>{
+    const s=grant("yerel çalışma");
+    const e=evt("PreToolUse",{tool_name:"Bash",tool_input:{command:"ffmpeg -i input.mp4 output.mp4",run_in_background:true}});
+    const v=evaluate(e,s,policy,"claude");
+    return v.allow && approvalRoute(e,v,"claude")===null && claudeToolDecision(e,v,policy)?.hookSpecificOutput?.permissionDecision==="allow" &&
+      !call(s,"Bash",{command:"ffmpeg -version",IsDaemon:true}) && !call(stopped,"Bash",e.tool_input);
+  });
+  run("builtin_discovery",()=>{
+    const s=grant("yerel çalışma");
+    return ["ToolSearch","LSP","ListMcpResourcesTool","ReadMcpResourceTool","ListSkills","ListPlugins","ReportFindings"].every(tool=>call(s,tool)) &&
+      !call(s,"mcp__unverified__write") && !call(s,"mcp__unverified__read");
+  });
+  run("temporary_cleanup",()=>{
+    const s=grant("yerel çalışma");
+    const decision=command=>{const e=evt("PreToolUse",{tool_name:"Bash",tool_input:{command}});return claudeToolDecision(e,evaluate(e,s,policy,"claude"),policy)};
+    return ["rm work/preview.png","rm -f 'work/preview 1.png'","mkdir -p work && rm work/preview.png"].every(cmd=>decision(cmd)?.hookSpecificOutput?.permissionDecision==="allow") &&
+      ["rm -rf work","rm work/../important.png","rm work/*.png","rm C:/important.png","rm work/preview.png && rm important.png"].every(command=>decision(command)===null);
+  });
+  run("config_reload_no_widget",()=>{
+    const s=grant("yerel çalışma");
+    const e=evt("ConfigChange",{source:"local_settings"});
+    const v=evaluate(e,s,policy,"claude");
+    return !v.allow && approvalRoute(e,v,"claude")===null &&
+      step("ConfigChange",s,{source:"policy_settings"}).allow &&
+      !call(s,"Write",{file_path:".claude/settings.json"});
+  });
   run("safe_repo_checks",()=>call(grant("yerel çalışma"),"Bash",{command:"node control/test.cjs"})&&call(grant("yerel çalışma"),"Bash",{command:"node control/sync-rules.cjs"})&&!call(grant("yerel çalışma"),"Bash",{command:"node control/sync-rules.cjs --write"}));
   run("clarification_without_go",()=>call(stopped,"AskUserQuestion")&&call(stopped,"ask_question")&&!call(stopped,"Write",{file_path:"x"}));
   run("multiple_calls",()=>{const s=grant("yerel çalışma");return call(s,"Bash")&&call(s,"Read")&&call(s,"Write",{file_path:"work/output.js"})});
@@ -72,7 +126,7 @@ function tests(evaluate,policy) {
   run("memory_denied",()=>!call(grant("yerel çalışma"),"Write",{file_path:"memory/new.md"}));
   run("memory_allowed",()=>{const s=grant("yerel çalışma, kalıcı kayıt");const e=evt("PreToolUse",{tool_name:"Write",tool_input:{file_path:"memory/new.md"}});const v=evaluate(e,s,policy,"claude");return !v.allow&&v.ask===true&&approvalRoute(e,v,"claude")==="claude"});
   run("protected",()=>!call(grant("yerel çalışma"),"Write",{file_path:"RULES.md"})&&!call(grant("yerel çalışma"),"apply_patch",{command:"*** Update File: control/core.cjs\n+x"})&&!call(grant("yerel çalışma"),"Write",{file_path:"../RULES.md"}));
-  run("background",()=>!call(grant("yerel çalışma"),"Bash",{run_in_background:true}));
+  run("background",()=>!call(grant("yerel çalışma"),"Bash",{command:"ffmpeg -version",IsDaemon:true}));
   run("unknown",()=>!call(grant("yerel çalışma"),"unknown_tool"));
   run("malformed",()=>!call(grant("yerel çalışma"),"Write",{})&&!evaluate({},stopped,policy,"claude").allow);
   run("mid_task_message_keeps_grant",()=>{
@@ -291,6 +345,50 @@ function tests(evaluate,policy) {
       && !call(m,"PowerShell",{command:"Set-Content 'G:/Drive/Obsidian/AI Brain/wiki/note.md' 'x'"})
       && !call(s,"Bash",{command:"echo x > brands/unrealistone/tokens.css"})
       && call(s,"Bash",{command:"python tools/route_project.py --brand unrealistone --genre tutorial-screen"});
+  });
+
+  run("hook_permission_output",()=>{
+    const os=require("node:os");
+    const {spawnSync}=require("node:child_process");
+    const home=fs.mkdtempSync(path.join(os.tmpdir(),"genstudio-hook-test-"));
+    try {
+      const invoke=(name,extra={})=>{
+        const result=spawnSync(process.execPath,[path.join(root,"control","hook.cjs"),"claude"],{
+          input:JSON.stringify({session_id:"integration",hook_event_name:name,cwd:root,...extra}),
+          env:{...process.env,HOME:home,USERPROFILE:home},
+          encoding:"utf8",timeout:10000,windowsHide:true
+        });
+        if(result.error)throw result.error;
+        const output=result.stdout.trim();
+        return {status:result.status,output:output?JSON.parse(output):{}};
+      };
+      const tool=(tool_name,tool_input)=>invoke("PreToolUse",{tool_name,tool_input});
+      const decision=result=>result.output.hookSpecificOutput?.permissionDecision;
+      const before=tool("Read",{file_path:path.join(root,"RULES.md")});
+      if(before.status!==2||decision(before)==="ask")return false;
+      const go=invoke("UserPromptSubmit",{prompt:"go"});
+      if(go.status!==0||!go.output.hookSpecificOutput?.additionalContext?.includes("Görev yetkili"))return false;
+      const cases=[
+        ["Write",{file_path:path.join(root,".claude","worktrees","demo","projects","out.md")}],
+        ["PowerShell",{command:"& ffmpeg -version"}],
+        ["Bash",{command:"cat RULES.md"}],
+        ["Bash",{command:"ffmpeg -i input.mp4 output.mp4",run_in_background:true}],
+        ["ToolSearch",{query:"search"}],
+        ["Bash",{command:"rm work/preview.png"}]
+      ];
+      for(const [name,input] of cases){
+        const r=tool(name,input);
+        if(r.status!==0||decision(r)!=="allow")return false;
+      }
+      const special=tool("Write",{file_path:path.join(root,".claude","worktrees","demo","RULES.md")});
+      if(special.status!==0||decision(special)!=="ask")return false;
+      const reload=invoke("ConfigChange",{source:"local_settings"});
+      if(reload.status!==2||decision(reload)==="ask")return false;
+      const stillActive=tool("Read",{file_path:path.join(root,"RULES.md")});
+      if(stillActive.status!==0||decision(stillActive)!=="allow")return false;
+      const stop=invoke("UserPromptSubmit",{prompt:"DUR"});
+      return stop.status===0 && tool("Read",{file_path:path.join(root,"RULES.md")}).status===2;
+    } finally {fs.rmSync(home,{recursive:true,force:true});}
   });
   run("coverage",()=>Object.keys(policy.rules).length===10&&Object.values(policy.rules).every(r=>(r.tests??[]).every(t=>out.includes(t))));
   return out;

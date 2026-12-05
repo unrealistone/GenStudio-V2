@@ -48,7 +48,7 @@ function approvalRoute(event, verdict, platform) {
     if (platform === "antigravity") return "antigravity";
     if (platform === "codex" || platform === "kimi") return "local";
   }
-  if (platform === "claude" && (type === "PreSkillShellCommand" || type === "ConfigChange")) return "local";
+  if (platform === "claude" && type === "PreSkillShellCommand") return "local";
   return null;
 }
 
@@ -101,8 +101,37 @@ function toolCategory(name, policy) {
   return matches.length === 1 ? matches[0][0] : null;
 }
 
+function stripWorktreeContainer(p) {
+  const normalized = p.replace(/\\/g, "/");
+  if (/(?:^|\/)\.\.(?:\/|$)/.test(normalized)) return normalized;
+  return normalized.replace(/(^|\/)\.claude\/worktrees\/[a-z0-9_-][a-z0-9_.-]*(?=\/)/gi, "$1");
+}
 function pathParts(p) {
-  return p.replace(/\\/g, "/").toLowerCase().split("/").filter(x => x && x !== ".");
+  return stripWorktreeContainer(p).toLowerCase().split("/").filter(x => x && x !== ".");
+}
+function shellCheckPath(command) {
+  // Only a literal initial cd into a worktree is stripped. The worktree
+  // directory itself remains protected from modification/deletion.
+  if (/(?:^|[\/\s"'])\.\.(?:\/|[\s"']|$)/.test(command)) return command;
+  const withoutCd = command.replace(/^(?:cd|Set-Location)\s+(?:"[^"\r\n]+\/\.claude\/worktrees\/[^\/"\r\n]+"|'[^'\r\n]+\/\.claude\/worktrees\/[^\/'\r\n]+'|[^\s;&|<>]+\/\.claude\/worktrees\/[^\/\s;&|<>]+)\s*(?:&&|;|$)/i,"");
+  return stripWorktreeContainer(withoutCd);
+}
+function isLiteralReadCommand(command) {
+  // No substitutions, redirection, shell composition or execution/output
+  // options in this read-only exception. Native policies still apply.
+  if (/[;&|<>\x60$\r\n()]/.test(command)) return false;
+  if (/(?:^|\s)(?:--exec|--output|--ext-diff|--textconv|--open-files-in-pager|--pre|--pre-glob|--glob-file|--pager|--no-index|-O|-o|-L|-FollowSymlink)(?=\s|=|$)/i.test(command)) return false;
+  return /^(?:cat|head|tail|ls|dir|type|Get-Content|Get-Item|Get-ChildItem|Test-Path|Select-String|grep|rg|git\s+(?:status|diff|log|show|ls-files|rev-parse))\s+/i.test(command.trim());
+}
+function isLiteralPowerShellInvocation(command, i) {
+  const before = command.slice(0,i).trimEnd();
+  if (before && !before.endsWith(";")) return false;
+  return /^\s*(?:'[^'\r\n$()]+\.exe'|"[^"\r\n$()]+\.exe"|[a-z0-9_.:/\\-]+)(?=\s|$)/i.test(command.slice(i+1));
+}
+function isSimpleTemporaryCleanup(command) {
+  const normalized = command.replace(/\\/g,"/").trim().replace(/^mkdir\s+-p\s+(?:work|tmp|temp|\.cache)\s*&&\s*/i,"");
+  return /^(?:rm(?:\s+-f)?|Remove-Item(?:\s+-LiteralPath)?)\s+(?:"(?:\.\/)?(?:work|tmp|temp|\.cache)\/[a-z0-9_.\/ -]+\.[a-z0-9]+"|'(?:\.\/)?(?:work|tmp|temp|\.cache)\/[a-z0-9_.\/ -]+\.[a-z0-9]+'|(?:\.\/)?(?:work|tmp|temp|\.cache)\/[a-z0-9_.\/-]+\.[a-z0-9]+)$/i.test(normalized)
+    && !/(?:^|\/)\.\.(?:\/|$)/.test(normalized) && !/[\r\n;&|<>\x60$*?]/.test(normalized);
 }
 
 function matchesProtected(parts, protectedList) {
@@ -145,11 +174,11 @@ function writePaths(name, input) {
 
 
 // Explicit command guard, not OS isolation. Hidden program side effects are not inspected.
-function explicitShellViolation(command, scopes, policy) {
+function explicitShellViolation(command, scopes, policy, shellName) {
   if (typeof command !== "string" || !command.trim()) return "Komut doğrulanamadı.";
-  const normalized = command.replace(/\\/g, "/");
+  const normalized = shellCheckPath(command.replace(/\\/g, "/"));
   const repoCheck = /^(?:node(?:\.exe)?\s+(?:\.\/)?control\/(?:test|sync-rules)\.cjs|git\s+(?:status(?:\s+(?:-sb|--short))?|diff(?:\s+--stat)?|log(?:\s+-1)?(?:\s+--oneline)?))$/i.test(normalized.trim());
-  if (repoCheck) return null;
+  if (repoCheck || isLiteralReadCommand(command)) return null;
   for (const item of policy.protected) {
     const escaped = item.split(".").join("\\.");
     if (new RegExp("(?:^|[^a-z0-9_.-])" + escaped + "(?:$|[^a-z0-9_.-])", "i").test(normalized))
@@ -168,7 +197,10 @@ function explicitShellViolation(command, scopes, policy) {
     if (quote) { if (ch === quote) quote = ""; continue; }
     if (ch === "'" || ch === '"') { quote = ch; continue; }
     if (ch === "&" && command[i + 1] === "&") { i++; continue; }
-    if (ch === "&" && command[i - 1] !== ">" && command[i + 1] !== ">") return "Arka plan veya dolaylı kabuk işlemi yetkilendirilmedi.";
+    if (ch === "&" && command[i - 1] !== ">" && command[i + 1] !== ">") {
+      if (shellName === "PowerShell" && isLiteralPowerShellInvocation(command, i)) continue;
+      return "Arka plan veya dolaylı kabuk işlemi yetkilendirilmedi.";
+    }
   }
   if (/\b(?:nohup|disown|Start-Job|Start-Process|setsid)\b/i.test(command)) return "Arka plan işlemi yetkilendirilmedi.";
   return null;
@@ -184,7 +216,12 @@ function evaluate(event, state, policy, platform) {
   const type = event.hook_event_name;
   if (type === "SessionStart") return allow(event.source === "compact" ? state : empty, "rules");
   if (["SessionEnd", "Interrupt", "StopFailure"].includes(type)) return allow(empty);
-  if (type === "ConfigChange") return ask("GenStudio yapılandırması değişiyor; açık onay gerekli.");
+  if (type === "ConfigChange") {
+    // PreToolUse guards the actual edit. A reload notification for each open
+    // session must not open a second dialog for the same on-disk change.
+    if (event.source === "policy_settings") return allow();
+    return deny("Yapılandırma yeniden yüklenmedi; onaylı değişiklik için oturumu yeniden başlat.");
+  }
   if (type === "Stop") {
     const msg = event.last_assistant_message;
     const directive = parseScopeDirective(msg, policy);
@@ -224,17 +261,18 @@ function evaluate(event, state, policy, platform) {
     const allowedTurns = getAllowedTurns(state.active);
     if (allowedTurns.length && !allowedTurns.includes(event.turn_id)) return deny("İzin bu konuşma turuna ait değil.");
   }
-  const name = type === "PreSkillShellCommand" ? "Bash" : event.tool_name;
+  const name = type === "PreSkillShellCommand" ? (event.tool_name === "PowerShell" ? "PowerShell" : "Bash") : event.tool_name;
   const category = toolCategory(name, policy);
   if (!category) return ask("Bu araç için doğrulanmış yetki sınıfı yok.");
   const scopes = state.active.scopes;
   if (!(scopes.includes(category) || (category === "read" && scopes.includes("work")))) return ask("Bu özel işlem için açık onay gerekiyor.");
   const input = event.tool_input ?? {};
-  if ((input.run_in_background === true || input.background === true || input.IsDaemon === true) && category !== "delegate") return ask("Oturum dışına taşan arka plan işlemi için açık onay gerekli.");
+  const managedBackground = platform === "claude" && ["Bash","PowerShell"].includes(name) && input.run_in_background === true && input.IsDaemon !== true && input.background !== true;
+  if ((input.run_in_background === true || input.background === true || input.IsDaemon === true) && category !== "delegate" && !managedBackground) return ask("Oturum dışına taşan arka plan işlemi için açık onay gerekli.");
   if (["Bash", "PowerShell", "exec_command", "shell_command", "run_command", "Shell"].includes(name)) {
     if (input.dangerouslyDisableSandbox === true || input.sandbox_permissions === "require_escalated") return ask("Sandbox dışı komut için açık onay gerekli; platform kısıtları geçerlidir.");
     if (input.BypassSandbox === true) return ask("Sandbox dışı işlem için açık onay gerekli; platform kısıtları geçerlidir.");
-    const violation = explicitShellViolation(input.command ?? input.CommandLine, scopes, policy);
+    const violation = explicitShellViolation(input.command ?? input.CommandLine, scopes, policy, name);
     if (violation) return violation === "Komut doğrulanamadı." ? deny(violation) : ask(violation);
   }
   if (policy.directWrites.includes(name)) {
@@ -246,6 +284,7 @@ function evaluate(event, state, policy, platform) {
       const relative = !/^(?:[a-z]:[\\/]|[\\/])/i.test(p);
       const cwd = input.cwd ?? input.workdir ?? input.WorkingDirectory ?? event.cwd;
       const scopedPath = relative && typeof cwd === "string" ? cwd + "/" + p : p;
+      if (matchesProtected(pathParts(scopedPath), policy.protected)) return ask("Kural ve denetim dosyası değişikliği için açık onay gerekli.");
       if (isPersistentPath(scopedPath, policy) && !scopes.includes("memory")) return ask("Kalıcı bilgi veya yetenek değişikliği için açık onay gerekli.");
     }
   }
@@ -282,13 +321,14 @@ function adaptAntigravityEvent(raw, state, transcriptInfo = {}) {
 // user/managed ask/deny rules and sandbox restrictions remain in force.
 function claudeToolDecision(event, verdict, policy) {
   if (!verdict.allow || event.hook_event_name !== "PreToolUse") return null;
-  if (["AskUserQuestion","ask_question","ExitPlanMode","EnterPlanMode"].includes(event.tool_name)) return null;
+  if (["AskUserQuestion","ask_question","ExitPlanMode","EnterPlanMode","EnterWorktree","ExitWorktree"].includes(event.tool_name)) return null;
   if (!verdict.state?.active) return null;
   const category = toolCategory(event.tool_name, policy);
   if (!NORMAL_SCOPES.includes(category)) return null;
   const input = event.tool_input ?? {};
   if (["Bash","PowerShell"].includes(event.tool_name)) {
     const command = input.command ?? input.CommandLine ?? "";
+    if (isSimpleTemporaryCleanup(command)) return {hookSpecificOutput:{hookEventName:"PreToolUse",permissionDecision:"allow",permissionDecisionReason:"GenStudio: onaylı görevde geçici dosya temizliği."}};
     // Leave destructive, publishing and elevated commands to native review.
     if (/\b(?:rm|rmdir|del|erase|Remove-Item|Stop-Process|kill|taskkill|sudo|runas|chmod|chown|format|diskpart|regedit|reg|sc|schtasks|shutdown|Restart-Computer|Stop-Computer)\b|\bgit\s+(?:push|reset|clean|rebase|checkout|switch|branch|restore)\b|\b(?:npm|pnpm|yarn)\s+publish\b|\b(?:curl|wget)\b.*(?:--data|-d\b|-X\s*(?:POST|PUT|DELETE|PATCH)|--upload-file)|\bInvoke-RestMethod\b.*-Method\s+(?:Post|Put|Delete|Patch)/i.test(command)) return null;
   }

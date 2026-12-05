@@ -6,6 +6,7 @@ const { evaluate, adaptAntigravityEvent, approvalRoute, claudeToolDecision } = r
 const { buildPromptOutput, buildSessionContext } = require("./reminder.cjs");
 const { requestLocalApproval } = require("./approval.cjs");
 const root = path.resolve(__dirname,"..");
+const sessionRoot = root.replace(/[\\/]\.claude[\\/]worktrees[\\/][^\\/]+$/i,"");
 const platform = process.argv[2];
 let rawEvent={}, event={}, statePath;
 const hash = s=>crypto.createHash("sha256").update(s).digest("hex");
@@ -52,14 +53,14 @@ try {
   const rules=norm(fs.readFileSync(path.join(root,"RULES.md"),"utf8"));
   // Generated AGENTS.md must match the canonical rules before any grant on platforms that load it.
   if(["codex","antigravity","kimi"].includes(platform) && norm(fs.readFileSync(path.join(root,"AGENTS.md"),"utf8"))!=="# GenStudio\n\nOturum başında aşağıdaki ortak kurallar otomatik olarak geçerlidir. Başlatma izni verilmeden araştırma veya üretim işlemi yapma. Kuralları okumak izin değildir. Yetki denetiminin çalışmadığı bir ortamı doğrulanmış sayma.\n\nVideo projelerinde, kullanıcının belirttiği Google Drive proje klasörünü doğrudan çalışma dizini olarak kullan. İşe başlama yetkisi verildikten sonra projects/README.md talimatlarını ve varsa proje klasöründeki PROJECT.md dosyasını oku. İş tamamlanınca proje durumunu aynı klasörde kaydet; yeni işe başlama izni taşınmaz. Klasör erişilemiyorsa başka yerde yeni kopya açıp eşitlendiğini iddia etme.\n\n"+rules.trimEnd()+"\n")throw Error("AGENTS.md ortak kurallarla eşleşmiyor");
-  const policyRaw=fs.readFileSync(path.join(__dirname,"policy.json"),"utf8");
+  const policyRaw=norm(fs.readFileSync(path.join(__dirname,"policy.json"),"utf8"));
   const policy=JSON.parse(policyRaw);
-  const fingerprint=hash(rules+"\0"+policyRaw+"\0"+fs.readFileSync(path.join(__dirname,"core.cjs"),"utf8")+"\0"+fs.readFileSync(__filename,"utf8")+"\0"+fs.readFileSync(path.join(__dirname,"approval.cjs"),"utf8"));
+  const fingerprint=hash(rules+"\0"+policyRaw+"\0"+norm(fs.readFileSync(path.join(__dirname,"core.cjs"),"utf8"))+"\0"+norm(fs.readFileSync(__filename,"utf8"))+"\0"+norm(fs.readFileSync(path.join(__dirname,"approval.cjs"),"utf8")));
   const sessionId=platform==="antigravity"?rawEvent.conversationId:rawEvent.session_id;
   if(typeof sessionId!=="string"||!sessionId.trim())throw Error("Oturum kimliği eksik");
   const dir=path.join(os.homedir(),".genstudio","sessions");
   fs.mkdirSync(dir,{recursive:true,mode:0o700});
-  statePath=path.join(dir,hash(platform+"\0"+root+"\0"+sessionId)+".json");
+  statePath=path.join(dir,hash(platform+"\0"+sessionRoot+"\0"+sessionId)+".json");
   let state=null;
   const rawType=platform==="antigravity"?rawEvent.hookEventName:rawEvent.hook_event_name;
   try {
@@ -88,7 +89,6 @@ try {
   if(route==="local"){
     if(requestLocalApproval(event,verdict.reason,platform)){
       // Approval applies to this invocation only; never broaden or persist scope.
-      if(type==="ConfigChange")fs.rmSync(statePath,{force:true});
       console.log("{}");
       return;
     }

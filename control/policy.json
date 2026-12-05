@@ -23,7 +23,16 @@
       "list_plugin_accounts",
       "ReadFile",
       "ListDir",
-      "ReadMediaFile"
+      "ReadMediaFile",
+      "LSP",
+      "ListAgents",
+      "ListMcpResourcesTool",
+      "ReadMcpResourceTool",
+      "ListPlugins",
+      "ListSkills",
+      "ToolSearch",
+      "SearchSkills",
+      "SearchPlugins"
     ],
     "web": [
       "WebSearch",
@@ -67,7 +76,10 @@
       "AskUserQuestion",
       "ExitPlanMode",
       "EnterPlanMode",
-      "write_stdin"
+      "write_stdin",
+      "EnterWorktree",
+      "ExitWorktree",
+      "ReportFindings"
     ],
     "delegate": [
       "Agent",
@@ -147,7 +159,16 @@
         "special_calls_ask",
         "claude_normal_decision",
         "safe_repo_checks",
-        "clarification_without_go"
+        "clarification_without_go",
+        "worktree_regular_paths",
+        "protected_worktree_paths",
+        "powershell_call_operator",
+        "literal_protected_reads",
+        "managed_render_background",
+        "builtin_discovery",
+        "temporary_cleanup",
+        "config_reload_no_widget",
+        "hook_permission_output"
       ]
     },
     "2": {
