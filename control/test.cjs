@@ -1,5 +1,11 @@
-const { evaluate, adaptAntigravityEvent, buildRuleReminder, hasGoMarker, approvalRoute } = require("./core.cjs");
+const { evaluate, adaptAntigravityEvent, hasGoMarker, approvalRoute } = require("./core.cjs");
 const policy = require("./policy.json");
+const fs = require("node:fs");
+const path = require("node:path");
+const { rulesDigest, inspectSummary, buildRuleReminder, buildContextText, promptBytes, buildPromptOutput, checkSummary, buildSessionContext } = require("./reminder.cjs");
+const root=path.resolve(__dirname,"..");
+const rules=fs.readFileSync(path.join(root,"RULES.md"),"utf8");
+const summary=fs.readFileSync(path.join(__dirname,"rule-summary.md"),"utf8");
 function tests(evaluate,policy) {
   const out=[];const run=(name,fn)=>{if(!fn())throw Error("FAIL "+name);out.push(name)};
   const evt=(type,extra={})=>({session_id:"s",hook_event_name:type,...extra});
@@ -178,9 +184,52 @@ function tests(evaluate,policy) {
       &&call(sw,"SearchWeb",{query:"test"},"kimi");
   });
   run("dynamic_rule_reminder",()=>{
-    const sample="# Kurallar\r\n## 1. İlk\r\n- A\r\n## 11. Sonradan eklenen kural\r\n- B";
-    const out=buildRuleReminder(sample);
-    return out.includes("Zorunlu Kural Kontrolü")&&out.includes("11. Sonradan eklenen kural")&&!out.includes("\r");
+    const out=buildRuleReminder(rules,summary);
+    const changed=rules+"\nYeni kural ayrıntısı.\n";
+    const stale=buildRuleReminder(changed,summary);
+    return inspectSummary(rules,summary).fresh && out.includes("tam RULES.md") &&
+      !out.includes("SHA256:") && stale.includes("Özet güncel değil") &&
+      !inspectSummary(changed,summary).fresh;
+  });
+  run("summary_all_rules",()=>{
+    const out=buildRuleReminder(rules,summary);
+    return [...out.matchAll(/^(\d+)\. /gm)].map(m=>+m[1]).join(",")==="1,2,3,4,5,6,7,8,9,10" &&
+      ["-go olmadan","etraflıca düşün","İstenmeyeni yapma","ek ücret çıkarma","onay ve -go olmadan kalıcı kayıt","Başka sohbete izinsiz mesaj yok","düzeltmeden teslim etme"].every(s=>out.includes(s));
+  });
+  run("summary_utf8_budget",()=>{
+    if(!checkSummary(rules,summary,policy))return false;
+    for(const p of ["claude","codex","antigravity","kimi"])for(const context of Object.keys(buildContextText(policy))){
+      for(const source of [rules,rules+"\n"]){
+        const result=buildPromptOutput(p,context,policy,source,summary);
+        const msg=p==="antigravity"?result.injectSteps[0].systemMessage.systemMessage:result.hookSpecificOutput.additionalContext;
+        if(promptBytes(result)>2000||!msg.includes("10. Model/platform")||!msg.includes(buildContextText(policy)[context]))return false;
+        if(source!==rules&&!msg.includes("Özet güncel değil"))return false;
+      }
+    }
+    return true;
+  });
+  run("summary_crlf",()=>inspectSummary(rules.replace(/\r?\n/g,"\r\n"),summary.replace(/\r?\n/g,"\r\n")).fresh);
+  run("summary_stale_maintenance_check",()=>{
+    const rejects=(r,s)=>{try{checkSummary(r,s,policy);return false;}catch{return true;}};
+    return rejects(rules+"\n## 11. Yeni kural\n- A\n",summary) && rejects(rules,summary.replace(/^10\. .*\n/m,"")) && rejects(rules,summary+"x".repeat(2000));
+  });
+  run("summary_missing_or_oversized",()=>{
+    for(const s of ["",summary.replace(/^10\. .*\n/m,""),summary+"x".repeat(2000)])for(const p of ["claude","codex","antigravity","kimi"])for(const context of Object.keys(buildContextText(policy))){
+      const out=buildPromptOutput(p,context,policy,rules,s);
+      if(promptBytes(out)>2000 || !JSON.stringify(out).includes("Kural özeti okunamadı"))return false;
+    }
+    return true;
+  });
+  run("full_rules_native_loading",()=>{
+    const claude=fs.readFileSync(path.join(root,"CLAUDE.md"),"utf8");
+    const agent=fs.readFileSync(path.join(root,"AGENTS.md"),"utf8").replace(/\r\n/g,"\n");
+    const protocol=" [Yetki protokolü]";
+    const normalized=rules.replace(/\r\n/g,"\n");
+    return /^@RULES\.md\s*$/m.test(claude) && agent.endsWith(normalized.trimEnd()+"\n") &&
+      ["startup","compact","resume"].every(source=>{
+        const out=buildSessionContext("claude",source,rules,protocol);
+        return out.includes("CLAUDE.md") && out.endsWith(protocol) && Buffer.byteLength(out,"utf8")<2000 && !out.includes(rules);
+      }) && ["codex","antigravity","kimi"].every(p=>buildSessionContext(p,"compact",rules,protocol)===rules+protocol);
   });
   run("knowledge_write_scope",()=>{
     const s=grant("yerel çalışma"), m=grant("yerel çalışma, kalıcı kayıt");

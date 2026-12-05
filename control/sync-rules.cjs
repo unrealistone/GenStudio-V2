@@ -1,5 +1,6 @@
 const fs = require("node:fs");
 const path = require("node:path");
+const { checkSummary } = require("./reminder.cjs");
 const root = path.resolve(__dirname,"..");
 const intro = "# GenStudio\n\nOturum başında aşağıdaki ortak kurallar otomatik olarak geçerlidir. Başlatma izni verilmeden araştırma veya üretim işlemi yapma. Kuralları okumak izin değildir. Yetki denetiminin çalışmadığı bir ortamı doğrulanmış sayma.\n\nVideo projelerinde, kullanıcının belirttiği Google Drive proje klasörünü doğrudan çalışma dizini olarak kullan. İşe başlama yetkisi verildikten sonra projects/README.md talimatlarını ve varsa proje klasöründeki PROJECT.md dosyasını oku. İş tamamlanınca proje durumunu aynı klasörde kaydet; yeni işe başlama izni taşınmaz. Klasör erişilemiyorsa başka yerde yeni kopya açıp eşitlendiğini iddia etme.\n\n";
 const norm = s => s.replace(/\r\n/g,"\n");
@@ -12,4 +13,13 @@ if(process.argv.includes("--write")) {
   process.exitCode=1;
 } else {
   console.log("GenStudio: ortak kurallar eşleşiyor.");
+}
+
+// A hash never gets refreshed automatically: the maintainer must review the summary.
+try {
+  checkSummary(fs.readFileSync(path.join(root,"RULES.md"),"utf8"),fs.readFileSync(path.join(__dirname,"rule-summary.md"),"utf8"),require("./policy.json"));
+  console.log("GenStudio: kural özeti güncel, bayt sınırı uygun.");
+} catch(e) {
+  console.error("GenStudio: "+e.message);
+  process.exitCode=1;
 }

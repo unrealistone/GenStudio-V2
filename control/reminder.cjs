@@ -1,0 +1,75 @@
+// Presentation only: this module never grants, denies or changes task scope.
+const crypto = require("node:crypto");
+const MAX_PROMPT_BYTES = 2000;
+const normalize = s => String(s).replace(/\r\n/g, "\n");
+const rulesDigest = rules => crypto.createHash("sha256").update(normalize(rules), "utf8").digest("hex");
+const header = "[GenStudio zorunlu kural kontrolü] Her yanıt/işlem öncesi tam RULES.md ve sonradan eklenen kuralların tümünü kontrol et; özet yerine geçmez.";
+const warning = "Özet güncel değil/eksik. Kullanıcıya bildir; güncel tam kurallar esas, özeti onaysız değiştirme.";
+const invalidWarning = "Kural özeti okunamadı, eksik, geçersiz veya 2000 bayt sınırını aşıyor. Kullanıcıya bildir; güncel tam RULES.md bağlayıcıdır. Özeti onaysız değiştirme.";
+function inspectSummary(rules, summaryText) {
+  const text = normalize(summaryText ?? "");
+  const match = text.match(/^<!-- RULES\.md SHA256: ([0-9a-f]{64}) -->\n/);
+  const body = match ? text.slice(match[0].length).trim() : "";
+  const ruleNumbers = [...normalize(rules).matchAll(/^## (\d+)\. /gm)].map(m => Number(m[1]));
+  const summaryNumbers = [...body.matchAll(/^(\d+)\. /gm)].map(m => Number(m[1]));
+  const complete = ruleNumbers.length > 0 && ruleNumbers.join(",") === summaryNumbers.join(",");
+  return { body, valid: !!match && !!body && complete, fresh: !!match && match[1] === rulesDigest(rules) && complete };
+}
+function buildRuleReminder(rules, summaryText) {
+  const info = inspectSummary(rules, summaryText);
+  if (!info.valid) return header + "\n" + invalidWarning;
+  return header + "\n" + info.body + (info.fresh ? "" : "\n" + warning);
+}
+function buildContextText(policy) {
+  const labels = Object.keys(policy.scopes).join(", ");
+  const request = 'İşi netleştir; son satırda yalnız gereken etiketleri virgülle yaz: Yetki kapsamı: ... (' + labels + '). Açıklama/biçim ekleme. Açık -go bekle.';
+  const active = "Onaylı işi kapsam içinde sürdür. Ara bilgi: 'Mevcut yetki kapsamı: ...'. Bitince son satır: 'Görev durumu: tamamlandı'. Yeni iş/ek yetkide mevcut görevi kapat; 'Yeni yetki kapsamı: ...' veya 'Yetki kapsamı: ...' ile yeni -go bekle.";
+  return {
+    locked: "GenStudio kilitli; yalnız konuş. " + request,
+    no_scope: "Geçerli kapsam yok; işlem yapma. " + request,
+    revoked: "Yetki kullanıcı tarafından kapatıldı; işlem yapma, yalnız konuş. " + request,
+    granted: "Anlaşılan iş yetkili; gerekli kapsam içi adımlarda tekrar izin isteme. " + active,
+    active: "Mevcut görev yetkisi aktif. " + active
+  };
+}
+function wrapPrompt(platform, message) {
+  return platform === "antigravity"
+    ? {injectSteps:[{systemMessage:{systemMessage:message}}]}
+    : {hookSpecificOutput:{hookEventName:"UserPromptSubmit",additionalContext:message}};
+}
+// Count actual UTF-8 bytes of the whole JSON line, including newline.
+// Never truncate a rule or silently drop part of a valid reminder.
+function promptBytes(output) {
+  return Buffer.byteLength(JSON.stringify(output) + "\n", "utf8");
+}
+function buildPromptOutput(platform, context, policy, rules, summaryText) {
+  const status = buildContextText(policy)[context];
+  const output = wrapPrompt(platform, status + "\n\n" + buildRuleReminder(rules, summaryText));
+  if (promptBytes(output) <= MAX_PROMPT_BYTES) return output;
+  // A broken maintenance edit must not change the permission verdict.
+  // Keep status and tell the model/user the summary must be repaired.
+  return wrapPrompt(platform, status + "\n\n" + header + "\n" + invalidWarning);
+}
+function checkSummary(rules, summaryText, policy) {
+  const info = inspectSummary(rules, summaryText);
+  if (!info.valid || !info.fresh) throw Error("RULES.md değişmiş veya özet eksik. control/rule-summary.md dosyasını tüm maddelerle karşılaştırıp açık onayla güncelle.");
+  // Reserve space for the stale warning, too, for later RULES.md edits.
+  const staleRules = rules + "\n";
+  for (const platform of ["claude","codex","antigravity","kimi"]) {
+    for (const status of Object.values(buildContextText(policy))) {
+      for (const source of [rules, staleRules]) {
+        const output = wrapPrompt(platform, status + "\n\n" + buildRuleReminder(source, summaryText));
+        if (promptBytes(output) > MAX_PROMPT_BYTES) throw Error("Kural özeti ve yetki durumu 2000 UTF-8 baytı aşıyor.");
+      }
+    }
+  }
+  return true;
+}
+function buildSessionContext(platform, source, rules, protocol) {
+  // Claude loads full project instructions natively through CLAUDE.md's
+  // @RULES.md import, at startup and again after compaction. Do not send
+  // a second, potentially truncated copy through the hook.
+  if (platform === "claude") return "GenStudio başlangıç denetimi çalıştı. Tam RULES.md, CLAUDE.md üzerinden yüklenir; sıkıştırma sonrasında da yeniden yüklenir. Tam kurallar bağlayıcıdır." + protocol;
+  return (source === "compact" ? rules : "GenStudio başlangıç denetimi çalıştı.") + protocol;
+}
+module.exports = { MAX_PROMPT_BYTES, rulesDigest, inspectSummary, buildRuleReminder, buildContextText, promptBytes, buildPromptOutput, checkSummary, buildSessionContext };
