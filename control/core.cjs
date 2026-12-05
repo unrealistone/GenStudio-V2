@@ -98,11 +98,70 @@ function getAllowedTurns(active) {
   return typeof active.turn === "string" && active.turn ? [active.turn] : [];
 }
 
+// Browser wrappers are not permissions in their own right. Classify the
+// actual operation, using exact server names and inspecting every batch item.
+function browserTool(name, policy) {
+  if(typeof name!=="string"||!policy.browserTools)return null;
+  const prefix=policy.browserTools.serverPrefixes.find(p=>name.startsWith(p));
+  return prefix?name.slice(prefix.length):null;
+}
+function browserViolation(action,input,policy,inBatch=false) {
+  const config=policy.browserTools;
+  const object=v=>v!==null&&typeof v==="object"&&!Array.isArray(v);
+  if(!object(input))return "Tarayıcı girdisi doğrulanamadı.";
+  if(action===config.batch){
+    if(inBatch)return "İç içe tarayıcı paketi doğrulanamadı.";
+    const actions=input.actions;
+    if(!Array.isArray(actions)||!actions.length||actions.length>500||
+       Object.keys(input).some(k=>!["actions","tabId","tab_id"].includes(k)))
+      return "Tarayıcı paketi doğrulanamadı.";
+    for(let i=0;i<actions.length;i++){
+      const item=actions[i];
+      if(!object(item)||typeof item.name!=="string"||
+         Object.keys(item).some(k=>!["name","input","params"].includes(k))||
+         (Object.hasOwn(item,"input")===Object.hasOwn(item,"params")))
+        return "Tarayıcı paketi "+(i+1)+". adım doğrulanamadı.";
+      const problem=browserViolation(item.name,item.input??item.params,policy,true);
+      if(problem)return "Tarayıcı paketi "+(i+1)+". adım ("+item.name+"): "+problem;
+    }
+    return null;
+  }
+  // No file output, privilege changes, embedded code or action dispatch
+  // through a secondary input field in these read/navigation operations.
+  if(Object.entries(input).some(([k,v])=>
+      /^(?:save_to_disk|saveToDisk|save_path|savePath|output_path|outputPath|file_path|filePath|download|upload|javascript|code|script|actions|params|bypassPermissions|dangerouslyDisableSandbox|BypassSandbox)$/i.test(k)&&v!==false&&v!==null))
+    return "Dosya, kod veya ek işlem için özel onay gerekli.";
+  if(action===config.computer){
+    if(typeof input.action!=="string"||!config.computerReadActions.includes(input.action))
+      return "Tarayıcı etkileşimi için özel onay gerekli: "+String(input.action??"(bilinmiyor)");
+    if(Object.keys(input).some(k=>!["action","tabId","tab_id","duration","coordinate","region","scale","scroll_direction","scroll_amount","direction","amount","ref","action_summary","save_to_disk","saveToDisk"].includes(k)))
+      return "Tarayıcı etkileşiminin parametreleri doğrulanamadı.";
+    return null;
+  }
+  if(config.navigation.includes(action)){
+    // The existing single-call navigate tool accepts the provider's schema;
+    // for a batch require an explicit ordinary navigation target.
+    if(input.url===undefined&&!inBatch)return null;
+    if(typeof input.url!=="string"||!(/^(?:https?:\/\/|about:blank$)/i.test(input.url)||["back","forward"].includes(input.url.toLowerCase())))
+      return "Tarayıcı hedefi normal web gezinmesi olarak doğrulanamadı.";
+    return null;
+  }
+  if(config.read.includes(action)){
+    if(Object.hasOwn(input,"action"))return "Ek tarayıcı işlemi doğrulanamadı.";
+    return null;
+  }
+  return "Doğrulanmamış veya özel tarayıcı işlemi: "+action;
+}
 function toolCategory(name, policy) {
   if (typeof name !== "string") return null;
   const matches = Object.entries(policy.tools).filter(([, names]) => names.includes(name));
   // Ambiguous exact entries fail closed. An explicit entry always wins.
   if (matches.length) return matches.length === 1 ? matches[0][0] : null;
+  const browser=browserTool(name,policy);
+  if(browser!==null){
+    const config=policy.browserTools;
+    return config.read.includes(browser)||config.navigation.includes(browser)||[config.batch,config.computer].includes(browser)?"web":null;
+  }
   const m = /^mcp__([a-z0-9_-]+?)__([a-z][a-z0-9_]*)$/i.exec(name);
   if (!m) return null;
   const server = m[1].toLowerCase(), action = m[2].toLowerCase();
@@ -371,6 +430,11 @@ function evaluate(event, state, policy, platform, options={}) {
   const scopes = state.active.scopes;
   if (!(scopes.includes(category) || (category === "read" && scopes.includes("work")))) return ask("Bu özel işlem için açık onay gerekiyor.");
   const input = event.tool_input ?? {};
+  const browser=browserTool(name,policy);
+  if(browser!==null){
+    const violation=browserViolation(browser,input,policy);
+    if(violation)return ask(violation);
+  }
   const managedBackground = platform === "claude" && ["Bash","PowerShell"].includes(name) && input.run_in_background === true && input.IsDaemon !== true && input.background !== true;
   if ((input.run_in_background === true || input.background === true || input.IsDaemon === true) && category !== "delegate" && !managedBackground) return ask("Oturum dışına taşan arka plan işlemi için açık onay gerekli.");
   if (["Bash", "PowerShell", "exec_command", "shell_command", "run_command", "Shell"].includes(name)) {

@@ -187,7 +187,12 @@
         "powershell_target_roles",
         "powershell_dynamic_protection",
         "powershell_read_pipeline",
-        "powershell_env_and_cwd"
+        "powershell_env_and_cwd",
+        "browser_read_operations",
+        "browser_batch_read_operations",
+        "browser_batch_special_operations",
+        "browser_batch_malformed",
+        "browser_family_gate"
       ]
     },
     "2": {
@@ -299,5 +304,34 @@
         "inspect_"
       ]
     }
-  ]
+  ],
+  "browserTools": {
+    "serverPrefixes": [
+      "mcp__Claude_Browser__",
+      "mcp__claude-in-chrome__"
+    ],
+    "navigation": [
+      "navigate"
+    ],
+    "read": [
+      "get_page_text",
+      "read_page",
+      "find",
+      "read_console_messages",
+      "read_network_requests",
+      "list_connected_browsers",
+      "tabs_context_mcp",
+      "tabs_create_mcp"
+    ],
+    "computerReadActions": [
+      "wait",
+      "screenshot",
+      "scroll",
+      "scroll_to",
+      "zoom",
+      "hover"
+    ],
+    "batch": "browser_batch",
+    "computer": "computer"
+  }
 }

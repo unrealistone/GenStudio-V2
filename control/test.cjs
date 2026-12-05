@@ -128,6 +128,86 @@ function tests(evaluate,policy) {
         !call(stopped,tool_name);
     });
   });
+  run("browser_read_operations",()=>{
+    const s=grant("yerel çalışma");
+    const cases=[
+      ["navigate",{url:"https://www.shutterstock.com/search/stepped-diamond-motif?image_type=vector"}],
+      ["get_page_text",{}],["read_page",{depth:5}],["find",{query:"diamond motif"}],
+      ["computer",{action:"wait",duration:5}],["computer",{action:"screenshot"}],
+      ["computer",{action:"scroll",scroll_direction:"down",scroll_amount:3}],
+      ["computer",{action:"scroll_to",ref:"ref_1"}],["computer",{action:"zoom",region:[0,0,300,200]}],
+      ["computer",{action:"hover",coordinate:[100,200]}],["tabs_context_mcp",{}],["tabs_create_mcp",{}],
+      ["read_console_messages",{}],["read_network_requests",{}],["list_connected_browsers",{}]
+    ];
+    return policy.browserTools.serverPrefixes.every(prefix=>cases.every(([name,tool_input])=>{
+      const tool_name=prefix+name,e=evt("PreToolUse",{tool_name,tool_input});
+      const v=evaluate(e,s,policy,"claude");
+      return v.allow&&approvalRoute(e,v,"claude")===null&&
+        claudeToolDecision(e,v,policy)?.hookSpecificOutput?.permissionDecision==="allow"&&!call(stopped,tool_name,tool_input);
+    }));
+  });
+  run("browser_batch_read_operations",()=>{
+    const s=grant("yerel çalışma");
+    const actions=[
+      {name:"navigate",input:{url:"https://www.shutterstock.com/search/stepped-diamond-motif?image_type=vector"}},
+      {name:"computer",input:{action:"wait",duration:5}},
+      {name:"computer",input:{action:"screenshot"}},
+      {name:"navigate",input:{url:"https://example.com/"}},
+      {name:"computer",input:{action:"scroll",scroll_direction:"down",scroll_amount:3}},
+      {name:"find",input:{query:"motif"}},
+      {name:"read_page",input:{depth:4}},
+      {name:"get_page_text",input:{}}
+    ];
+    return policy.browserTools.serverPrefixes.every(prefix=>[
+      {actions},{actions:actions.map(a=>({name:a.name,params:a.input}))}
+    ].every(tool_input=>{
+      const e=evt("PreToolUse",{tool_name:prefix+"browser_batch",tool_input});
+      const v=evaluate(e,s,policy,"claude");
+      return v.allow&&approvalRoute(e,v,"claude")===null&&
+        claudeToolDecision(e,v,policy)?.hookSpecificOutput?.permissionDecision==="allow";
+    }));
+  });
+  run("browser_batch_special_operations",()=>{
+    const s=grant("yerel çalışma");
+    const bad=[
+      {name:"computer",input:{action:"left_click",coordinate:[1,2]}},
+      {name:"computer",input:{action:"type",text:"test"}},
+      {name:"computer",input:{action:"key",text:"Return"}},
+      {name:"computer",input:{action:"screenshot",save_to_disk:true}},
+      {name:"form_input",input:{ref:"ref_1",value:"x"}},
+      {name:"javascript_tool",input:{text:"test"}},
+      {name:"file_upload",input:{}},{name:"upload_image",input:{}},
+      {name:"shortcuts_execute",input:{}},
+      {name:"navigate",input:{url:"javascript:alert(1)"}},
+      {name:"navigate",input:{url:"file:///C:/Repos/GenStudio/RULES.md"}},
+      {name:"browser_batch",input:{actions:[{name:"computer",input:{action:"screenshot"}}]}}
+    ];
+    return policy.browserTools.serverPrefixes.every(prefix=>bad.every(item=>{
+      const tool_input={actions:[{name:"computer",input:{action:"screenshot"}},item]};
+      const e=evt("PreToolUse",{tool_name:prefix+"browser_batch",tool_input});
+      const v=evaluate(e,s,policy,"claude");
+      return !v.allow&&v.ask===true&&approvalRoute(e,v,"claude")==="claude"&&
+        v.reason.includes("2. adım")&&claudeToolDecision(e,v,policy)===null;
+    }))&&!call(s,"mcp__Claude_Browser__computer",{action:"left_click"})&&
+      !call(s,"mcp__Claude_Browser__computer",{action:"screenshot",save_to_disk:true})&&
+      !call(s,"mcp__Claude_Browser__navigate",{url:"javascript:alert(1)"});
+  });
+  run("browser_batch_malformed",()=>{
+    const s=grant("yerel çalışma"),name="mcp__Claude_Browser__browser_batch";
+    const good={name:"computer",input:{action:"screenshot"}};
+    return [{},{actions:[]},{actions:[null]},{actions:[{name:"computer"}]},
+      {actions:[{name:"computer",input:{action:"screenshot"},params:{action:"left_click"}}]},
+      {actions:[good],extra:"unknown"},{actions:[{...good,extra:"unknown"}]},
+      {actions:[{name:"computer",input:{action:"screenshot",text:"unexpected"}}]}
+    ].every(input=>!call(s,name,input))&&!call(stopped,name,{actions:[good]});
+  });
+  run("browser_family_gate",()=>{
+    const s=grant("yerel çalışma");
+    return !call(s,"mcp__unknown__browser_batch",{actions:[{name:"computer",input:{action:"screenshot"}}]})&&
+      !call(s,"mcp__other__computer",{action:"screenshot"})&&
+      !call(s,"mcp__Claude_Browser__unknown_read",{})&&
+      !call(s,"SendMessage")&&!call(s,"Write",{file_path:"RULES.md"})&&!call(s,"Write",{file_path:"memory/a.md"});
+  });
   run("premiere_read_family",()=>{
     const s=grant("yerel çalışma");
     return ["premiere","Premiere_Pro","Adobe-Premiere-Pro","premiere-pro-mcp"].every(server=>
@@ -570,6 +650,14 @@ function tests(evaluate,policy) {
         ["mcp__Claude_Browser__get_page_text",{}],
         ["mcp__Claude_Browser__read_page",{}],
         ["mcp__Claude_Browser__find",{query:"example"}],
+        ["mcp__Claude_Browser__computer",{action:"screenshot"}],
+        ["mcp__Claude_Browser__browser_batch",{actions:[
+          {name:"navigate",input:{url:"https://www.shutterstock.com/search/stepped-diamond-motif?image_type=vector"}},
+          {name:"computer",input:{action:"wait",duration:5}},
+          {name:"computer",input:{action:"screenshot"}},
+          {name:"navigate",input:{url:"https://example.com/"}}
+        ]}],
+        ["mcp__claude-in-chrome__computer",{action:"scroll",scroll_direction:"down",scroll_amount:3}],
         ["mcp__Premiere_Pro__get_project",{}],
         ["mcp__Premiere_Pro__list_sequences",{}],
         ["mcp__Premiere_Pro__inspect_timeline",{}],
@@ -593,6 +681,11 @@ function tests(evaluate,policy) {
         const r=tool(name,{});
         if(r.status!==0||decision(r)!=="ask")return false;
       }
+      const browserWrite=tool("mcp__Claude_Browser__browser_batch",{actions:[
+        {name:"computer",input:{action:"screenshot"}},
+        {name:"computer",input:{action:"left_click",coordinate:[1,2]}}
+      ]});
+      if(browserWrite.status!==0||decision(browserWrite)!=="ask")return false;
       const reload=invoke("ConfigChange",{source:"local_settings"});
       if(reload.status!==2||decision(reload)==="ask")return false;
       const stillActive=tool("Read",{file_path:path.join(root,"RULES.md")});
