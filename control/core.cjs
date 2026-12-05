@@ -137,6 +137,73 @@ function isLiteralReadCommand(command) {
   if (/(?:^|\s)(?:--exec|--output|--ext-diff|--textconv|--open-files-in-pager|--pre|--pre-glob|--glob-file|--pager|--no-index|-O|-o|-L|-FollowSymlink)(?=\s|=|$)/i.test(command)) return false;
   return /^(?:cat|head|tail|ls|dir|type|Get-Content|Get-Item|Get-ChildItem|Test-Path|Select-String|grep|rg|git\s+(?:status|diff|log|show|ls-files|rev-parse))\s+/i.test(command.trim());
 }
+function maskSkillScriptOperand(command, shellName) {
+  // Existing scripts in installed/project skills are execution inputs,
+  // not write targets. The same applies to Claude plugin skill bundles.
+  // Do not mask other arguments or an arbitrary command mentioning a skill.
+  const s=command.replace(/\\/g,"/");
+  if (/[<>\x60$()\r\n;&|]/.test(s.replace(/^\s*&\s+/,""))) return s;
+  const re=/^(\s*(?:&\s+)?(?:"[^"]+"|'[^']+'|[^\s"']+)\s+(?:(?:-u|-B|-I|-s|-S|-NoProfile|-NonInteractive|-File)\s+)*)(?:"([^"]+)"|'([^']+)'|([^\s"']+))(?=\s|$)/i;
+  const match=re.exec(s);
+  if (!match) return s;
+  const launcher=match[1].trim().replace(/^&\s+/,"").match(/^(?:"([^"]+)"|'([^']+)'|([^\s"']+))/);
+  if (!launcher) return s;
+  const exe=(launcher[1]??launcher[2]??launcher[3]).split("/").pop().toLowerCase().replace(/\.exe$/,"");
+  const script=match[2]??match[3]??match[4];
+  if (!/^(?:python(?:[23](?:\.\d+)?)?|py|node|bash|sh|pwsh|powershell)$/.test(exe)) return s;
+  // The path must be an actual skill entry, not a file in a similarly
+  // named directory, a hidden rule file, traversal or a settings path.
+  if (/(?:^|\/)\.\.(?:\/|$)/.test(script)||/[<>:*?"|]/.test(script.replace(/^[a-z]:/i,""))) return s;
+  const skill=/(?:^|\/)(?:\.claude\/(?:skills\/|plugins\/(?:cache|marketplaces)\/[^:\r\n]+?\/skills\/)|\.agents\/skills\/)([^\/]+)\/(.+)$/i.exec(script);
+  if (!skill || !/^[a-z0-9_.-]+$/i.test(skill[1])) return s;
+  const file=skill[2];
+  if (!/^[a-z0-9_./ -]+\.(?:py|js|cjs|mjs|sh|ps1)$/i.test(file)) return s;
+  if (/(?:^|\/)(?:\.[^/]+|control|memory|memories|learned|learning|knowledge|wiki|brands|playbooks)(?:\/|$)/i.test(file)) return s;
+  if (/^(?:python(?:[23](?:\.\d+)?)?|py)$/.test(exe) && !/\.py$/i.test(file)) return s;
+  if (exe==="node" && !/\.(?:js|cjs|mjs)$/i.test(file)) return s;
+  if (["bash","sh"].includes(exe)&& !/\.sh$/i.test(file)) return s;
+  if (["pwsh","powershell"].includes(exe)&&(!/\.ps1$/i.test(file)||!/\s-File\s*$/i.test(match[1]))) return s;
+  if (/^\s*&/.test(s) && shellName!=="PowerShell") return s;
+  const tail=s.slice(match[0].length);
+  // The exception is only for the interpreter's input script. A skill
+  // path passed as an output argument, an edit/delete, inline code or a
+  // command chain is still examined by the existing guards.
+  return match[1]+"<skill-input>"+tail;
+}
+function maskSequentialSkillOperands(command, shellName) {
+  const s=command.replace(/\\/g,"/");
+  if (/[\x60$<>]/.test(s)) return s;
+  const segments=[];
+  let start=0, quote="";
+  for(let i=0;i<s.length;i++){
+    const ch=s[i];
+    if(quote){
+      if(ch===quote) quote="";
+      continue;
+    }
+    if(ch==="'"||ch==='"'){quote=ch;continue;}
+    if(ch==="("||ch===")"||ch==="{"||ch==="}"||ch==="|")return s;
+    const separator=ch===";"||ch==="\n"?1:ch==="&"&&s[i+1]==="&"?2:0;
+    if(separator){
+      segments.push(maskSkillScriptOperand(s.slice(start,i),shellName),s.slice(i,i+separator));
+      i+=separator-1;
+      start=i+1;
+    }
+  }
+  if(quote)return s;
+  return segments.join("")+maskSkillScriptOperand(s.slice(start),shellName);
+}
+function explicitSkillOutputViolation(command, policy) {
+  // Only test explicit destination options, so reading a brand or wiki as
+  // an input does not become a permanent-write approval. Existing generic
+  // shell protections continue to cover other visible writes.
+  const options=/(?:^|\s)(?:--(?:out|output|output-file|output-dir|dest|destination|save|save-to|target)|-o)(?:=|\s+)(?:"([^"]+)"|'([^']+)'|([^\s;&|]+))/gi;
+  for(const m of command.matchAll(options)){
+    const p=m[1]??m[2]??m[3];
+    if(matchesProtected(pathParts(p),policy.protected)||isPersistentPath(p,policy)||pathParts(p).includes(".."))return true;
+  }
+  return false;
+}
 function isLiteralPowerShellInvocation(command, i) {
   const before = command.slice(0,i).trimEnd();
   if (before && !before.endsWith(";")) return false;
@@ -190,15 +257,18 @@ function writePaths(name, input) {
 // Explicit command guard, not OS isolation. Hidden program side effects are not inspected.
 function explicitShellViolation(command, scopes, policy, shellName) {
   if (typeof command !== "string" || !command.trim()) return "Komut doğrulanamadı.";
-  const normalized = shellCheckPath(command.replace(/\\/g, "/"));
+  const masked = maskSequentialSkillOperands(command,shellName);
+  const normalized = shellCheckPath(masked);
+  if(masked.includes("<skill-input>") && explicitSkillOutputViolation(command.replace(/\\/g,"/"),policy))
+    return "Skill çıktısının korunan veya kalıcı kayıt hedefine yazılması için özel onay gerekli.";
   const repoCheck = /^(?:node(?:\.exe)?\s+(?:\.\/)?control\/(?:test|sync-rules)\.cjs|git\s+(?:status(?:\s+(?:-sb|--short))?|diff(?:\s+--stat)?|log(?:\s+-1)?(?:\s+--oneline)?))$/i.test(normalized.trim());
   if (repoCheck || isLiteralReadCommand(command)) return null;
   for (const item of policy.protected) {
     const escaped = item.split(".").join("\\.");
     if (new RegExp("(?:^|[^a-z0-9_.-])" + escaped + "(?:$|[^a-z0-9_.-])", "i").test(normalized))
-      return "Korunan dosyaya kabuk üzerinden erişilemez. Okuma gerekiyorsa dosya okuma aracını kullan.";
+      return "Korunan dosya veya ayar yolu için özel onay gerekli; yalnız mevcut skill betiğinin normal çalıştırılması ve salt okuma istisnadır.";
   }
-  if (!scopes.includes("memory") && explicitPersistentShellWrite(command, policy)) return "Kalıcı bilgi veya yetenek değişikliği için ayrı kalıcı kayıt yetkisi gerekir.";
+  if (!scopes.includes("memory") && explicitPersistentShellWrite(normalized, policy)) return "Kalıcı bilgi veya yetenek değişikliği için ayrı kalıcı kayıt yetkisi gerekir.";
   if (!scopes.includes("memory") && /(?:^|[\/\s"'=])(?:memory|memories|learned|learning)(?:[\/\s"'=]|$)/i.test(normalized))
     return "Kalıcı kayıt yetkisi yok.";
   if (!scopes.includes("web") && /(?:\b(?:https?|ftp):\/\/|\b(?:curl|wget|Invoke-WebRequest|Invoke-RestMethod|iwr|irm|rclone|gwscli|ssh|scp)\b|\b(?:git\s+(?:fetch|pull|push|clone)|(?:npm|pnpm|yarn)\s+(?:install|add|publish)|pip(?:3)?\s+install)\b)/i.test(command))

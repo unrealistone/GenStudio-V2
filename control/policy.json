@@ -179,7 +179,10 @@
         "hook_permission_output",
         "claude_app_tool_names",
         "premiere_read_family",
-        "unknown_tool_reason"
+        "unknown_tool_reason",
+        "skill_script_invocation",
+        "skill_script_protection",
+        "skill_hook_input"
       ]
     },
     "2": {

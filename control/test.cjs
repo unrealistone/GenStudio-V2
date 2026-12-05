@@ -159,6 +159,67 @@ function tests(evaluate,policy) {
     const v=evaluate(e,grant("yerel çalışma"),policy,"claude");
     return !v.allow && v.reason.includes(name);
   });
+  run("skill_script_invocation",()=>{
+    const s=grant("yerel çalışma");
+    const cases=[
+      ["Bash","python .claude/skills/drawing/scripts/render.py --output work/demo.png"],
+      ["Bash","python -u 'C:/Users/Ali/.claude/skills/drawing/render.py' --out 'work/demo 1.png'"],
+      ["Bash","node .claude/skills/visuals/scripts/render.mjs --output work/demo.png"],
+      ["Bash","python .agents/skills/genstudio-visuals/render.py --output work/demo.png"],
+      ["Bash","python /home/ali/.claude/plugins/cache/vendor/plugin/1.0/skills/drawing/scripts/render.py --out work/demo.png"],
+      ["PowerShell","python \"C:\\Users\\Ali\\.claude\\skills\\drawing\\scripts\\render.py\" --output work/demo.png"],
+      ["PowerShell","& 'C:\\Program Files\\Python\\python.exe' 'C:\\Users\\Ali\\.claude\\skills\\drawing\\render.py' --out work/demo.png"],
+      ["PowerShell","pwsh -NoProfile -File .claude/skills/drawing/render.ps1 --out work/demo.png"],
+      ["Bash","bash .claude/skills/drawing/scripts/render.sh --out work/demo.png"],
+      ["Bash","mkdir -p work && python .claude/skills/drawing/render.py --out demo.png"],
+      ["Bash","python .claude/skills/drawing/render.py --out work/one.png && python .claude/skills/drawing/render.py --out work/two.png"],
+      ["PowerShell","python .claude/skills/drawing/render.py --out work/one.png; python .claude/skills/drawing/render.py --out work/two.png"]
+    ];
+    return cases.every(([tool_name,command])=>{
+      const e=evt("PreToolUse",{tool_name,tool_input:{command}});
+      const v=evaluate(e,s,policy,"claude");
+      return v.allow && approvalRoute(e,v,"claude")===null &&
+        claudeToolDecision(e,v,policy)?.hookSpecificOutput?.permissionDecision==="allow" &&
+        !call(stopped,tool_name,{command});
+    });
+  });
+  run("skill_script_protection",()=>{
+    const s=grant("yerel çalışma");
+    const commands=[
+      "python .claude/skills/drawing/render.py --output .claude/settings.json",
+      "python .claude/skills/drawing/render.py --out RULES.md",
+      "python .claude/skills/drawing/render.py --out .claude/skills/drawing/SKILL.md",
+      "python .claude/skills/drawing/render.py --out memory/new.md",
+      "python .claude/skills/drawing/render.py --output=.agents/skills/drawing/render.py",
+      "python .claude/skills/drawing/render.py --output brands/tokens.css",
+      "python .claude/skills/drawing/render.py --out work/demo.png && echo x > RULES.md",
+      "python .claude/skills/drawing/render.py --out work/demo.png && python .claude/skills/drawing/render.py --out .agents/skills/drawing/SKILL.md",
+      "python -c \"open('.claude/skills/drawing/render.py','w').write('x')\"",
+      "rm .claude/skills/drawing/render.py",
+      "echo x > .claude/skills/drawing/render.py",
+      "python .claude/skills/drawing/../../control/hook.cjs",
+      "python .claude/skills/drawing/render.py && echo x > .claude/settings.json",
+      "python .claude/settings.json"
+    ];
+    return commands.every(command=>!call(s,"Bash",{command})) &&
+      !call(s,"Write",{file_path:".claude/skills/drawing/render.py"}) &&
+      !call(s,"Write",{file_path:".agents/skills/drawing/SKILL.md"}) &&
+      !call(s,"Bash",{command:"python .claude/skills/drawing/render.py",dangerouslyDisableSandbox:true});
+  });
+  run("skill_hook_input",()=>{
+    const s=grant("yerel çalışma");
+    for(const [tool_name,command] of [
+      ["Bash","python .claude/skills/drawing/render.py --out work/demo.png"],
+      ["PowerShell","& python .claude/skills/drawing/render.py --out work/demo.png"]
+    ]){
+      const e=evt("PreSkillShellCommand",{tool_name,tool_input:{command},command_source:"userSettings",command_name:"drawing"});
+      const v=evaluate(e,s,policy,"claude");
+      if(!v.allow||approvalRoute(e,v,"claude")!==null||evaluate(e,stopped,policy,"claude").allow)return false;
+      const write={...e,tool_input:{command:"echo x > .claude/skills/drawing/SKILL.md"}};
+      if(evaluate(write,s,policy,"claude").allow)return false;
+    }
+    return true;
+  });
   run("safe_repo_checks",()=>call(grant("yerel çalışma"),"Bash",{command:"node control/test.cjs"})&&call(grant("yerel çalışma"),"Bash",{command:"node control/sync-rules.cjs"})&&!call(grant("yerel çalışma"),"Bash",{command:"node control/sync-rules.cjs --write"}));
   run("clarification_without_go",()=>call(stopped,"AskUserQuestion")&&call(stopped,"ask_question")&&!call(stopped,"Write",{file_path:"x"}));
   run("multiple_calls",()=>{const s=grant("yerel çalışma");return call(s,"Bash")&&call(s,"Read")&&call(s,"Write",{file_path:"work/output.js"})});
@@ -416,6 +477,8 @@ function tests(evaluate,policy) {
         ["Write",{file_path:path.join(root,".claude","worktrees","demo","projects","out.md")}],
         ["PowerShell",{command:"& ffmpeg -version"}],
         ["Bash",{command:"cat RULES.md"}],
+        ["Bash",{command:"python .claude/skills/drawing/render.py --out work/demo.png"}],
+        ["PowerShell",{command:"& python .claude/skills/drawing/render.py --out work/demo.png"}],
         ["Bash",{command:"ffmpeg -i input.mp4 output.mp4",run_in_background:true}],
         ["ToolSearch",{query:"search"}],
         ["mcp__ccd_turn__update_plan",{}],
@@ -435,6 +498,12 @@ function tests(evaluate,policy) {
         const r=tool(name,input);
         if(r.status!==0||decision(r)!=="allow")return false;
       }
+      const skill=invoke("PreSkillShellCommand",{tool_name:"Bash",tool_input:{command:"python .claude/skills/drawing/render.py --out work/demo.png"},command_name:"drawing",command_source:"userSettings"});
+      if(skill.status!==0)return false;
+      const chain=tool("Bash",{command:"python .claude/skills/drawing/render.py --out work/one.png && python .claude/skills/drawing/render.py --out work/two.png"});
+      if(chain.status!==0||decision(chain)!=="allow")return false;
+      const skillWrite=tool("Bash",{command:"python .claude/skills/drawing/render.py --out .claude/settings.json"});
+      if(skillWrite.status!==0||decision(skillWrite)!=="ask")return false;
       const special=tool("Write",{file_path:path.join(root,".claude","worktrees","demo","RULES.md")});
       if(special.status!==0||decision(special)!=="ask")return false;
       for(const name of ["mcp__Claude_Browser__click","mcp__Premiere_Pro__delete_clip","mcp__Premiere_Pro__get_and_delete","mcp__unknown__get_project","mcp__higgsfield__generate_video"]){
