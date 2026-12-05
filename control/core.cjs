@@ -29,15 +29,19 @@ const REVOKE_COMMANDS = new Set([
   "gorevi iptal et"
 ]);
 
-// Only the explicit, unquoted -go marker grants the previously proposed scope.
+// A standalone GO or explicit unquoted -go grants the agreed task, not a list of tool labels.
+const NORMAL_SCOPES = ["read", "web", "work", "delegate"];
 function hasGoMarker(prompt) {
   if (typeof prompt !== "string") return false;
+  if (/^go[.!]?$/iu.test(prompt.trim())) return true;
   const unquoted = prompt.replace(/```[\s\S]*?(?:```|$)|`[^`\r\n]*`|"[^"\r\n]*"|“[^”\r\n]*”|‘[^’\r\n]*’|(^|[\s(])'[^'\r\n]*'(?=$|[\s.,!?;:)])/gu, " ");
   return /(?:^|[\s,.;:!?()])-go(?=$|[\s,.;:!?()])/iu.test(unquoted);
 }
 
 function approvalRoute(event, verdict, platform) {
   if (verdict.allow || !event || typeof event.session_id !== "string" || !event.session_id.trim()) return null;
+  // Missing task authorization, mismatched turns and malformed calls must not produce repeated approval widgets.
+  if (verdict.ask !== true) return null;
   const type = event.hook_event_name;
   if (type === "PreToolUse" && typeof event.tool_name === "string" && event.tool_name.trim()) {
     if (platform === "claude") return "claude";
@@ -144,6 +148,8 @@ function writePaths(name, input) {
 function explicitShellViolation(command, scopes, policy) {
   if (typeof command !== "string" || !command.trim()) return "Komut doğrulanamadı.";
   const normalized = command.replace(/\\/g, "/");
+  const repoCheck = /^(?:node(?:\.exe)?\s+(?:\.\/)?control\/(?:test|sync-rules)\.cjs|git\s+(?:status(?:\s+(?:-sb|--short))?|diff(?:\s+--stat)?|log(?:\s+-1)?(?:\s+--oneline)?))$/i.test(normalized.trim());
+  if (repoCheck) return null;
   for (const item of policy.protected) {
     const escaped = item.split(".").join("\\.");
     if (new RegExp("(?:^|[^a-z0-9_.-])" + escaped + "(?:$|[^a-z0-9_.-])", "i").test(normalized))
@@ -171,13 +177,14 @@ function explicitShellViolation(command, scopes, policy) {
 function evaluate(event, state, policy, platform) {
   const empty = { pending: [], active: null };
   const deny = (reason, next = state) => ({ allow: false, reason, state: next });
+  const ask = reason => ({ allow: false, ask: true, reason, state });
   const allow = (next = state, context = "") => ({ allow: true, state: next, context });
   if (!event || typeof event !== "object" || typeof event.session_id !== "string" || !event.session_id.trim()) return deny("Geçersiz oturum.", empty);
   state = state && Array.isArray(state.pending) ? state : empty;
   const type = event.hook_event_name;
   if (type === "SessionStart") return allow(event.source === "compact" ? state : empty, "rules");
   if (["SessionEnd", "Interrupt", "StopFailure"].includes(type)) return allow(empty);
-  if (type === "ConfigChange") return deny("GenStudio çalışırken yapılandırma değiştirilemez.");
+  if (type === "ConfigChange") return ask("GenStudio yapılandırması değişiyor; açık onay gerekli.");
   if (type === "Stop") {
     const msg = event.last_assistant_message;
     const directive = parseScopeDirective(msg, policy);
@@ -188,7 +195,7 @@ function evaluate(event, state, policy, platform) {
     if (completed) {
       return allow({ pending: directive.scopes, active: null });
     }
-    if (directive.scopes.length && (directive.explicitNew || !isCoveredByScopes(directive.scopes, state.active.scopes))) {
+    if (directive.scopes.length && directive.explicitNew) {
       return allow({ pending: directive.scopes, active: null });
     }
     return allow({ pending: [], active: state.active });
@@ -205,40 +212,41 @@ function evaluate(event, state, policy, platform) {
       return allow({ pending: [], active: { scopes: state.active.scopes, turn: nextTurn, turns: nextTurns } }, "active");
     }
     if (!hasGoMarker(event.prompt)) return allow(empty, "locked");
-    if (!state.pending.length) return allow(empty, "no_scope");
     if (platform === "codex" && !(typeof event.turn_id === "string" && event.turn_id)) return deny("Tur kimliği eksik.", empty);
     const turn = (platform === "codex" || platform === "antigravity") && (typeof event.turn_id === "string" && event.turn_id) ? event.turn_id : null;
-    return allow({ pending: [], active: { scopes: state.pending, turn, turns: turn ? [turn] : [] } }, "granted");
+    return allow({ pending: [], active: { scopes: [...NORMAL_SCOPES], turn, turns: turn ? [turn] : [] } }, "granted");
   }
   if (type !== "PreToolUse" && type !== "PreSkillShellCommand") return deny("Tanımsız denetim olayı.");
-  if (!state.active) return deny("-go ile onaylanmış işlem yok.");
+  // Asking the user a clarification is conversation, not an authorized production operation.
+  if (type === "PreToolUse" && ["AskUserQuestion", "ask_question"].includes(event.tool_name)) return allow();
+  if (!state.active) return deny("GO/-go ile onaylanmış görev yok. Araç çağrısını tekrarlama; kullanıcıyla konuş.");
   if (platform === "codex" || platform === "antigravity") {
     const allowedTurns = getAllowedTurns(state.active);
     if (allowedTurns.length && !allowedTurns.includes(event.turn_id)) return deny("İzin bu konuşma turuna ait değil.");
   }
   const name = type === "PreSkillShellCommand" ? "Bash" : event.tool_name;
   const category = toolCategory(name, policy);
-  if (!category) return deny("Bu araç için doğrulanmış yetki sınıfı yok.");
+  if (!category) return ask("Bu araç için doğrulanmış yetki sınıfı yok.");
   const scopes = state.active.scopes;
-  if (!(scopes.includes(category) || (category === "read" && scopes.includes("work")))) return deny("Araç onaylanan işlemin dışında.");
+  if (!(scopes.includes(category) || (category === "read" && scopes.includes("work")))) return ask("Bu özel işlem için açık onay gerekiyor.");
   const input = event.tool_input ?? {};
-  if (input.run_in_background === true || input.background === true || input.IsDaemon === true) return deny("Oturum dışına taşan arka plan işlemi onaylanmadı.");
+  if ((input.run_in_background === true || input.background === true || input.IsDaemon === true) && category !== "delegate") return ask("Oturum dışına taşan arka plan işlemi için açık onay gerekli.");
   if (["Bash", "PowerShell", "exec_command", "shell_command", "run_command", "Shell"].includes(name)) {
-    if (input.dangerouslyDisableSandbox === true || input.sandbox_permissions === "require_escalated") return deny("Denetim dışı komut çalıştırılamaz.");
-    if (input.BypassSandbox === true && !scopes.includes("web")) return deny("Sandbox dışı işlem için ayrı web yetkisi gerekir.");
+    if (input.dangerouslyDisableSandbox === true || input.sandbox_permissions === "require_escalated") return ask("Sandbox dışı komut için açık onay gerekli; platform kısıtları geçerlidir.");
+    if (input.BypassSandbox === true) return ask("Sandbox dışı işlem için açık onay gerekli; platform kısıtları geçerlidir.");
     const violation = explicitShellViolation(input.command ?? input.CommandLine, scopes, policy);
-    if (violation) return deny(violation);
+    if (violation) return violation === "Komut doğrulanamadı." ? deny(violation) : ask(violation);
   }
   if (policy.directWrites.includes(name)) {
     const paths = writePaths(name, input);
     if (!paths.length) return deny("Yazılacak dosya doğrulanamadı.");
     for (const p of paths) {
       const parts = pathParts(p);
-      if (parts.includes("..") || matchesProtected(parts, policy.protected)) return deny("Kural ve denetim dosyalarını değiştirme yetkisi yok.");
+      if (parts.includes("..") || matchesProtected(parts, policy.protected)) return ask("Kural ve denetim dosyası değişikliği için açık onay gerekli.");
       const relative = !/^(?:[a-z]:[\\/]|[\\/])/i.test(p);
       const cwd = input.cwd ?? input.workdir ?? input.WorkingDirectory ?? event.cwd;
       const scopedPath = relative && typeof cwd === "string" ? cwd + "/" + p : p;
-      if (isPersistentPath(scopedPath, policy) && !scopes.includes("memory")) return deny("Kalıcı bilgi veya yetenek değişikliği onaylanmadı.");
+      if (isPersistentPath(scopedPath, policy) && !scopes.includes("memory")) return ask("Kalıcı bilgi veya yetenek değişikliği için açık onay gerekli.");
     }
   }
   return allow();
@@ -269,4 +277,22 @@ function adaptAntigravityEvent(raw, state, transcriptInfo = {}) {
   return { event: { session_id, hook_event_name: name }, skip: false };
 }
 
-module.exports = { evaluate, adaptAntigravityEvent, isRevokeCommand, isTaskCompleted, hasGoMarker, approvalRoute };
+// Do not turn every native permission prompt into a blanket override.
+// Only a checked normal call receives a positive Claude decision. Explicit
+// user/managed ask/deny rules and sandbox restrictions remain in force.
+function claudeToolDecision(event, verdict, policy) {
+  if (!verdict.allow || event.hook_event_name !== "PreToolUse") return null;
+  if (["AskUserQuestion","ask_question","ExitPlanMode","EnterPlanMode"].includes(event.tool_name)) return null;
+  if (!verdict.state?.active) return null;
+  const category = toolCategory(event.tool_name, policy);
+  if (!NORMAL_SCOPES.includes(category)) return null;
+  const input = event.tool_input ?? {};
+  if (["Bash","PowerShell"].includes(event.tool_name)) {
+    const command = input.command ?? input.CommandLine ?? "";
+    // Leave destructive, publishing and elevated commands to native review.
+    if (/\b(?:rm|rmdir|del|erase|Remove-Item|Stop-Process|kill|taskkill|sudo|runas|chmod|chown|format|diskpart|regedit|reg|sc|schtasks|shutdown|Restart-Computer|Stop-Computer)\b|\bgit\s+(?:push|reset|clean|rebase|checkout|switch|branch|restore)\b|\b(?:npm|pnpm|yarn)\s+publish\b|\b(?:curl|wget)\b.*(?:--data|-d\b|-X\s*(?:POST|PUT|DELETE|PATCH)|--upload-file)|\bInvoke-RestMethod\b.*-Method\s+(?:Post|Put|Delete|Patch)/i.test(command)) return null;
+  }
+  return {hookSpecificOutput:{hookEventName:"PreToolUse",permissionDecision:"allow",permissionDecisionReason:"GenStudio: onaylı görevde denetimden geçen normal işlem."}};
+}
+
+module.exports = { evaluate, adaptAntigravityEvent, isRevokeCommand, isTaskCompleted, hasGoMarker, approvalRoute, claudeToolDecision };

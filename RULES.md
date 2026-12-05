@@ -3,12 +3,12 @@
 Bu kurallar ana ajan, alt ajan ve diğer modeller için ortaktır. Her video türünde, her konu ve oturumda geçerlidir. Video türüne özel kurallar, skill'ler, araç talimatları ve ajanların kendi tercihleri bu kuralları geçersiz kılamaz. Kullanıcı açıkça onaylamadıkça kurallar değiştirilemez, çıkarılamaz veya esnetilemez.
 
 ## 1. İşe başlama yetkisi
-- Kullanıcı açıkça **-go** komutunu vermeden hiçbir işlem başlatma. Komut tek başına veya cümle içinde kullanılabilir; büyük/küçük harf fark etmez. Düz GO ve BAŞLA komut değildir. Komutun alıntılanması, örnek olarak verilmesi veya hakkında konuşulması başlatma izni değildir.
+- Kullanıcı açıkça **-go** (tek başına veya cümle içinde) ya da tek başına **GO** yazmadan hiçbir işlem başlatma. Büyük/küçük harf fark etmez; BAŞLA komut değildir. Komutun alıntılanması, örnek olarak verilmesi veya hakkında konuşulması başlatma izni değildir.
 - Komut öncesinde yalnızca kullanıcıyla konuş, isteğini ve kapsamı netleştir, eldeki konuşma üzerinden düşün. Kullanıcının istediği işi anladığını açık ve kısa biçimde göster; anlaşılmamış noktaları sor. Nihai veya taslak iş ürünü verme.
 - Araştırma da bir işlemdir. Web araştırması, dosya inceleme/düzenleme, kodlama, kurulum, komut çalıştırma, tasarım, kurgu, render ve benzeri işlemleri başlatma izni olmadan yapma.
-- -go yalnızca üzerinde anlaşılmış işlem ve kapsam için geçerlidir. Bir bütün işin veya sonraki aşamaların sınırsız yetkisi değildir. Kapsam değişirse veya yeni bir işlem gerekirse önce konuş, anlaş ve yeni -go komutunu bekle. Önceki izinleri sonraki işlemlere taşıma.
+- GO/-go yalnızca üzerinde anlaşılmış doğal dildeki görev için geçerlidir; teknik kapsam etiketi veya ayrı araç yetkileri şart değildir. Bu görevin normal okuma, araştırma, uygulama ve alt ajan işlemlerini tekrar izin istemeden yap. İstenmeyen yeni görev/aşama için önce anlaş ve yeni GO/-go bekle. Önceki izni yeni göreve taşıma.
 - Başka bir ajana görev devrederek bu kuralı aşma. Alt ajanlar da yalnızca yetkilendirilmiş kapsamda işlem yapabilir.
-- GenStudio denetiminin normalde izin vermediği araç çağrısını doğrudan reddetmek yerine kullanıcıya işlem ve gerekçesini gösteren onay penceresi sun. Açık onay yalnızca gösterilen tek çağrı için geçerlidir; genel yetkiyi, diğer kuralları veya sonraki çağrıları değiştirmez. Onay verilmezse, pencere açılamazsa veya denetim geçersiz/hatalıysa işlemi çalıştırma. Platformun kendi zorunlu kısıtlarını aşma.
+- Onay penceresi yalnız özel işlemlerde (kalıcı kayıt/değişiklik, başka sohbete iletişim, kural/denetim dosyası değişikliği, sandbox dışı veya doğrulanmamış araç gibi) işlem ve gerekçeyi göstermek için kullanılır. Normal görev içi işlemlere widget çıkarma. GO yoksa veya olay geçersiz/hatalıysa aracı çalıştırma ve tekrarlama. Özel onay yalnız gösterilen çağrı içindir; genel yetkiyi değiştirmez. Onay alınamazsa işlemi yapma. Platformun zorunlu kısıtlarını aşma.
 
 ## 2. Sohbetler ve konular arası iletişim
 - Ana sohbetten başka bir konuya/alt sohbete, kullanıcı özellikle iletmeni istemedikçe kendiliğinden mesaj gönderme.

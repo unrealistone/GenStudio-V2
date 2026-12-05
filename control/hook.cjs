@@ -2,14 +2,15 @@ const fs = require("node:fs");
 const os = require("node:os");
 const path = require("node:path");
 const crypto = require("node:crypto");
-const { evaluate, adaptAntigravityEvent, approvalRoute } = require("./core.cjs");
+const { evaluate, adaptAntigravityEvent, approvalRoute, claudeToolDecision } = require("./core.cjs");
 const { buildPromptOutput, buildSessionContext } = require("./reminder.cjs");
 const { requestLocalApproval } = require("./approval.cjs");
 const root = path.resolve(__dirname,"..");
 const platform = process.argv[2];
 let rawEvent={}, event={}, statePath;
 const hash = s=>crypto.createHash("sha256").update(s).digest("hex");
-const protocol = "\n\n# Yetki akışı\nGenStudio başlangıç denetimi çalıştı. Ortak kurallar proje giriş dosyasından yüklenir; ayrı dosya okuma çağrısı gerekmez. İşlem önerisini kullanıcıyla netleştir. Üzerinde anlaşılmış işlemin kısa açıklamasından sonra, yalnız gereken yetkileri şu biçimde son satırda bildir: Yetki kapsamı: dosya okuma, web araştırması, yerel çalışma, alt ajan, iletişim, kalıcı kayıt. Örnek liste tüm yetkileri istemen gerektiği anlamına gelmez. Kullanıcı tek başına veya cümle içinde açık -go yazınca o kapsam, onaylanan görev boyunca açılır. Çalışma sırasında kullanıcının soru sorması, durum öğrenmesi veya kapsam içi geri bildirim vermesi yetkiyi sıfırlamaz; DUR/STOP/İPTAL/KİLİTLE veya 'yetkiyi geri çek' komutları yetkiyi anında kapatır. Görev tamamlandığında son satıra 'Görev durumu: tamamlandı' yaz; yetki başka göreve taşınmaz. Yeni görev veya ek yetki için yeni 'Yetki kapsamı: ...' (aynı kapsamlı yeni görevde 'Yeni yetki kapsamı: ...' veya önce 'Görev durumu: tamamlandı') sunup yeni -go bekle. Yerel çalışma dosya okuma ve uygulama araçlarını kapsar; web ve kalıcı kayıt ayrı yetkilerdir. Tanımsız aracı, yetkiyi veya kapsamı başka yöntemle aşma. Denetimin izin vermediği araç çağrıları kullanıcıya onay penceresi olarak iletilir; yalnız açık onaylanan çağrı ilerler, bu onay başka çağrıya veya genel kapsama aktarılmaz. Gerekli yetenekler mevcut değilse işe başlamadan açıkla. İşlem sonunda varsa kalan sorunları kısa bildir. Kural ihlalini düzeltmek için yeni iş başlatma.";
+const protocol = "\n\n# Yetki akışı\nGörevi kullanıcıyla doğal dilde netleştir. Tek başına GO veya tek başına/cümle içinde -go, sadece anlaşılan görevi yetkilendirir; teknik kapsam etiketi gerekmez. Normal okuma, web araştırması, yerel uygulama ve alt ajan araçları bu görevde tekrar onay istemez. Başka sohbete iletişim, kalıcı kayıt, kural/denetim değişikliği ve doğrulanmamış/özel çağrılar ayrıca açık onay ister. Her yeni yanıt öncesi tüm kuralları kontrol et. Görev sürerken ara soru veya normal araç değişimi izni kapatmaz. DUR/STOP/İPTAL/KİLİTLE veya yetkiyi geri çek komutu izni kapatır. Bitince son satır: Görev durumu: tamamlandı. Yeni işte önce anlaş ve yeni GO/-go bekle; gerekirse Yeni yetki kapsamı: yerel çalışma satırıyla önceki görevi kapat. Yetki başka göreve taşınmaz. Ek ücret çıkarma; platform kısıtlarını aşma. Kapsamı aşmadan çalış, tamamlanmamış işi tamamlandı gösterme.";
+
 
 function readAntigravityTranscript(transcriptPath) {
   if(typeof transcriptPath!=="string"||!transcriptPath.trim())return {};
@@ -122,6 +123,8 @@ try {
     }
     return;
   }
+  const normalDecision=platform==="claude"?claudeToolDecision(event,verdict,policy):null;
+  if(normalDecision){console.log(JSON.stringify(normalDecision));return;}
   if(!verdict.allow){process.stderr.write("GenStudio: "+verdict.reason);process.exitCode=2;}
   else if(verdict.context==="rules"){
     console.log(JSON.stringify({hookSpecificOutput:{hookEventName:"SessionStart",additionalContext:buildSessionContext(platform,event.source,rules,protocol)}}));

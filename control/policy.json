@@ -1,5 +1,5 @@
 {
-  "version": 1,
+  "version": 2,
   "scopes": {
     "dosya okuma": "read",
     "web araştırması": "web",
@@ -60,7 +60,14 @@
       "update_focus",
       "update_steps",
       "ask_question",
-      "SetTodoList"
+      "SetTodoList",
+      "TaskOutput",
+      "TaskStop",
+      "SubagentHandback",
+      "AskUserQuestion",
+      "ExitPlanMode",
+      "EnterPlanMode",
+      "write_stdin"
     ],
     "delegate": [
       "Agent",
@@ -72,7 +79,8 @@
       "define_subagent",
       "manage_subagents",
       "run_workflow",
-      "swarm"
+      "swarm",
+      "resume_agent"
     ],
     "message": [
       "SendMessage",
@@ -113,7 +121,7 @@
         "inline_go",
         "only_go_marker",
         "approval_routes",
-        "missing_scope",
+        "go_without_labels",
         "scoped_go",
         "multiple_calls",
         "mid_task_message_keeps_grant",
@@ -133,7 +141,13 @@
         "shell_regular_allowed",
         "shell_quoted_ampersand",
         "shell_missing_denied",
-        "skill_shell"
+        "skill_shell",
+        "no_go_no_widget",
+        "normal_calls_no_widget",
+        "special_calls_ask",
+        "claude_normal_decision",
+        "safe_repo_checks",
+        "clarification_without_go"
       ]
     },
     "2": {
@@ -146,7 +160,7 @@
     "3": {
       "method": "scope_categories_and_behavior",
       "tests": [
-        "wrong_scope"
+        "ordinary_tool_scope"
       ],
       "limit": "semantic"
     },
@@ -161,9 +175,9 @@
     "6": {
       "method": "web_scope_and_behavior",
       "tests": [
-        "web_denied",
+        "web_before_go_denied",
         "web_allowed",
-        "shell_web_denied",
+        "shell_web_before_go_denied",
         "shell_web_allowed"
       ],
       "limit": "only intercepted tools"

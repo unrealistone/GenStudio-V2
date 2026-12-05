@@ -1,5 +1,5 @@
-<!-- RULES.md SHA256: 4afa00ac3219ceeab9e4ce804bb7fffe2005a7d7f476f3ad242e6fec911b4176 -->
-1. -go olmadan araştırma, işlem, taslak/nihai çıktı yok; yalnız konuş. Kapsamı aşma, alt ajan dahil. Engelde tek çağrı için onay penceresi; onaysız çalıştırma.
+<!-- RULES.md SHA256: 4105ae9c8f95bfc1be4be54c6b901777c3311a1a4a35ca3665facb45d29035d4 -->
+1. GO/-go olmadan araştırma, işlem, taslak/nihai çıktı yok. Onaylı görevde normal araçlar serbest; kapsamı aşma. Yalnız özel işlem için tek çağrılık onay penceresi.
 2. Başka sohbete izinsiz mesaj yok; hedef/metin onay kartı.
 3. İsteği netleştir; etraflıca düşün, alternatifleri ve bağımlılıkları tart. İstenmeyeni yapma, varsayma.
 4. Video türü kurallarını karıştırma; işe uygun araç, yöntem, stil seç.

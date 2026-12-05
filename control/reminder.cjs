@@ -21,15 +21,14 @@ function buildRuleReminder(rules, summaryText) {
   return header + "\n" + info.body + (info.fresh ? "" : "\n" + warning);
 }
 function buildContextText(policy) {
-  const labels = Object.keys(policy.scopes).join(", ");
-  const request = 'İşi netleştir; son satırda yalnız gereken etiketleri virgülle yaz: Yetki kapsamı: ... (' + labels + '). Açıklama/biçim ekleme. Açık -go bekle.';
-  const active = "Onaylı işi kapsam içinde sürdür. Ara bilgi: 'Mevcut yetki kapsamı: ...'. Bitince son satır: 'Görev durumu: tamamlandı'. Yeni iş/ek yetkide mevcut görevi kapat; 'Yeni yetki kapsamı: ...' veya 'Yetki kapsamı: ...' ile yeni -go bekle.";
+  const request = "İşi doğal dilde netleştir; GO veya -go bekle. Teknik kapsam etiketi isteme.";
+  const active = "Anlaşılan görev içindeki normal araçları yeniden izin istemeden kullan. Özel işlemler için ayrı onay al. Bitince son satır: 'Görev durumu: tamamlandı'. Yeni görevde önce anlaş, yeni GO/-go bekle.";
   return {
     locked: "GenStudio kilitli; yalnız konuş. " + request,
-    no_scope: "Geçerli kapsam yok; işlem yapma. " + request,
-    revoked: "Yetki kullanıcı tarafından kapatıldı; işlem yapma, yalnız konuş. " + request,
-    granted: "Anlaşılan iş yetkili; gerekli kapsam içi adımlarda tekrar izin isteme. " + active,
-    active: "Mevcut görev yetkisi aktif. " + active
+    no_scope: "İşi netleştir; " + request,
+    revoked: "Yetki kapatıldı; yalnız konuş. " + request,
+    granted: "Görev yetkili. " + active,
+    active: "Görev yetkisi aktif. " + active
   };
 }
 function wrapPrompt(platform, message) {

@@ -1,4 +1,4 @@
-const { evaluate, adaptAntigravityEvent, hasGoMarker, approvalRoute } = require("./core.cjs");
+const { evaluate, adaptAntigravityEvent, hasGoMarker, approvalRoute, claudeToolDecision } = require("./core.cjs");
 const policy = require("./policy.json");
 const fs = require("node:fs");
 const path = require("node:path");
@@ -16,42 +16,72 @@ function tests(evaluate,policy) {
   const call=(s,tool,input=tool==="Bash"?{command:"ffmpeg -version"}:{},platform="claude",turn_id="t1")=>step("PreToolUse",s,{tool_name:tool,tool_input:input,turn_id},platform).allow;
   run("no_go",()=>!call(stopped,"Read"));
   run("quoted_go",()=>!step("UserPromptSubmit",proposal(stopped,"web araştırması"),{prompt:'"-go" nedir?'}).state.active);
-  run("missing_scope",()=>!step("UserPromptSubmit",stopped,{prompt:"-go"}).state.active);
+  run("go_without_labels",()=>["go","GO","-go","Bu işi yap -go"].every(prompt=>{const r=step("UserPromptSubmit",stopped,{prompt});return r.context==="granted"&&call(r.state,"Read")&&call(r.state,"Bash")&&call(r.state,"WebSearch")&&call(r.state,"Agent")&&!call(r.state,"SendMessage")}));
   run("scoped_go",()=>!!step("UserPromptSubmit",proposal(stopped,"web araştırması"),{prompt:"-go"}).state.active);
   run("inline_go",()=>["Tamam, bu işi yap -go.", "-GO, devam et", "GenStudio'yu güncelle -go"].every(prompt=>!!step("UserPromptSubmit",proposal(stopped,"yerel çalışma"),{prompt}).state.active));
-  run("only_go_marker",()=>["GO","BAŞLA","go","-gone","--go","abc-go","\"-go\"","'-go'","\`-go\`","“ -go ”"].every(prompt=>!hasGoMarker(prompt)));
+  run("only_go_marker",()=>["GO nedir?","BAŞLA","go mu?","-gone","--go","abc-go","\"-go\"","'-go'","\`-go\`","“ -go ”"].every(prompt=>!hasGoMarker(prompt)));
   run("approval_routes",()=>{
     const blocked=evt("PreToolUse",{tool_name:"Write",tool_input:{file_path:"RULES.md"}});
     const ok=evt("PreToolUse",{tool_name:"Read"});
     const s=grant("yerel çalışma");
     return ["claude","antigravity","codex","kimi"].every(p=>{
-      const v=evaluate(blocked,s,policy,p);
+      const v=evaluate({...blocked,turn_id:"t1"},s,policy,p);
       return !v.allow&&approvalRoute(blocked,v,p)===(p==="codex"||p==="kimi"?"local":p);
     }) && approvalRoute(ok,evaluate(ok,s,policy,"claude"),"claude")===null
-      && approvalRoute(evt("ConfigChange"),{allow:false},"claude")==="local"
-      && approvalRoute(evt("PreSkillShellCommand"),{allow:false},"claude")==="local"
+      && approvalRoute(evt("ConfigChange"),{allow:false,ask:true},"claude")==="local"
+      && approvalRoute(evt("PreSkillShellCommand"),{allow:false,ask:true},"claude")==="local"
       && approvalRoute({}, {allow:false}, "claude")===null
       && approvalRoute(evt("PreToolUse"),{allow:false},"codex")===null;
   });
+  run("no_go_no_widget",()=>["claude","codex","antigravity","kimi"].every(platform=>{
+    const e=evt("PreToolUse",{tool_name:"Read",turn_id:"t1"});const v=evaluate(e,stopped,policy,platform);
+    return !v.allow&&approvalRoute(e,v,platform)===null;
+  }));
+  run("normal_calls_no_widget",()=>["claude","codex","antigravity","kimi"].every(platform=>{
+    const s=step("UserPromptSubmit",stopped,{prompt:"go",turn_id:"t1"},platform).state;
+    return [["Read",{}],["WebSearch",{}],["Bash",{command:"ffmpeg -version"}],["Write",{file_path:"projects/output.txt"}],["Agent",{}]].every(([tool_name,tool_input])=>{
+      const e=evt("PreToolUse",{tool_name,tool_input,turn_id:"t1"}),v=evaluate(e,s,policy,platform);
+      return v.allow&&approvalRoute(e,v,platform)===null;
+    });
+  }));
+  run("special_calls_ask",()=>{
+    const s=grant("yerel çalışma, kalıcı kayıt, iletişim");
+    return [["SendMessage",{}],["Write",{file_path:"RULES.md"}],["Write",{file_path:"memory/a.md"}],["unknown_tool",{}],["Bash",{command:"git push",dangerouslyDisableSandbox:true}]].every(([tool_name,tool_input])=>{
+      const e=evt("PreToolUse",{tool_name,tool_input}),v=evaluate(e,s,policy,"claude");
+      return !v.allow&&v.ask===true&&approvalRoute(e,v,"claude")==="claude";
+    }) && !s.active.scopes.includes("memory") && !s.active.scopes.includes("message");
+  });
+  run("claude_normal_decision",()=>{
+    const s=grant("yerel çalışma");
+    const decision=(tool_name,tool_input)=>{const e=evt("PreToolUse",{tool_name,tool_input});return claudeToolDecision(e,evaluate(e,s,policy,"claude"),policy)};
+    return decision("Read",{}).hookSpecificOutput.permissionDecision==="allow"
+      &&decision("Bash",{command:"ffmpeg -version"}).hookSpecificOutput.permissionDecision==="allow"
+      &&decision("Agent",{}).hookSpecificOutput.permissionDecision==="allow"
+      &&decision("Bash",{command:"git push"})===null
+      &&decision("Bash",{command:"rm -rf project"})===null
+      &&decision("Write",{file_path:"RULES.md"})===null && decision("AskUserQuestion",{})===null;
+  });
+  run("safe_repo_checks",()=>call(grant("yerel çalışma"),"Bash",{command:"node control/test.cjs"})&&call(grant("yerel çalışma"),"Bash",{command:"node control/sync-rules.cjs"})&&!call(grant("yerel çalışma"),"Bash",{command:"node control/sync-rules.cjs --write"}));
+  run("clarification_without_go",()=>call(stopped,"AskUserQuestion")&&call(stopped,"ask_question")&&!call(stopped,"Write",{file_path:"x"}));
   run("multiple_calls",()=>{const s=grant("yerel çalışma");return call(s,"Bash")&&call(s,"Read")&&call(s,"Write",{file_path:"work/output.js"})});
-  run("wrong_scope",()=>!call(grant("web araştırması"),"Bash"));
-  run("web_denied",()=>!call(grant("yerel çalışma"),"WebSearch"));
+  run("ordinary_tool_scope",()=>call(grant("web araştırması"),"Bash")&&call(grant("dosya okuma"),"WebSearch"));
+  run("web_before_go_denied",()=>!call(stopped,"WebSearch"));
   run("web_allowed",()=>call(grant("web araştırması"),"WebSearch"));
   run("message_denied",()=>!call(grant("yerel çalışma"),"SendMessage"));
-  run("message_allowed",()=>call(grant("iletişim"),"SendMessage"));
+  run("message_allowed",()=>{const s=grant("iletişim");const e=evt("PreToolUse",{tool_name:"SendMessage"});const v=evaluate(e,s,policy,"claude");return !v.allow&&v.ask===true&&approvalRoute(e,v,"claude")==="claude"});
   run("memory_denied",()=>!call(grant("yerel çalışma"),"Write",{file_path:"memory/new.md"}));
-  run("memory_allowed",()=>call(grant("yerel çalışma, kalıcı kayıt"),"Write",{file_path:"memory/new.md"}));
+  run("memory_allowed",()=>{const s=grant("yerel çalışma, kalıcı kayıt");const e=evt("PreToolUse",{tool_name:"Write",tool_input:{file_path:"memory/new.md"}});const v=evaluate(e,s,policy,"claude");return !v.allow&&v.ask===true&&approvalRoute(e,v,"claude")==="claude"});
   run("protected",()=>!call(grant("yerel çalışma"),"Write",{file_path:"RULES.md"})&&!call(grant("yerel çalışma"),"apply_patch",{command:"*** Update File: control/core.cjs\n+x"})&&!call(grant("yerel çalışma"),"Write",{file_path:"../RULES.md"}));
   run("background",()=>!call(grant("yerel çalışma"),"Bash",{run_in_background:true}));
   run("unknown",()=>!call(grant("yerel çalışma"),"unknown_tool"));
   run("malformed",()=>!call(grant("yerel çalışma"),"Write",{})&&!evaluate({},stopped,policy,"claude").allow);
   run("mid_task_message_keeps_grant",()=>{
     const r=step("UserPromptSubmit",grant("yerel çalışma"),{prompt:"İlerleme ne durumda? Şu başlığı da kontrol et."});
-    return r.allow&&r.context==="active"&&call(r.state,"Bash")&&!call(r.state,"WebSearch");
+    return r.allow&&r.context==="active"&&call(r.state,"Bash")&&call(r.state,"WebSearch");
   });
   run("mid_task_stop_keeps_grant",()=>{
     const s=step("Stop",grant("yerel çalışma"),{last_assistant_message:"İlk adımı tamamladım, şimdi ikinci adıma geçiyorum."}).state;
-    return call(s,"Bash")&&!call(s,"WebSearch");
+    return call(s,"Bash")&&call(s,"WebSearch");
   });
   run("mid_task_current_scope_mention_keeps_grant",()=>{
     const s1=step("Stop",grant("yerel çalışma"),{last_assistant_message:"İlerleme raporu.\nMevcut yetki kapsamı: yerel çalışma"}).state;
@@ -62,7 +92,7 @@ function tests(evaluate,policy) {
   run("mid_task_new_scope_request_resets",()=>{
     const s=step("Stop",grant("dosya okuma"),{last_assistant_message:"Web araması gerekiyor.\nYetki kapsamı: dosya okuma, web araştırması"}).state;
     const afterGo=step("UserPromptSubmit",s,{prompt:"-go",turn_id:"t2"}).state;
-    return !call(s,"Read")&&s.pending.includes("web")&&call(afterGo,"WebSearch");
+    return call(s,"Read")&&call(s,"WebSearch")&&call(afterGo,"WebSearch");
   });
   run("mid_task_explicit_new_scope_resets",()=>{
     const s=step("Stop",grant("yerel çalışma"),{last_assistant_message:"Bu ayrı bir yeni iş.\nYeni yetki kapsamı: yerel çalışma"}).state;
@@ -105,11 +135,11 @@ function tests(evaluate,policy) {
       &&call(r.state,"Bash",{command:"ffmpeg -version"},"codex","t2")
       &&!call(r.state,"Bash",{command:"ffmpeg -version"},"codex","t3");
   });
-  run("invalid_proposal",()=>!step("UserPromptSubmit",proposal(stopped,"yerel çalışma, bilinmeyen"),{prompt:"-go"}).state.active);
+  run("invalid_proposal",()=>{const s=step("UserPromptSubmit",proposal(stopped,"yerel çalışma, bilinmeyen"),{prompt:"-go"}).state;return call(s,"Read")&&!call(s,"unknown_tool")&&!call(s,"SendMessage")});
   run("revoke_on_interrupt",()=>!call(step("Interrupt",grant("yerel çalışma")).state,"Bash"));
   run("compact",()=>call(step("SessionStart",grant("yerel çalışma"),{source:"compact"}).state,"Bash"));
-  run("delegation",()=>!call(grant("yerel çalışma"),"Agent")&&call(grant("alt ajan"),"Agent"));
-  run("shell_web_denied",()=>!call(grant("yerel çalışma"),"Bash",{command:"curl https://example.com"}));
+  run("delegation",()=>!call(stopped,"Agent")&&call(grant("yerel çalışma"),"Agent")&&call(grant("alt ajan"),"Agent",{run_in_background:true}));
+  run("shell_web_before_go_denied",()=>!call(stopped,"Bash",{command:"curl https://example.com"}));
   run("shell_web_allowed",()=>call(grant("yerel çalışma, web araştırması"),"Bash",{command:"curl https://example.com"}));
   run("shell_protected_denied",()=>!call(grant("yerel çalışma"),"Bash",{command:"node -e \"require('fs').writeFileSync('RULES.md','test')\""}));
   run("shell_background_denied",()=>!call(grant("yerel çalışma"),"Bash",{command:"sleep 100 &"}));
@@ -119,7 +149,7 @@ function tests(evaluate,policy) {
   run("shell_escalation_denied",()=>!call(grant("yerel çalışma"),"Bash",{command:"ffmpeg -version",dangerouslyDisableSandbox:true}));
   run("shell_missing_denied",()=>!call(grant("yerel çalışma"),"Bash",{}));
   run("config_change_denied",()=>!step("ConfigChange",grant("yerel çalışma")).allow);
-  run("skill_shell",()=>step("PreSkillShellCommand",grant("yerel çalışma"),{tool_input:{command:"ffmpeg -version"}}).allow&&!step("PreSkillShellCommand",grant("yerel çalışma"),{tool_input:{command:"curl https://example.com"}}).allow);
+  run("skill_shell",()=>step("PreSkillShellCommand",grant("yerel çalışma"),{tool_input:{command:"ffmpeg -version"}}).allow&&step("PreSkillShellCommand",grant("yerel çalışma"),{tool_input:{command:"curl https://example.com"}}).allow);
   run("antigravity_flow",()=>{
     const ag=(raw,st,info)=>{const a=adaptAntigravityEvent(raw,st,info);return a.skip?{allow:true,state:st,skipped:true}:evaluate(a.event,st,policy,"antigravity");};
     let s=ag({conversationId:"c1",hookEventName:"SessionStart"},null).state;
@@ -130,7 +160,7 @@ function tests(evaluate,policy) {
     const mid=ag({conversationId:"c1",hookEventName:"PreInvocation",lastUserInput:"-go",invocationNum:2},s,{turnId:"2"});
     if(!mid.skipped)return false;
     if(!ag({conversationId:"c1",hookEventName:"PreToolUse",toolCall:{name:"write_file",args:{Path:"work/demo.md"}}},mid.state,{turnId:"2"}).allow)return false;
-    if(ag({conversationId:"c1",hookEventName:"PreToolUse",toolCall:{name:"search_web",args:{query:"test"}}},mid.state,{turnId:"2"}).allow)return false;
+    if(!ag({conversationId:"c1",hookEventName:"PreToolUse",toolCall:{name:"search_web",args:{query:"test"}}},mid.state,{turnId:"2"}).allow)return false;
     // Ara yanit (gorev devam ediyor) yetkiyi kesmemeli
     s=ag({conversationId:"c1",hookEventName:"Stop",terminationReason:"NO_TOOL_CALL"},mid.state,{lastAssistantMessage:"İlk kısmı yaptım.\nMevcut yetki kapsamı: yerel çalışma"}).state;
     // Calisma sirasinda kullanici mesaji yetkiyi kesmemeli
@@ -162,10 +192,10 @@ function tests(evaluate,policy) {
     const s=grant("yerel çalışma","antigravity");
     const sw=grant("yerel çalışma, web araştırması","antigravity");
     return call(s,"run_command",{CommandLine:"ffmpeg -version"},"antigravity","t1")
-      &&!call(s,"run_command",{CommandLine:"curl https://example.com"},"antigravity","t1")
+      &&call(s,"run_command",{CommandLine:"curl https://example.com"},"antigravity","t1")
       &&!call(s,"run_command",{CommandLine:"ffmpeg -version",IsDaemon:true},"antigravity","t1")
       &&!call(s,"run_command",{CommandLine:"git push",BypassSandbox:true},"antigravity","t1")
-      &&call(sw,"run_command",{CommandLine:"git push",BypassSandbox:true},"antigravity","t1");
+      &&!call(sw,"run_command",{CommandLine:"git push",BypassSandbox:true},"antigravity","t1");
   });
   run("antigravity_cancel",()=>{
     const s=grant("yerel çalışma","antigravity");
@@ -180,7 +210,7 @@ function tests(evaluate,policy) {
       &&call(s,"ReadFile",{path:"README.md"},"kimi")
       &&call(s,"WriteFile",{path:"work/out.txt"},"kimi")
       &&!call(s,"WriteFile",{path:"RULES.md"},"kimi")
-      &&!call(s,"SearchWeb",{query:"test"},"kimi")
+      &&call(s,"SearchWeb",{query:"test"},"kimi")
       &&call(sw,"SearchWeb",{query:"test"},"kimi");
   });
   run("dynamic_rule_reminder",()=>{
@@ -194,7 +224,7 @@ function tests(evaluate,policy) {
   run("summary_all_rules",()=>{
     const out=buildRuleReminder(rules,summary);
     return [...out.matchAll(/^(\d+)\. /gm)].map(m=>+m[1]).join(",")==="1,2,3,4,5,6,7,8,9,10" &&
-      ["-go olmadan","etraflıca düşün","İstenmeyeni yapma","ek ücret çıkarma","onay ve -go olmadan kalıcı kayıt","Başka sohbete izinsiz mesaj yok","düzeltmeden teslim etme"].every(s=>out.includes(s));
+      ["GO/-go olmadan","etraflıca düşün","İstenmeyeni yapma","ek ücret çıkarma","onay ve -go olmadan kalıcı kayıt","Başka sohbete izinsiz mesaj yok","düzeltmeden teslim etme"].every(s=>out.includes(s));
   });
   run("summary_utf8_budget",()=>{
     if(!checkSummary(rules,summary,policy))return false;
@@ -238,27 +268,27 @@ function tests(evaluate,policy) {
   run("knowledge_write_scope",()=>{
     const s=grant("yerel çalışma"), m=grant("yerel çalışma, kalıcı kayıt");
     const path="G:/Drive'ım/Obsidian/AI Brain/wiki/Video Üretimi/not.md";
-    return !call(s,"Write",{file_path:path}) && call(m,"Write",{file_path:path})
+    return !call(s,"Write",{file_path:path}) && !call(m,"Write",{file_path:path})
       && !call(s,"Write",{file_path:"wiki/not.md"})
       && !call(s,"Write",{file_path:"raw/source.txt",cwd:"G:/Drive'ım/Obsidian/AI Brain"})
       && call(s,"Write",{file_path:"project/raw/source.txt"});
   });
   run("capability_write_scope",()=>{
     const s=grant("yerel çalışma"), m=grant("yerel çalışma, kalıcı kayıt");
-    return [".agents/skills/new/SKILL.md","brands/unrealistone/BRAND.md","brands/unrealistone/tokens.css","playbooks/new.md","knowledge/README.md"].every(file_path=>!call(s,"Write",{file_path})&&call(m,"Write",{file_path}))
+    return [".agents/skills/new/SKILL.md","brands/unrealistone/BRAND.md","brands/unrealistone/tokens.css","playbooks/new.md","knowledge/README.md"].every(file_path=>!call(s,"Write",{file_path})&&!call(m,"Write",{file_path}))
       && !call(m,"Write",{file_path:"RULES.md"})
       && !call(s,"apply_patch",{command:"*** Update File: brands/unrealistone/BRAND.md\n+x"});
   });
   run("wiki_index_scope",()=>{
     const s=grant("yerel çalışma"),m=grant("yerel çalışma, kalıcı kayıt");
-    return !call(s,"Bash",{command:"python tools/wiki.py index"})&&call(m,"Bash",{command:"python tools/wiki.py index"})
+    return !call(s,"Bash",{command:"python tools/wiki.py index"})&&!call(m,"Bash",{command:"python tools/wiki.py index"})
       && call(s,"Bash",{command:"python tools/wiki.py search renk"})&&call(s,"Bash",{command:"python tools/wiki.py lint"});
   });
   run("knowledge_read_scope",()=>call(grant("dosya okuma"),"Read",{file_path:"G:/Drive'ım/Obsidian/AI Brain/wiki/Dizin.md"})&&call(grant("dosya okuma"),"Read",{file_path:"brands/unrealistone/BRAND.md"}));
   run("persistent_shell_scope",()=>{
     const s=grant("yerel çalışma"),m=grant("yerel çalışma, kalıcı kayıt");
     return !call(s,"PowerShell",{command:"Set-Content 'G:/Drive/Obsidian/AI Brain/wiki/note.md' 'x'"})
-      && call(m,"PowerShell",{command:"Set-Content 'G:/Drive/Obsidian/AI Brain/wiki/note.md' 'x'"})
+      && !call(m,"PowerShell",{command:"Set-Content 'G:/Drive/Obsidian/AI Brain/wiki/note.md' 'x'"})
       && !call(s,"Bash",{command:"echo x > brands/unrealistone/tokens.css"})
       && call(s,"Bash",{command:"python tools/route_project.py --brand unrealistone --genre tutorial-screen"});
   });
