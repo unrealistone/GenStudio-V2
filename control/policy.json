@@ -182,7 +182,12 @@
         "unknown_tool_reason",
         "skill_script_invocation",
         "skill_script_protection",
-        "skill_hook_input"
+        "skill_hook_input",
+        "powershell_real_workflow",
+        "powershell_target_roles",
+        "powershell_dynamic_protection",
+        "powershell_read_pipeline",
+        "powershell_env_and_cwd"
       ]
     },
     "2": {

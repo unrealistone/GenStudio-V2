@@ -1,3 +1,5 @@
+const { inspectPowerShell } = require("./powershell-effects.cjs");
+
 function normalizeTr(text) {
   return String(text ?? "")
     .trim()
@@ -255,7 +257,7 @@ function writePaths(name, input) {
 
 
 // Explicit command guard, not OS isolation. Hidden program side effects are not inspected.
-function explicitShellViolation(command, scopes, policy, shellName) {
+function legacyShellViolation(command, scopes, policy, shellName) {
   if (typeof command !== "string" || !command.trim()) return "Komut doğrulanamadı.";
   const masked = maskSequentialSkillOperands(command,shellName);
   const normalized = shellCheckPath(masked);
@@ -290,7 +292,25 @@ function explicitShellViolation(command, scopes, policy, shellName) {
   return null;
 }
 
-function evaluate(event, state, policy, platform) {
+function explicitShellViolation(command, scopes, policy, shellName, cwd, environment) {
+  if (typeof command !== "string" || !command.trim()) return "Komut doğrulanamadı.";
+  const ps = shellName === "PowerShell" ||
+    /(?:^|[;\r\n])\s*(?:Set-Location|Get-ChildItem|Get-Content|Copy-Item|Set-Content|Test-Path|Where-Object|ForEach-Object)\b/i.test(command) ||
+    /\$env:[a-z_]/i.test(command);
+  if (ps) {
+    const result=inspectPowerShell(command,{
+      protected:p=>matchesProtected(pathParts(p),policy.protected),
+      persistent:p=>!scopes.includes("memory")&&isPersistentPath(p,policy),
+      legacy:part=>legacyShellViolation(part,scopes,policy,"PowerShell")
+    },cwd,environment);
+    if(result.handled)return result.reason;
+  }
+  // The existing conservative fallback remains for Bash, unknown syntax,
+  // and PowerShell forms whose effects cannot be classified.
+  return legacyShellViolation(command,scopes,policy,shellName);
+}
+
+function evaluate(event, state, policy, platform, options={}) {
   const empty = { pending: [], active: null };
   const deny = (reason, next = state) => ({ allow: false, reason, state: next });
   const ask = reason => ({ allow: false, ask: true, reason, state });
@@ -356,7 +376,7 @@ function evaluate(event, state, policy, platform) {
   if (["Bash", "PowerShell", "exec_command", "shell_command", "run_command", "Shell"].includes(name)) {
     if (input.dangerouslyDisableSandbox === true || input.sandbox_permissions === "require_escalated") return ask("Sandbox dışı komut için açık onay gerekli; platform kısıtları geçerlidir.");
     if (input.BypassSandbox === true) return ask("Sandbox dışı işlem için açık onay gerekli; platform kısıtları geçerlidir.");
-    const violation = explicitShellViolation(input.command ?? input.CommandLine, scopes, policy, name);
+    const violation = explicitShellViolation(input.command ?? input.CommandLine ?? event.command, scopes, policy, name, input.cwd ?? input.workdir ?? input.WorkingDirectory ?? event.cwd, options.environment);
     if (violation) return violation === "Komut doğrulanamadı." ? deny(violation) : ask(violation);
   }
   if (policy.directWrites.includes(name)) {

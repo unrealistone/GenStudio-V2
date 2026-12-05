@@ -14,6 +14,12 @@ Görev kullanıcıyla doğal dilde anlaşılır. Tek başına GO veya tek başı
 
 Claude uygulamasındaki görev planı, oturum içi bölüm işaretleme/kapatma ve mevcut kullanıcıya dosya teslim etme araçları tam adlarıyla normal çalışma sınıfındadır. Claude Browser için yalnız `navigate`, `get_page_text`, `read_page` ve `find` tam MCP adları normal web sınıfındadır. Premiere için `readOnlyToolFamilies` tanımındaki sunucu adlarının `get_`, `list_`, `inspect_` araçları salt okuma olarak sınıflandırılır; birleştirilmiş yazma, silme, yayınlama, ücretli işlem veya kalıcı kayıt isimleri bu istisnaya girmez. Başka MCP sunucularında aynı öneklerin bulunması yeterli değildir. Sunucu adları ve isimlerin anlamı gerçek uygulama oturumunda ayrıca doğrulanmalıdır; isim kontrolü, güvenilmeyen sunucunun davranışının garantisi değildir. Bilinmeyen araçlarda onay gerekçesi artık aracın tam adını gösterir. Tüm normal işlemler yine mevcut görev yetkisine bağlıdır. Başka sohbete iletişim, kalıcı kayıt, ücretli işlemler, korunan dosyalar ve doğrulanmamış işlemler için önceki kurallar korunur.
 
+## PowerShell komut denetimi
+
+PowerShell için `powershell-effects.cjs` mevcut komutları statik olarak deyimlere ayırır; yerel literal değişken bağlamalarını çözer, koşul bloklarını ve salt okuma pipeline'larını ayrı değerlendirir. Yol adı tek başına yazma değildir. Okuma, skill betiğini çalıştırma, açık referans girdileri, kopyalama kaynağı ve yazma hedefi farklı rollerdir. Çalışma dizini ve açık çıktı seçenekleri hedef denetimine katılır. Korunan dosyaya, kalıcı bilgiye, belirsiz yazma hedefine, dinamik kod veya oturum dışı işleme verilen izin değişmez. Anlaşılamayan sözdizimi eski muhafazakâr denetime geri döner; platform izinleri ayrıca geçerlidir. Bu, PowerShell'in tamamını değerlendiren bir yorumlayıcı veya OS izolasyonu değildir ve hiçbir kullanıcı komutunu çalıştırmaz. Ek paket, API ya da model çağrısı yoktur.
+
+`powershell-fixtures.cjs` iki gerçek kullanıcı komutunun görülebilen bölümlerinden alınmış regresyon örneklerini içerir. Aynı değişken ve skill yollarıyla korunan hedefe yazan, dinamik ve koşullu değiştirme örnekleri de test edilir.
+
 ## Platform bağlantısı
 
 `../.claude/settings.json`, `../.codex/hooks.json` ve `../.agents/hooks.json` (Antigravity) proje kökünden otomatik keşfedilen platform bağlantılarıdır. `adapters/` altındaki dosyalar bunların ve Kimi Code CLI (`adapters/kimi.config.toml`) bağlantısının kaynak şablonlarıdır.

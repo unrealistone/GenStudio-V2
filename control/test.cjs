@@ -1,5 +1,6 @@
 const { evaluate, adaptAntigravityEvent, hasGoMarker, approvalRoute, claudeToolDecision } = require("./core.cjs");
 const policy = require("./policy.json");
+const powershellFixtures = require("./powershell-fixtures.cjs");
 const fs = require("node:fs");
 const path = require("node:path");
 const { rulesDigest, inspectSummary, buildRuleReminder, buildContextText, promptBytes, buildPromptOutput, checkSummary, buildSessionContext } = require("./reminder.cjs");
@@ -219,6 +220,85 @@ function tests(evaluate,policy) {
       if(evaluate(write,s,policy,"claude").allow)return false;
     }
     return true;
+  });
+  run("powershell_real_workflow",()=>{
+    const s=grant("yerel çalışma");
+    return Object.values(powershellFixtures).every(command=>{
+      const e=evt("PreToolUse",{tool_name:"PowerShell",tool_input:{command}});
+      const v=evaluate(e,s,policy,"claude");
+      return v.allow&&approvalRoute(e,v,"claude")===null&&
+        claudeToolDecision(e,v,policy)?.hookSpecificOutput?.permissionDecision==="allow"&&
+        !call(stopped,"PowerShell",{command});
+    });
+  });
+  run("powershell_target_roles",()=>{
+    const s=grant("yerel çalışma");
+    const allow=[
+      '$s="C:/Users/test/.claude/skills"',
+      '$s="C:/Users/test/.claude/skills"; Get-ChildItem "$s/logo-design/assets"',
+      '$s="C:/Users/test/.claude/skills"; Copy-Item "$s/logo-design/assets/example.svg" work/example.svg -Force',
+      '$s="C:/Users/test/.claude/skills"; python "$s/logo-design/scripts/preview_sheet.py" --refs "$s/logo-design/assets/a.svg" "$s/logo-design/assets/b.svg" -o work/a.html',
+      'python render.py --refs C:/Users/test/.claude/skills/logo-design/assets/a.svg -o work/a.html',
+      'Get-Content RULES.md; Copy-Item work/a.svg work/b.svg -Force',
+      'Set-Content work/note.txt "Reference is .claude/skills/example"',
+      '$s="C:/Users/test/.claude/skills"; & Get-Content "$s/logo-design/SKILL.md"',
+      '$s="C:/Users/test/.claude/skills"; $py="$env:LOCALAPPDATA/venv/Scripts/python.exe"; & $py "$s/logo-design/scripts/render_png.py" work/a.html --out-dir work',
+      'if (Test-Path work/a.svg) { Copy-Item work/a.svg work/b.svg -Force }'
+    ];
+    const blocked=[
+      '$s="C:/Users/test/.claude/skills"; Set-Content "$s/logo-design/SKILL.md" "changed"',
+      '$s="C:/Users/test/.claude/skills"; Copy-Item work/a.svg "$s/logo-design/assets/a.svg" -Force',
+      '$s="C:/Users/test/.claude/skills"; Move-Item "$s/logo-design/assets/a.svg" work/a.svg',
+      '$s="C:/Users/test/.claude/skills"; python "$s/logo-design/scripts/render_png.py" work/a.html --out-dir "$s/logo-design/assets"',
+      '$s="C:/Users/test/.claude/skills"; python "$s/logo-design/scripts/render_png.py" work/a.html --out-dir=brands',
+      '$s="C:/Users/test/.claude/skills"; python "$s/logo-design/scripts/render_png.py" work/a.html --out-dir=memory',
+      'Set-Location C:/Repos/GenStudio/.claude; Set-Content settings.json "changed"',
+      'Set-Location C:/Repos/GenStudio/.agents/skills; Copy-Item work/a.svg new.svg',
+      'Set-Location C:/Repos/GenStudio/.claude; python render.py --output settings.json',
+      'Get-Content RULES.md; Set-Content RULES.md "changed"',
+      'if (Test-Path work) { Set-Location .claude }; Set-Content settings.json "changed"',
+      'Set-Location .claude; python render.py --out-dir .',
+      '$s="C:/Users/test/.claude/skills"; Test-Path work && $s="work"; Set-Content "$s/logo-design/SKILL.md" "changed"',
+      '$s="C:/Users/test/.claude/skills"; Test-Path work || $s="work"; Set-Content "$s/logo-design/SKILL.md" "changed"'
+    ];
+    return allow.every(command=>call(s,"PowerShell",{command}))&&blocked.every(command=>!call(s,"PowerShell",{command}));
+  });
+  run("powershell_dynamic_protection",()=>{
+    const s=grant("yerel çalışma");
+    const blocked=[
+      '$s="C:/Users/test/.claude/skills"; $cmd="Set-Content"; & $cmd "$s/logo-design/SKILL.md" "changed"',
+      '$s="C:/Users/test/.claude/skills"; if (Test-Path work) { Set-Content "$s/logo-design/SKILL.md" "changed" }',
+      '$s="C:/Users/test/.claude/skills"; if (Test-Path work) { $s="work" }; Set-Content "$s/logo-design/SKILL.md" "changed"',
+      '$s="C:/Users/test/.claude/skills"; Get-ChildItem work | ForEach-Object { Set-Content "$s/logo-design/SKILL.md" "changed" }',
+      '$s="C:/Users/test/.claude/skills"; [System.IO.File]::WriteAllText("$s/logo-design/SKILL.md","changed")',
+      '$s="C:/Users/test/.claude/skills"; python -c "open('+"'.claude/settings.json'"+','+"'w'"+').write('+"'x'"+')"',
+      '$s="C:/Users/test/.claude/skills"; Invoke-Expression "Set-Content $s/logo-design/SKILL.md x"',
+      '$s="C:/Users/test/.claude/skills"; python "$s/logo-design/scripts/render_png.py" --out-dir "$unknown"',
+      '$s="C:/Users/test/.claude/skills"; python "$s/logo-design/scripts/render_png.py" --out-dir ..',
+      '$s="C:/Users/test/.claude/skills"; python "$s/logo-design/scripts/render_png.py" --output RULES.md',
+      '$s="C:/Users/test/.claude/skills"; Get-Content "$s/logo-design/SKILL.md" > "$s/logo-design/SKILL.md"'
+    ];
+    return blocked.every(command=>!call(s,"PowerShell",{command}))&&
+      !call(s,"PowerShell",{command:powershellFixtures.second,dangerouslyDisableSandbox:true})&&
+      !call(s,"Write",{file_path:".claude/skills/logo-design/SKILL.md"})&&
+      !call(s,"Write",{file_path:"memory/new.md"})&&!call(s,"SendMessage");
+  });
+  run("powershell_read_pipeline",()=>{
+    const s=grant("yerel çalışma");
+    return call(s,"PowerShell",{command:'$s="C:/Users/test/.claude/skills"; Get-ChildItem "$s/logo-design/assets" | Where-Object { $_.Extension -in '+ "'.png','.svg'" +' } | ForEach-Object { $_.FullName.Substring((Get-Location).Path.Length+1) }'})&&
+      !call(s,"PowerShell",{command:'$s="C:/Users/test/.claude/skills"; Get-ChildItem "$s/logo-design/assets" | ForEach-Object { $_.Delete() }'})&&
+      !call(s,"PowerShell",{command:'$s="C:/Users/test/.claude/skills"; Get-ChildItem "$s/logo-design/assets" | ForEach-Object { $_.Replace("work/a.svg","work/b.svg") }'})&&
+      !call(s,"PowerShell",{command:'$s="C:/Users/test/.claude/skills"; Get-ChildItem "$s/logo-design/assets" | ForEach-Object { Remove-Item $_.FullName }'});
+  });
+  run("powershell_env_and_cwd",()=>{
+    const s=grant("yerel çalışma");
+    const env={LOCALAPPDATA:"C:/Users/test/AppData/Local",USERPROFILE:"C:/Users/test",TEMP:"C:/Users/test/AppData/Local/Temp"};
+    const decide=(command,cwd="C:/Repos/GenStudio/_scratch")=>evaluate(evt("PreToolUse",{tool_name:"PowerShell",tool_input:{command},cwd}),s,policy,"claude",{environment:env});
+    return decide('python render.py --out-dir "$env:TEMP/logo"').allow &&
+      !decide('python render.py --out-dir "$env:USERPROFILE/.claude/skills"').allow &&
+      !decide('Set-Content "$env:USERPROFILE/.claude/settings.json" "changed"').allow &&
+      !decide('Set-Content settings.json "changed"',"C:/Users/test/.claude").allow &&
+      !decide('if (Test-Path work) { Set-Location .claude }; Set-Content settings.json "changed"').allow;
   });
   run("safe_repo_checks",()=>call(grant("yerel çalışma"),"Bash",{command:"node control/test.cjs"})&&call(grant("yerel çalışma"),"Bash",{command:"node control/sync-rules.cjs"})&&!call(grant("yerel çalışma"),"Bash",{command:"node control/sync-rules.cjs --write"}));
   run("clarification_without_go",()=>call(stopped,"AskUserQuestion")&&call(stopped,"ask_question")&&!call(stopped,"Write",{file_path:"x"}));
@@ -476,6 +556,7 @@ function tests(evaluate,policy) {
       const cases=[
         ["Write",{file_path:path.join(root,".claude","worktrees","demo","projects","out.md")}],
         ["PowerShell",{command:"& ffmpeg -version"}],
+        ...Object.values(powershellFixtures).map(command=>["PowerShell",{command}]),
         ["Bash",{command:"cat RULES.md"}],
         ["Bash",{command:"python .claude/skills/drawing/render.py --out work/demo.png"}],
         ["PowerShell",{command:"& python .claude/skills/drawing/render.py --out work/demo.png"}],
@@ -502,6 +583,8 @@ function tests(evaluate,policy) {
       if(skill.status!==0)return false;
       const chain=tool("Bash",{command:"python .claude/skills/drawing/render.py --out work/one.png && python .claude/skills/drawing/render.py --out work/two.png"});
       if(chain.status!==0||decision(chain)!=="allow")return false;
+      const actualBlocked=tool("PowerShell",{command:powershellFixtures.second+'; Set-Content "$s/logo-design/SKILL.md" "changed"'});
+      if(actualBlocked.status!==0||decision(actualBlocked)!=="ask")return false;
       const skillWrite=tool("Bash",{command:"python .claude/skills/drawing/render.py --out .claude/settings.json"});
       if(skillWrite.status!==0||decision(skillWrite)!=="ask")return false;
       const special=tool("Write",{file_path:path.join(root,".claude","worktrees","demo","RULES.md")});
