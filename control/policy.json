@@ -110,6 +110,9 @@
       "tests": [
         "no_go",
         "quoted_go",
+        "inline_go",
+        "only_go_marker",
+        "approval_routes",
         "missing_scope",
         "scoped_go",
         "multiple_calls",

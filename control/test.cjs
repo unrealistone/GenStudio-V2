@@ -1,4 +1,4 @@
-const { evaluate, adaptAntigravityEvent, buildRuleReminder } = require("./core.cjs");
+const { evaluate, adaptAntigravityEvent, buildRuleReminder, hasGoMarker, approvalRoute } = require("./core.cjs");
 const policy = require("./policy.json");
 function tests(evaluate,policy) {
   const out=[];const run=(name,fn)=>{if(!fn())throw Error("FAIL "+name);out.push(name)};
@@ -6,12 +6,27 @@ function tests(evaluate,policy) {
   const step=(type,state,extra={},platform="claude")=>evaluate(evt(type,extra),state,policy,platform);
   const stopped=step("SessionStart",null).state;
   const proposal=(s,labels)=>step("Stop",s,{last_assistant_message:"Planı açıkladım.\nYetki kapsamı: "+labels}).state;
-  const grant=(labels,platform="claude")=>step("UserPromptSubmit",proposal(stopped,labels),{prompt:"GO",turn_id:"t1"},platform).state;
+  const grant=(labels,platform="claude")=>step("UserPromptSubmit",proposal(stopped,labels),{prompt:"-go",turn_id:"t1"},platform).state;
   const call=(s,tool,input=tool==="Bash"?{command:"ffmpeg -version"}:{},platform="claude",turn_id="t1")=>step("PreToolUse",s,{tool_name:tool,tool_input:input,turn_id},platform).allow;
   run("no_go",()=>!call(stopped,"Read"));
-  run("quoted_go",()=>!step("UserPromptSubmit",proposal(stopped,"web araştırması"),{prompt:'"GO" nedir?'}).state.active);
-  run("missing_scope",()=>!step("UserPromptSubmit",stopped,{prompt:"go"}).state.active);
-  run("scoped_go",()=>!!step("UserPromptSubmit",proposal(stopped,"web araştırması"),{prompt:"BAŞLA"}).state.active);
+  run("quoted_go",()=>!step("UserPromptSubmit",proposal(stopped,"web araştırması"),{prompt:'"-go" nedir?'}).state.active);
+  run("missing_scope",()=>!step("UserPromptSubmit",stopped,{prompt:"-go"}).state.active);
+  run("scoped_go",()=>!!step("UserPromptSubmit",proposal(stopped,"web araştırması"),{prompt:"-go"}).state.active);
+  run("inline_go",()=>["Tamam, bu işi yap -go.", "-GO, devam et", "GenStudio'yu güncelle -go"].every(prompt=>!!step("UserPromptSubmit",proposal(stopped,"yerel çalışma"),{prompt}).state.active));
+  run("only_go_marker",()=>["GO","BAŞLA","go","-gone","--go","abc-go","\"-go\"","'-go'","\`-go\`","“ -go ”"].every(prompt=>!hasGoMarker(prompt)));
+  run("approval_routes",()=>{
+    const blocked=evt("PreToolUse",{tool_name:"Write",tool_input:{file_path:"RULES.md"}});
+    const ok=evt("PreToolUse",{tool_name:"Read"});
+    const s=grant("yerel çalışma");
+    return ["claude","antigravity","codex","kimi"].every(p=>{
+      const v=evaluate(blocked,s,policy,p);
+      return !v.allow&&approvalRoute(blocked,v,p)===(p==="codex"||p==="kimi"?"local":p);
+    }) && approvalRoute(ok,evaluate(ok,s,policy,"claude"),"claude")===null
+      && approvalRoute(evt("ConfigChange"),{allow:false},"claude")==="local"
+      && approvalRoute(evt("PreSkillShellCommand"),{allow:false},"claude")==="local"
+      && approvalRoute({}, {allow:false}, "claude")===null
+      && approvalRoute(evt("PreToolUse"),{allow:false},"codex")===null;
+  });
   run("multiple_calls",()=>{const s=grant("yerel çalışma");return call(s,"Bash")&&call(s,"Read")&&call(s,"Write",{file_path:"work/output.js"})});
   run("wrong_scope",()=>!call(grant("web araştırması"),"Bash"));
   run("web_denied",()=>!call(grant("yerel çalışma"),"WebSearch"));
@@ -40,7 +55,7 @@ function tests(evaluate,policy) {
   });
   run("mid_task_new_scope_request_resets",()=>{
     const s=step("Stop",grant("dosya okuma"),{last_assistant_message:"Web araması gerekiyor.\nYetki kapsamı: dosya okuma, web araştırması"}).state;
-    const afterGo=step("UserPromptSubmit",s,{prompt:"GO",turn_id:"t2"}).state;
+    const afterGo=step("UserPromptSubmit",s,{prompt:"-go",turn_id:"t2"}).state;
     return !call(s,"Read")&&s.pending.includes("web")&&call(afterGo,"WebSearch");
   });
   run("mid_task_explicit_new_scope_resets",()=>{
@@ -54,7 +69,7 @@ function tests(evaluate,policy) {
   });
   run("task_completed_with_next_proposal",()=>{
     const s=step("Stop",grant("yerel çalışma"),{last_assistant_message:"İlk görev bitti.\nGörev durumu: tamamlandı\nYetki kapsamı: yerel çalışma"}).state;
-    const nextGo=step("UserPromptSubmit",s,{prompt:"BAŞLA",turn_id:"t2"}).state;
+    const nextGo=step("UserPromptSubmit",s,{prompt:"-go",turn_id:"t2"}).state;
     return !call(s,"Bash")&&s.pending.includes("work")&&call(nextGo,"Bash");
   });
   run("revoke_commands",()=>{
@@ -72,7 +87,7 @@ function tests(evaluate,policy) {
     });
   });
   run("mid_task_repeat_go_keeps_grant",()=>{
-    const r=step("UserPromptSubmit",grant("yerel çalışma"),{prompt:"go",turn_id:"t2"});
+    const r=step("UserPromptSubmit",grant("yerel çalışma"),{prompt:"-go",turn_id:"t2"});
     return r.allow&&r.context==="active"&&call(r.state,"Bash");
   });
   run("turn_mismatch",()=>{let s=grant("yerel çalışma","codex");return call(s,"Bash",{command:"ffmpeg -version"},"codex","t1")&&!call(s,"Bash",{command:"ffmpeg -version"},"codex","t2")});
@@ -84,7 +99,7 @@ function tests(evaluate,policy) {
       &&call(r.state,"Bash",{command:"ffmpeg -version"},"codex","t2")
       &&!call(r.state,"Bash",{command:"ffmpeg -version"},"codex","t3");
   });
-  run("invalid_proposal",()=>!step("UserPromptSubmit",proposal(stopped,"yerel çalışma, bilinmeyen"),{prompt:"go"}).state.active);
+  run("invalid_proposal",()=>!step("UserPromptSubmit",proposal(stopped,"yerel çalışma, bilinmeyen"),{prompt:"-go"}).state.active);
   run("revoke_on_interrupt",()=>!call(step("Interrupt",grant("yerel çalışma")).state,"Bash"));
   run("compact",()=>call(step("SessionStart",grant("yerel çalışma"),{source:"compact"}).state,"Bash"));
   run("delegation",()=>!call(grant("yerel çalışma"),"Agent")&&call(grant("alt ajan"),"Agent"));
@@ -104,9 +119,9 @@ function tests(evaluate,policy) {
     let s=ag({conversationId:"c1",hookEventName:"SessionStart"},null).state;
     if(ag({conversationId:"c1",hookEventName:"PreToolUse",toolCall:{name:"read_file",args:{Path:"README.md"}}},s,{turnId:"0"}).allow)return false;
     s=ag({conversationId:"c1",hookEventName:"Stop",terminationReason:"NO_TOOL_CALL"},s,{lastAssistantMessage:"Öneri.\nYetki kapsamı: yerel çalışma"}).state;
-    s=ag({conversationId:"c1",hookEventName:"PreInvocation",lastUserInput:"başla",invocationNum:1},s,{turnId:"2"}).state;
+    s=ag({conversationId:"c1",hookEventName:"PreInvocation",lastUserInput:"-go",invocationNum:1},s,{turnId:"2"}).state;
     if(!ag({conversationId:"c1",hookEventName:"PreToolUse",toolCall:{name:"read_file",args:{Path:"README.md"}}},s,{turnId:"2"}).allow)return false;
-    const mid=ag({conversationId:"c1",hookEventName:"PreInvocation",lastUserInput:"başla",invocationNum:2},s,{turnId:"2"});
+    const mid=ag({conversationId:"c1",hookEventName:"PreInvocation",lastUserInput:"-go",invocationNum:2},s,{turnId:"2"});
     if(!mid.skipped)return false;
     if(!ag({conversationId:"c1",hookEventName:"PreToolUse",toolCall:{name:"write_file",args:{Path:"work/demo.md"}}},mid.state,{turnId:"2"}).allow)return false;
     if(ag({conversationId:"c1",hookEventName:"PreToolUse",toolCall:{name:"search_web",args:{query:"test"}}},mid.state,{turnId:"2"}).allow)return false;

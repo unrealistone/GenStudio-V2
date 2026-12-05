@@ -32,7 +32,7 @@
             "type": "command",
             "command": "node \"$(git rev-parse --show-toplevel)/control/hook.cjs\" codex",
             "commandWindows": "node \"$(git rev-parse --show-toplevel)/control/hook.cjs\" codex",
-            "timeout": 10
+            "timeout": 120
           }
         ]
       }

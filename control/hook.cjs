@@ -2,23 +2,24 @@ const fs = require("node:fs");
 const os = require("node:os");
 const path = require("node:path");
 const crypto = require("node:crypto");
-const { evaluate, adaptAntigravityEvent, buildRuleReminder } = require("./core.cjs");
+const { evaluate, adaptAntigravityEvent, buildRuleReminder, approvalRoute } = require("./core.cjs");
+const { requestLocalApproval } = require("./approval.cjs");
 const root = path.resolve(__dirname,"..");
 const platform = process.argv[2];
 let rawEvent={}, event={}, statePath;
 const hash = s=>crypto.createHash("sha256").update(s).digest("hex");
 function buildContextText(policy) {
   const scopeLabels = Object.keys(policy.scopes).join(", ");
-  const scopeInstruction = "Üzerinde anlaşılan işlemin kısa açıklamasından sonra son satıra tam olarak \"Yetki kapsamı: \" ön ekini ve yalnızca gereken geçerli etiketleri virgülle ayırarak, ek açıklama veya biçimlendirme olmadan yaz. Geçerli etiketler: " + scopeLabels + ". Örnek: Yetki kapsamı: dosya okuma. Ardından kullanıcıdan ayrı mesajda yalnız BAŞLA veya GO bekle.";
+  const scopeInstruction = "Üzerinde anlaşılan işlemin kısa açıklamasından sonra son satıra tam olarak \"Yetki kapsamı: \" ön ekini ve yalnızca gereken geçerli etiketleri virgülle ayırarak, ek açıklama veya biçimlendirme olmadan yaz. Geçerli etiketler: " + scopeLabels + ". Örnek: Yetki kapsamı: dosya okuma. Ardından kullanıcıdan tek başına veya cümle içinde açık -go komutunu bekle.";
   return {
     locked:"GenStudio kilitli. Yalnızca konuş. İşlem önerini kullanıcıya kısa açıkla. " + scopeInstruction,
     no_scope:"Geçerli işlem kapsamı bulunmadı. İşlem yapma. Önce kullanıcıyla kapsamı netleştir. " + scopeInstruction,
     revoked:"GenStudio: yetki kullanıcı tarafından kapatıldı. İşlem yapma, yalnızca konuş. Yeni bir işlem için kapsamı netleştir. " + scopeInstruction,
     granted:"GenStudio: üzerinde anlaşılan işlem yetkilendirildi. Gerekli alt adımları tekrar izin istemeden yap; kapsamı aşma. Ara yanıtlarda mevcut kapsamı belirtirsen bilgi amaçlı 'Mevcut yetki kapsamı: ...' biçimini kullan. Görev tamamlandığında son satıra 'Görev durumu: tamamlandı' yaz; yeni görev veya ek yetki gerekiyorsa mevcut görevi kapatıp 'Yeni yetki kapsamı: ...' veya 'Yetki kapsamı: ...' ile yeni onay iste.",
-    active:"GenStudio: mevcut görev yetkisi aktif. Kullanıcının mesajını onaylanan görev ve kapsam içinde yanıtlayıp çalışmaya devam et. Yetkiyi başka bir göreve taşıma; kapsam dışına çıkılacaksa veya yeni bir görev gerekiyorsa yeni yetki talebi sunup GO/BAŞLA bekle. Görev tamamlandığında son satıra 'Görev durumu: tamamlandı' yaz."
+    active:"GenStudio: mevcut görev yetkisi aktif. Kullanıcının mesajını onaylanan görev ve kapsam içinde yanıtlayıp çalışmaya devam et. Yetkiyi başka bir göreve taşıma; kapsam dışına çıkılacaksa veya yeni bir görev gerekiyorsa yeni yetki talebi sunup -go bekle. Görev tamamlandığında son satıra 'Görev durumu: tamamlandı' yaz."
   };
 }
-const protocol = "\n\n# Yetki akışı\nGenStudio başlangıç denetimi çalıştı. Ortak kurallar proje giriş dosyasından yüklenir; ayrı dosya okuma çağrısı gerekmez. İşlem önerisini kullanıcıyla netleştir. Üzerinde anlaşılmış işlemin kısa açıklamasından sonra, yalnız gereken yetkileri şu biçimde son satırda bildir: Yetki kapsamı: dosya okuma, web araştırması, yerel çalışma, alt ajan, iletişim, kalıcı kayıt. Örnek liste tüm yetkileri istemen gerektiği anlamına gelmez. Kullanıcı yalnız GO/BAŞLA yazınca o kapsam, onaylanan görev boyunca açılır. Çalışma sırasında kullanıcının soru sorması, durum öğrenmesi veya kapsam içi geri bildirim vermesi yetkiyi sıfırlamaz; DUR/STOP/İPTAL/KİLİTLE veya 'yetkiyi geri çek' komutları yetkiyi anında kapatır. Görev tamamlandığında son satıra 'Görev durumu: tamamlandı' yaz; yetki başka göreve taşınmaz. Yeni görev veya ek yetki için yeni 'Yetki kapsamı: ...' (aynı kapsamlı yeni görevde 'Yeni yetki kapsamı: ...' veya önce 'Görev durumu: tamamlandı') sunup yeni GO/BAŞLA bekle. Yerel çalışma dosya okuma ve uygulama araçlarını kapsar; web ve kalıcı kayıt ayrı yetkilerdir. Tanımsız aracı, yetkiyi veya kapsamı başka yöntemle aşma. Gerekli yetenekler mevcut değilse işe başlamadan açıkla. İşlem sonunda varsa kalan sorunları kısa bildir. Kural ihlalini düzeltmek için yeni iş başlatma.";
+const protocol = "\n\n# Yetki akışı\nGenStudio başlangıç denetimi çalıştı. Ortak kurallar proje giriş dosyasından yüklenir; ayrı dosya okuma çağrısı gerekmez. İşlem önerisini kullanıcıyla netleştir. Üzerinde anlaşılmış işlemin kısa açıklamasından sonra, yalnız gereken yetkileri şu biçimde son satırda bildir: Yetki kapsamı: dosya okuma, web araştırması, yerel çalışma, alt ajan, iletişim, kalıcı kayıt. Örnek liste tüm yetkileri istemen gerektiği anlamına gelmez. Kullanıcı tek başına veya cümle içinde açık -go yazınca o kapsam, onaylanan görev boyunca açılır. Çalışma sırasında kullanıcının soru sorması, durum öğrenmesi veya kapsam içi geri bildirim vermesi yetkiyi sıfırlamaz; DUR/STOP/İPTAL/KİLİTLE veya 'yetkiyi geri çek' komutları yetkiyi anında kapatır. Görev tamamlandığında son satıra 'Görev durumu: tamamlandı' yaz; yetki başka göreve taşınmaz. Yeni görev veya ek yetki için yeni 'Yetki kapsamı: ...' (aynı kapsamlı yeni görevde 'Yeni yetki kapsamı: ...' veya önce 'Görev durumu: tamamlandı') sunup yeni -go bekle. Yerel çalışma dosya okuma ve uygulama araçlarını kapsar; web ve kalıcı kayıt ayrı yetkilerdir. Tanımsız aracı, yetkiyi veya kapsamı başka yöntemle aşma. Denetimin izin vermediği araç çağrıları kullanıcıya onay penceresi olarak iletilir; yalnız açık onaylanan çağrı ilerler, bu onay başka çağrıya veya genel kapsama aktarılmaz. Gerekli yetenekler mevcut değilse işe başlamadan açıkla. İşlem sonunda varsa kalan sorunları kısa bildir. Kural ihlalini düzeltmek için yeni iş başlatma.";
 
 function readAntigravityTranscript(transcriptPath) {
   if(typeof transcriptPath!=="string"||!transcriptPath.trim())return {};
@@ -63,7 +64,7 @@ try {
   const policyRaw=fs.readFileSync(path.join(__dirname,"policy.json"),"utf8");
   const policy=JSON.parse(policyRaw);
   const contextText=buildContextText(policy);
-  const fingerprint=hash(rules+"\0"+policyRaw+"\0"+fs.readFileSync(path.join(__dirname,"core.cjs"),"utf8")+"\0"+fs.readFileSync(__filename,"utf8"));
+  const fingerprint=hash(rules+"\0"+policyRaw+"\0"+fs.readFileSync(path.join(__dirname,"core.cjs"),"utf8")+"\0"+fs.readFileSync(__filename,"utf8")+"\0"+fs.readFileSync(path.join(__dirname,"approval.cjs"),"utf8"));
   const sessionId=platform==="antigravity"?rawEvent.conversationId:rawEvent.session_id;
   if(typeof sessionId!=="string"||!sessionId.trim())throw Error("Oturum kimliği eksik");
   const dir=path.join(os.homedir(),".genstudio","sessions");
@@ -85,6 +86,26 @@ try {
   }
   const verdict=evaluate(event,state,policy,platform);
   const type=event.hook_event_name;
+  const route=approvalRoute(event,verdict,platform);
+  if(route==="claude"){
+    console.log(JSON.stringify({hookSpecificOutput:{hookEventName:"PreToolUse",permissionDecision:"ask",permissionDecisionReason:"GenStudio: "+verdict.reason}}));
+    return;
+  }
+  if(route==="antigravity"){
+    console.log(JSON.stringify({decision:"force_ask",reason:"GenStudio: "+verdict.reason}));
+    return;
+  }
+  if(route==="local"){
+    if(requestLocalApproval(event,verdict.reason,platform)){
+      // Approval applies to this invocation only; never broaden or persist scope.
+      if(type==="ConfigChange")fs.rmSync(statePath,{force:true});
+      console.log("{}");
+      return;
+    }
+    process.stderr.write("GenStudio: kullanıcı onayı alınmadı. "+verdict.reason);
+    process.exitCode=2;
+    return;
+  }
   if(["SessionStart","UserPromptSubmit","Stop","Interrupt","StopFailure","SessionEnd"].includes(type)){
     if(!verdict.state.active&&!verdict.state.pending.length)fs.rmSync(statePath,{force:true});
     else {

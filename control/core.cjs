@@ -29,6 +29,25 @@ const REVOKE_COMMANDS = new Set([
   "gorevi iptal et"
 ]);
 
+// Only the explicit, unquoted -go marker grants the previously proposed scope.
+function hasGoMarker(prompt) {
+  if (typeof prompt !== "string") return false;
+  const unquoted = prompt.replace(/```[\s\S]*?(?:```|$)|`[^`\r\n]*`|"[^"\r\n]*"|“[^”\r\n]*”|‘[^’\r\n]*’|(^|[\s(])'[^'\r\n]*'(?=$|[\s.,!?;:)])/gu, " ");
+  return /(?:^|[\s,.;:!?()])-go(?=$|[\s,.;:!?()])/iu.test(unquoted);
+}
+
+function approvalRoute(event, verdict, platform) {
+  if (verdict.allow || !event || typeof event.session_id !== "string" || !event.session_id.trim()) return null;
+  const type = event.hook_event_name;
+  if (type === "PreToolUse" && typeof event.tool_name === "string" && event.tool_name.trim()) {
+    if (platform === "claude") return "claude";
+    if (platform === "antigravity") return "antigravity";
+    if (platform === "codex" || platform === "kimi") return "local";
+  }
+  if (platform === "claude" && (type === "PreSkillShellCommand" || type === "ConfigChange")) return "local";
+  return null;
+}
+
 function isRevokeCommand(prompt) {
   if (typeof prompt !== "string") return false;
   return REVOKE_COMMANDS.has(normalizeTr(prompt));
@@ -185,14 +204,14 @@ function evaluate(event, state, policy, platform) {
       const nextTurns = hasTurn && !prevTurns.includes(event.turn_id) ? [...prevTurns, event.turn_id] : prevTurns;
       return allow({ pending: [], active: { scopes: state.active.scopes, turn: nextTurn, turns: nextTurns } }, "active");
     }
-    if (!/^(?:go|başla)$/iu.test(event.prompt.trim().toLocaleLowerCase("tr"))) return allow(empty, "locked");
+    if (!hasGoMarker(event.prompt)) return allow(empty, "locked");
     if (!state.pending.length) return allow(empty, "no_scope");
     if (platform === "codex" && !(typeof event.turn_id === "string" && event.turn_id)) return deny("Tur kimliği eksik.", empty);
     const turn = (platform === "codex" || platform === "antigravity") && (typeof event.turn_id === "string" && event.turn_id) ? event.turn_id : null;
     return allow({ pending: [], active: { scopes: state.pending, turn, turns: turn ? [turn] : [] } }, "granted");
   }
   if (type !== "PreToolUse" && type !== "PreSkillShellCommand") return deny("Tanımsız denetim olayı.");
-  if (!state.active) return deny("BAŞLA/GO ile onaylanmış işlem yok.");
+  if (!state.active) return deny("-go ile onaylanmış işlem yok.");
   if (platform === "codex" || platform === "antigravity") {
     const allowedTurns = getAllowedTurns(state.active);
     if (allowedTurns.length && !allowedTurns.includes(event.turn_id)) return deny("İzin bu konuşma turuna ait değil.");
@@ -256,4 +275,4 @@ function buildRuleReminder(rulesText) {
   return "[GenStudio Zorunlu Kural Kontrolü]\nCevap veya çıktı vermeden önce aşağıdaki güncel kuralların TAMAMINI (sonradan eklenenler dahil) tek tek kontrol et. Varsayım, peşin hüküm, gereksiz uzunluk, doğrulanmamış iddia veya kapsam aşımı varsa göndermeden düzelt; iç kontrolünü kullanıcıya dökme.\n\n" + clean;
 }
 
-module.exports = { evaluate, adaptAntigravityEvent, buildRuleReminder, isRevokeCommand, isTaskCompleted };
+module.exports = { evaluate, adaptAntigravityEvent, buildRuleReminder, isRevokeCommand, isTaskCompleted, hasGoMarker, approvalRoute };

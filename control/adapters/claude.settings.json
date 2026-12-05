@@ -57,7 +57,7 @@
               "${CLAUDE_PROJECT_DIR}/control/hook.cjs",
               "claude"
             ],
-            "timeout": 10,
+            "timeout": 120,
             "onFailure": "block"
           }
         ]
@@ -118,7 +118,7 @@
               "${CLAUDE_PROJECT_DIR}/control/hook.cjs",
               "claude"
             ],
-            "timeout": 10,
+            "timeout": 120,
             "onFailure": "block"
           }
         ]
@@ -127,7 +127,7 @@
   },
   "autoMemoryEnabled": false,
   "permissions": {
-    "deny": [
+    "ask": [
       "Edit(/RULES.md)",
       "Edit(/RULES.md/**)",
       "Edit(/CLAUDE.md)",

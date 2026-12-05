@@ -15,7 +15,7 @@ timeout = 10
 [[hooks]]
 event = "PreToolUse"
 command = "node \"<GENSTUDIO_PATH>/control/hook.cjs\" kimi"
-timeout = 10
+timeout = 120
 
 [[hooks]]
 event = "Stop"
