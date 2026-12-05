@@ -211,10 +211,14 @@ function tests(evaluate,policy) {
   run("summary_crlf",()=>inspectSummary(rules.replace(/\r?\n/g,"\r\n"),summary.replace(/\r?\n/g,"\r\n")).fresh);
   run("summary_stale_maintenance_check",()=>{
     const rejects=(r,s)=>{try{checkSummary(r,s,policy);return false;}catch{return true;}};
-    return rejects(rules+"\n## 11. Yeni kural\n- A\n",summary) && rejects(rules,summary.replace(/^10\. .*\n/m,"")) && rejects(rules,summary+"x".repeat(2000));
+    return ["\n","\r\n"].every(eol=>{
+      const fixture=summary.replace(/\r?\n/g,eol);
+      const incomplete=fixture.replace(/^10\. [^\r\n]*\r?\n/m,"");
+      return incomplete!==fixture && rejects(rules,incomplete);
+    }) && rejects(rules+"\n## 11. Yeni kural\n- A\n",summary) && rejects(rules,summary+"x".repeat(2000));
   });
   run("summary_missing_or_oversized",()=>{
-    for(const s of ["",summary.replace(/^10\. .*\n/m,""),summary+"x".repeat(2000)])for(const p of ["claude","codex","antigravity","kimi"])for(const context of Object.keys(buildContextText(policy))){
+    for(const s of ["",summary.replace(/^10\. [^\r\n]*\r?\n/m,""),summary+"x".repeat(2000)])for(const p of ["claude","codex","antigravity","kimi"])for(const context of Object.keys(buildContextText(policy))){
       const out=buildPromptOutput(p,context,policy,rules,s);
       if(promptBytes(out)>2000 || !JSON.stringify(out).includes("Kural özeti okunamadı"))return false;
     }
