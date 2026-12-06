@@ -19,7 +19,7 @@ GenStudio, tek bir motora, tek bir video türüne, tek bir bilgisayara veya tek 
    ```bash
    python tools/route_project.py --genre <tur> --brand <marka> --aspect <16:9|9:16>
    ```
-   Desteklenen türler: `tutorial-screen`, `documentary-history`, `storytelling-2d`, `explainer-diagram`, `math-geometry-tech`, `data-chart`, `map-geopolitics`, `shorts-kinetic`, `talking-head-broll`, `hybrid`.
+   Güncel türler: `python tools/route_project.py --list`. Motion design showreel, ürün showreel’i ve kinetik marka filmi için `motion-showreel` rotasını seç. Bu rota konu ve kategori girdisiyle başlayabilir. Örnek ve teknik tarif isteğe bağlıdır.
 4. Uzmanlık bilgisi gerekiyorsa `knowledge/README.md` uyarınca AI Brain'de yalnız ilgili konuyu araştır. Wiki karar desteğidir, kural değildir; mevcut marka profili, onaylı kişisel tercihler, skill ve araç yöntemi korunur. Erişim yoksa yapılabilen işi sürdür, zorunlu eksik bilgiyi bildir.
 5. Yönlendiricinin önerdiği ve gerçekten ilgili **`playbooks/*.md`** uzmanlık kılavuzlarını oku (yalnızca bu videoya gerekenleri oku — bağlamı şişirme!). Tüm ekosistem ve lisans/risk matrisi için `ECOSYSTEM.md` dosyasına bak.
 

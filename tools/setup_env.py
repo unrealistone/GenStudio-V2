@@ -29,6 +29,7 @@ def main() -> None:
     p.add_argument("--skip-pip", action="store_true", help="Skip pip install.")
     p.add_argument("--browser-render", action="store_true",
                    help="Install the optional Playwright renderer dependency when the approved task needs it.")
+    p.add_argument("--with-showreel", action="store_true", help="Install the local showreel renderer and browser.")
     args = p.parse_args()
 
     if not args.skip_pip:
@@ -42,8 +43,8 @@ def main() -> None:
         if run([sys.executable, "-m", "pip", "install", *pkgs]) != 0:
             print(f"[WARN] Optional engine '{opt}' failed to install cleanly.")
 
+    npm_bin = shutil.which("npm.cmd") or shutil.which("npm")
     if not args.skip_npm:
-        npm_bin = shutil.which("npm.cmd") or shutil.which("npm")
         if not npm_bin:
             print("[WARN] npm not found on PATH. Install Node.js 22+ to use HyperFrames & Motion-Kit.")
         else:
@@ -54,6 +55,18 @@ def main() -> None:
         npm_bin = shutil.which("npm.cmd") or shutil.which("npm")
         if not npm_bin or run([npm_bin, "install", "--no-save", "--package-lock=false", "--no-audit", "--no-fund", "playwright"]) != 0:
             sys.exit("Playwright install failed")
+    if args.with_showreel:
+        if not npm_bin:
+            p.error("--with-showreel requires npm and Node.js 22+")
+        prefix = os.path.join(ROOT, ".genstudio", "showreel-tools")
+        if run([npm_bin, "install", "--prefix", prefix, "--save-exact", "--no-audit",
+                "--no-fund", "hyperframes@0.10.10"]) != 0:
+            sys.exit(1)
+        cli = os.path.join(prefix, "node_modules", "hyperframes", "bin", "hyperframes.mjs")
+        node = shutil.which("node")
+        if not node or run([node, cli, "browser", "ensure"]) != 0:
+            sys.exit(1)
+
     print("\n--- Verifying environment & control tests ---")
     run([sys.executable, os.path.join(ROOT, "tools", "check_env.py")])
     node_bin = shutil.which("node")

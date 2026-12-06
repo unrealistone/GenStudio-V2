@@ -10,6 +10,8 @@ python tools/route_project.py --list  # Video türüne göre motor/araç/kılavu
 ```
 PC kapalıyken tarayıcıdan/iPad'den çalışmak için repoyu **GitHub Codespaces** ile açman yeterli (`.devcontainer/devcontainer.json` FFmpeg + Python + Node + kütüphaneleri otomatik kurar).
 
+Yetkilendirilmiş ürün veya portfolyo showreel’i için konu ve kategori yeterli. [Motion Design Showreel üretim rotası](playbooks/motion-design/motion-showreel.md) sahne tasarımı, süreklilik, tipografi, ses ve teslim doğrulamasını tarif eder. Yönlendirici komutu `python tools/route_project.py --genre "ürün showreel’i"`.
+
 ## Sistem Haritası
 - [Genel ajan kuralları](RULES.md)
 - [Claude Code giriş dosyası](CLAUDE.md)
