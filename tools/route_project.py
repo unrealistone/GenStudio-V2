@@ -388,6 +388,8 @@ def main() -> None:
         "primary_engines": route["primary_engines"],
         "optional_engines": route["optional_engines"],
         "playbooks_to_read": existing_playbooks,
+        "missing_playbooks": [pb for pb in route["playbooks"] if pb not in existing_playbooks],
+        "capability_inventory": "node tools/capabilities.cjs --query <task> (run from GenStudio root; inspect actual local tools and skills before choosing)",
         "tools_sequence": route["tools_sequence"],
         "risks": route["risks"],
     }
@@ -403,6 +405,9 @@ def main() -> None:
 
     print(f"=== GenStudio Router: {result['label']} ({args.aspect}) ===")
     print(f"Marka: {result['brand']}")
+    print("\nYerel yetenekleri doğrula: " + result["capability_inventory"])
+    if result["missing_playbooks"]:
+        print("Eksik uzmanlık kılavuzları: " + ", ".join(result["missing_playbooks"]))
     print("\nAna Motorlar:")
     for e in result["primary_engines"]:
         print(f"  - {e}")

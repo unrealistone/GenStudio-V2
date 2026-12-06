@@ -22,13 +22,13 @@ function buildRuleReminder(rules, summaryText) {
 }
 function buildContextText(policy) {
   const request = "İşi doğal dilde netleştir; GO veya -go bekle. Teknik kapsam etiketi isteme.";
-  const active = "Anlaşılan görev içindeki normal araçları yeniden izin istemeden kullan. Özel işlemler için ayrı onay al. Bitince son satır: 'Görev durumu: tamamlandı'. Yeni görevde önce anlaş, yeni GO/-go bekle.";
+  const active = "Onaylı görevde normal araçlar serbest. Önce node tools/capabilities.cjs ile işe uygun kurulu araç/skill bul, kullan, çıktıyı doğrula; engeli gizleme. Özel işlem ayrı onay. Son satır: 'Görev durumu: tamamlandı'. Yeni işte yeni GO/-go.";
   return {
     locked: "GenStudio kilitli; yalnız konuş. " + request,
     no_scope: "İşi netleştir; " + request,
     revoked: "Yetki kapatıldı; yalnız konuş. " + request,
     granted: "Görev yetkili. " + active,
-    active: "Görev yetkisi aktif. " + active
+    active: "Görev yetkisi aktif. Kurulu uygun aracı kullan, gerçek çıktıyı doğrula. Yeni araç kurulduysa envanteri tazele. Özel işlem ayrı onay. Son satır: 'Görev durumu: tamamlandı'. Yeni işte yeni GO/-go."
   };
 }
 function wrapPrompt(platform, message) {
@@ -41,10 +41,16 @@ function wrapPrompt(platform, message) {
 function promptBytes(output) {
   return Buffer.byteLength(JSON.stringify(output) + "\n", "utf8");
 }
-function buildPromptOutput(platform, context, policy, rules, summaryText) {
+function buildPromptOutput(platform, context, policy, rules, summaryText, inventory="") {
   const status = buildContextText(policy)[context];
   const output = wrapPrompt(platform, status + "\n\n" + buildRuleReminder(rules, summaryText));
-  if (promptBytes(output) <= MAX_PROMPT_BYTES) return output;
+  if (promptBytes(output) <= MAX_PROMPT_BYTES) {
+    if(inventory){
+      const augmented=wrapPrompt(platform,status+"\n"+inventory+"\n\n"+buildRuleReminder(rules,summaryText));
+      if(promptBytes(augmented)<=MAX_PROMPT_BYTES)return augmented;
+    }
+    return output;
+  }
   // A broken maintenance edit must not change the permission verdict.
   // Keep status and tell the model/user the summary must be repaired.
   return wrapPrompt(platform, status + "\n\n" + header + "\n" + invalidWarning);

@@ -12,6 +12,7 @@ description: >-
 GenStudio, tek bir motora, tek bir video türüne, tek bir bilgisayara veya tek bir modele bağlı değildir. `RULES.md` içindeki 10 kural her zaman üstündür; hiçbir araç veya üretim adımı üzerinde anlaşılmış kapsam ve `BAŞLA/GO` olmadan başlatılmaz.
 
 ## 1. Proje Açılışı ve Otomatik Yönlendirme (İlk Adım)
+0. GenStudio kökünde `node tools/capabilities.cjs --query "görevin konusu"` çalıştır; mevcut yerel araçları, kişisel/ortak skill'leri ve yeni kurulan repoları değerlendir. Envanter bulunmuş olmayı gösterir, çalıştığını değil. İlgili talimatları oku, gerekli aracı küçük gerçek denemeyle doğrula ve üretimde kullan. Yeni kurulumda `--path` ile tekrar keşfet; uygun araç varken sebepsiz kendi altyapını yazma. Kullanılamıyorsa somut engeli belirt; teslimde gerçek araç çağrısını ve çıktıyı kontrol et.
 1. Kullanıcının belirttiği Google Drive proje klasöründeki `PROJECT.md` dosyasını (ve varsa brief/sponsor metnini) oku (`projects/README.md`).
 2. **Marka / kanal / müşteri profilini** aç: `brands/<marka>/BRAND.md`. Farklı kanalların veya müşterilerin stilleri asla karıştırılmaz.
 3. **Akıllı Yönlendiriciyi çalıştır:**

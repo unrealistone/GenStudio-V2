@@ -1,5 +1,7 @@
 const { evaluate, adaptAntigravityEvent, hasGoMarker, approvalRoute, claudeToolDecision } = require("./core.cjs");
 const policy = require("./policy.json");
+const delegationControl = require("./delegation.cjs");
+const capabilities = require("../tools/capabilities.cjs");
 const powershellFixtures = require("./powershell-fixtures.cjs");
 const fs = require("node:fs");
 const path = require("node:path");
@@ -380,6 +382,79 @@ function tests(evaluate,policy) {
       !decide('Set-Content settings.json "changed"',"C:/Users/test/.claude").allow &&
       !decide('if (Test-Path work) { Set-Location .claude }; Set-Content settings.json "changed"').allow;
   });
+  run("capability_inventory_metadata",()=>{
+    const m=capabilities.metadata("---\nname: logo-design\ndescription: >-\n  Logo and brand identity\n  with SVG references.\n---\n# body","fallback");
+    return m.name==="logo-design"&&m.description.includes("Logo and brand identity")&&!m.description.includes("# body");
+  });
+  run("capability_inventory_selection",()=>{
+    const catalog={items:[{kind:"skill",name:"logo-design",entry:"a",description:"vector brand identity"},{kind:"repo",name:"audio-mixer",entry:"b",description:"audio"},{kind:"skill",name:"brand-identity",entry:"c",description:"logo"}],warnings:[],truncated:false};
+    const result=capabilities.select(catalog,"logo brand",2);
+    return result.total===3&&result.omitted===1&&result.items.every(x=>x.kind==="skill")&&capabilities.compact(catalog,"logo").includes("3 kayıt");
+  });
+  run("capability_discovery_real_paths",()=>{
+    const os=require("node:os"),tmp=fs.mkdtempSync(path.join(os.tmpdir(),"genstudio-capabilities-test-"));
+    const root=path.join(tmp,"repos","GenStudio"),home=path.join(tmp,"home"),extra=path.join(tmp,"custom-skill");
+    const skill=(dir,name)=>{
+      fs.mkdirSync(dir,{recursive:true});
+      fs.writeFileSync(path.join(dir,"SKILL.md"),"---\nname: "+name+"\ndescription: Logo and motion production\n---\n# Instructions\n","utf8");
+    };
+    try{
+      skill(path.join(root,".agents","skills","common-motion"),"common-motion");
+      skill(path.join(home,".claude","skills","logo-design"),"logo-design");
+      skill(path.join(home,".gemini","config","skills","brand-identity"),"brand-identity");
+      skill(extra,"external-skill");
+      fs.mkdirSync(path.join(tmp,"repos","NewRenderer",".git"),{recursive:true});
+      fs.mkdirSync(path.join(root,"tools"),{recursive:true});
+      fs.writeFileSync(path.join(root,"tools","existing_tool.py"),"# fixture");
+      const catalog=capabilities.scan({root,home,cwd:root,extraPaths:[extra],query:"logo",env:{PATH:""}});
+      const names=new Set(catalog.items.map(x=>x.name));
+      return ["common-motion","logo-design","brand-identity","external-skill","NewRenderer","existing_tool.py"].every(x=>names.has(x))
+        &&catalog.items.every(x=>x.availability==="discovered_not_tested");
+    }finally{fs.rmSync(tmp,{recursive:true,force:true})}
+  });
+  run("capability_reminder",()=>{
+    const out=buildPromptOutput("claude","granted",policy,rules,summary,"Yerel envanter: 8 kayıt.");
+    return promptBytes(out)<=2000&&JSON.stringify(out).includes("tools/capabilities.cjs")&&JSON.stringify(out).includes("çıktıyı doğrula");
+  });
+  run("delegation_ticket_lifecycle",()=>{
+    const sessions=new Map(),tickets=new Map();let now=0,n=100;
+    const key=n=>n.toString(16).padStart(64,"0"),fp=key(9),parent=key(1),child=key(2),other=key(3),grantId=key(4);
+    const io={namespace:key(7),now:()=>now,randomId:()=>key(n++),hash:s=>"hash:"+s,readSession:k=>sessions.get(k),readTicket:k=>tickets.get(k),writeTicket:(k,v)=>{if(tickets.has(k))throw Error("duplicate");tickets.set(k,v)},consumeTicket:k=>tickets.delete(k)};
+    const rec={fingerprint:fp,namespace:io.namespace,grantId,state:{active:{scopes:["read","web","work","delegate"]}}};
+    sessions.set(parent,rec);
+    const [spec]=delegationControl.issue([{Prompt:"Use existing logo skill",Role:"designer"}],{key:parent,grantId},fp,io,[]);
+    if(!delegationControl.hasTicket(spec.Prompt)||delegationControl.claim(spec.Prompt,parent,fp,io)||delegationControl.claim(spec.Prompt+" change",child,fp,io)||delegationControl.claim(spec.Prompt,child,key(8),io)||delegationControl.claim(spec.Prompt,child,fp,{...io,namespace:key(6)}))return false;
+    const valid=delegationControl.claim(spec.Prompt,child,fp,io);
+    if(!valid||valid.scopes.join(",")!=="read,web,work,delegate"||delegationControl.claim(spec.Prompt,other,fp,io)||!delegationControl.live(valid.link,fp,io)||!delegationControl.samePrompt(valid.link,spec.Prompt,io)||delegationControl.samePrompt(valid.link,"new task",io))return false;
+    sessions.set(child,{fingerprint:fp,namespace:io.namespace,grantId:key(5),state:{active:{scopes:valid.scopes}},delegation:valid.link});
+    const [nested]=delegationControl.issue([{Prompt:"Read reference",Role:"reader"}],{key:child,grantId:key(5)},fp,io,[]);
+    const sub=delegationControl.claim(nested.Prompt,other,fp,io);
+    if(!sub||!delegationControl.live(sub.link,fp,io))return false;
+    const [expire]=delegationControl.issue([{Prompt:"Wait",Role:"reader"}],{key:parent,grantId},fp,io,[]);
+    now=600001;if(delegationControl.claim(expire.Prompt,other,fp,io))return false;
+    sessions.delete(parent);
+    return !delegationControl.live(valid.link,fp,io)&&!delegationControl.live(sub.link,fp,io);
+  });
+  run("antigravity_drive_approval",()=>{
+    const s=grant("yerel çalışma","antigravity");
+    const e=evt("PreToolUse",{tool_name:"run_command",tool_input:{CommandLine:"Copy-Item work/a.svg 'G:/Projects/Sahi/a.svg'",BypassSandbox:true},turn_id:"t1"});
+    const v=evaluate(e,s,policy,"antigravity");
+    return !v.allow&&v.ask===true&&v.reason.includes("web araştırması yetkisiyle ilgisi yok")&&approvalRoute(e,v,"antigravity")==="antigravity"&&
+      call(s,"run_command",{CommandLine:"Copy-Item work/a.svg 'G:/Projects/Sahi/a.svg'"},"antigravity","t1")&&
+      !call(s,"run_command",{CommandLine:"Copy-Item work/a.svg 'G:/AI Brain/wiki/a.svg'"},"antigravity","t1");
+  });
+  run("antigravity_idle_parent",()=>{
+    const s=grant("yerel çalışma","antigravity");
+    const a=adaptAntigravityEvent({conversationId:"c1",hookEventName:"Stop",terminationReason:"NO_TOOL_CALL",fullyIdle:false},s,{lastAssistantMessage:"Görev durumu: tamamlandı"});
+    const b=adaptAntigravityEvent({conversationId:"c1",hookEventName:"Stop",terminationReason:"NO_TOOL_CALL",fullyIdle:true},s,{lastAssistantMessage:"Görev durumu: tamamlandı"});
+    return !!evaluate(a.event,s,policy,"antigravity").state.active&&!evaluate(b.event,s,policy,"antigravity").state.active;
+  });
+  run("antigravity_metered_image",()=>{
+    const s=grant("yerel çalışma","antigravity");
+    const e=evt("PreToolUse",{tool_name:"generate_image",tool_input:{Prompt:"illustration"},turn_id:"t1"});
+    const v=evaluate(e,s,policy,"antigravity");
+    return !v.allow&&v.ask===true&&v.reason.includes("ek ücret")&&approvalRoute(e,v,"antigravity")==="antigravity";
+  });
   run("safe_repo_checks",()=>call(grant("yerel çalışma"),"Bash",{command:"node control/test.cjs"})&&call(grant("yerel çalışma"),"Bash",{command:"node control/sync-rules.cjs"})&&!call(grant("yerel çalışma"),"Bash",{command:"node control/sync-rules.cjs --write"}));
   run("clarification_without_go",()=>call(stopped,"AskUserQuestion")&&call(stopped,"ask_question")&&!call(stopped,"Write",{file_path:"x"}));
   run("multiple_calls",()=>{const s=grant("yerel çalışma");return call(s,"Bash")&&call(s,"Read")&&call(s,"Write",{file_path:"work/output.js"})});
@@ -693,6 +768,34 @@ function tests(evaluate,policy) {
       const stop=invoke("UserPromptSubmit",{prompt:"DUR"});
       return stop.status===0 && tool("Read",{file_path:path.join(root,"RULES.md")}).status===2;
     } finally {fs.rmSync(home,{recursive:true,force:true});}
+  });
+  run("antigravity_delegated_hook_lifecycle",()=>{
+    const os=require("node:os"),{spawnSync}=require("node:child_process");
+    const home=fs.mkdtempSync(path.join(os.tmpdir(),"genstudio-delegation-test-"));
+    try{
+      const invoke=(id,hookEventName,extra={})=>{
+        const result=spawnSync(process.execPath,[path.join(root,"control","hook.cjs"),"antigravity"],{
+          input:JSON.stringify({conversationId:id,hookEventName,cwd:root,workspacePaths:[root],...extra}),
+          env:{...process.env,HOME:home,USERPROFILE:home},encoding:"utf8",timeout:15000,windowsHide:true
+        });
+        if(result.error)throw result.error;
+        return JSON.parse(result.stdout.trim()||"{}");
+      };
+      const prompt=(id,lastUserInput,invocationNum=0)=>invoke(id,"PreInvocation",{lastUserInput,invocationNum});
+      const call=(id,name,args,lastUserInput)=>invoke(id,"PreToolUse",{lastUserInput,toolCall:{name,args}});
+      const ready=prompt("parent","-go");
+      if(!ready.injectSteps?.[0]?.systemMessage)return false;
+      const start=call("parent","invoke_subagent",{Subagents:[{Prompt:"Use the logo skill",Role:"designer",TypeName:"self",Workspace:root}]});
+      const task=start.overwrite?.Subagents?.[0]?.Prompt;
+      if(start.decision!=="allow"||!task)return false;
+      if(!prompt("child",task).injectSteps?.[0]?.systemMessage)return false;
+      if(call("child","read_file",{Path:"README.md"},task).decision!=="allow")return false;
+      if(call("child","write_file",{Path:"RULES.md"},task).decision!=="force_ask")return false;
+      if(prompt("unrelated",task).terminationBehavior!=="terminate")return false;
+      if(call("parent","invoke_subagent",{Subagents:[{Prompt:"Other workspace",Role:"designer",TypeName:"self",Workspace:root+"-other"}]}).decision!=="deny")return false;
+      prompt("parent","DUR",1);
+      return call("child","read_file",{Path:"README.md"},task).decision==="deny";
+    }finally{fs.rmSync(home,{recursive:true,force:true})}
   });
   run("coverage",()=>Object.keys(policy.rules).length===10&&Object.values(policy.rules).every(r=>(r.tests??[]).every(t=>out.includes(t))));
   return out;

@@ -428,6 +428,7 @@ function evaluate(event, state, policy, platform, options={}) {
   const category = toolCategory(name, policy);
   if (!category) return ask("Bu araç için doğrulanmış yetki sınıfı yok: " + (typeof name === "string" ? name : "(adsız araç)"));
   const scopes = state.active.scopes;
+  if(category==="metered")return ask("Bu görsel üretim aracının mevcut aboneliğe dahil olduğu ve ek ücret/kredi aşımı doğurmayacağı doğrulanmalı; ücretli işlem başlatma.");
   if (!(scopes.includes(category) || (category === "read" && scopes.includes("work")))) return ask("Bu özel işlem için açık onay gerekiyor.");
   const input = event.tool_input ?? {};
   const browser=browserTool(name,policy);
@@ -439,7 +440,7 @@ function evaluate(event, state, policy, platform, options={}) {
   if ((input.run_in_background === true || input.background === true || input.IsDaemon === true) && category !== "delegate" && !managedBackground) return ask("Oturum dışına taşan arka plan işlemi için açık onay gerekli.");
   if (["Bash", "PowerShell", "exec_command", "shell_command", "run_command", "Shell"].includes(name)) {
     if (input.dangerouslyDisableSandbox === true || input.sandbox_permissions === "require_escalated") return ask("Sandbox dışı komut için açık onay gerekli; platform kısıtları geçerlidir.");
-    if (input.BypassSandbox === true) return ask("Sandbox dışı işlem için açık onay gerekli; platform kısıtları geçerlidir.");
+    if (input.BypassSandbox === true) return ask("Sandbox dışı erişim için platform onayı gerekli; web araştırması yetkisiyle ilgisi yok. Kullanıcıya belirtilen proje klasörü ve işlem için onay sun.");
     const violation = explicitShellViolation(input.command ?? input.CommandLine ?? event.command, scopes, policy, name, input.cwd ?? input.workdir ?? input.WorkingDirectory ?? event.cwd, options.environment);
     if (violation) return violation === "Komut doğrulanamadı." ? deny(violation) : ask(violation);
   }
@@ -474,12 +475,12 @@ function adaptAntigravityEvent(raw, state, transcriptInfo = {}) {
   if (name === "PreToolUse") {
     const tc = raw.toolCall && typeof raw.toolCall === "object" ? raw.toolCall : {};
     const turnId = transcriptInfo.turnId ?? (state && state.active ? state.active.turn : null);
-    return { event: { session_id, hook_event_name: "PreToolUse", tool_name: tc.name, tool_input: tc.args ?? {}, turn_id: turnId }, skip: false };
+    return { event: { session_id, hook_event_name: "PreToolUse", tool_name: tc.name, tool_input: tc.args ?? {}, turn_id: turnId, cwd: raw.cwd }, skip: false };
   }
   if (name === "Stop") {
     if (["USER_CANCELED", "ERROR", "MAX_INVOCATIONS", "MAX_FORCED_INVOCATIONS", "MAX_TOKEN_BUDGET_EXCEEDED", "TERMINAL_CUSTOM_HOOK"].includes(raw.terminationReason))
       return { event: { session_id, hook_event_name: "Interrupt" }, skip: false };
-    return { event: { session_id, hook_event_name: "Stop", last_assistant_message: transcriptInfo.lastAssistantMessage ?? "" }, skip: false };
+    return { event: { session_id, hook_event_name: "Stop", last_assistant_message: raw.fullyIdle===false ? "" : (transcriptInfo.lastAssistantMessage ?? "") }, skip: false };
   }
   return { event: { session_id, hook_event_name: name }, skip: false };
 }

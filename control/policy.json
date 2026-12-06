@@ -32,7 +32,9 @@
       "ListSkills",
       "ToolSearch",
       "SearchSkills",
-      "SearchPlugins"
+      "SearchPlugins",
+      "list_resources",
+      "read_resource"
     ],
     "web": [
       "WebSearch",
@@ -107,7 +109,10 @@
       "send_input",
       "send_message"
     ],
-    "memory": []
+    "memory": [],
+    "metered": [
+      "generate_image"
+    ]
   },
   "protected": [
     "RULES.md",
@@ -192,7 +197,11 @@
         "browser_batch_read_operations",
         "browser_batch_special_operations",
         "browser_batch_malformed",
-        "browser_family_gate"
+        "browser_family_gate",
+        "delegation_ticket_lifecycle",
+        "antigravity_drive_approval",
+        "antigravity_idle_parent",
+        "antigravity_metered_image"
       ]
     },
     "2": {
@@ -212,7 +221,13 @@
     },
     "4": {
       "method": "behavior",
-      "limit": "requires video type modules; semantic"
+      "limit": "requires video type modules; semantic",
+      "tests": [
+        "capability_inventory_metadata",
+        "capability_inventory_selection",
+        "capability_reminder",
+        "capability_discovery_real_paths"
+      ]
     },
     "5": {
       "method": "local_check_and_behavior",
@@ -268,7 +283,8 @@
         "antigravity_shell",
         "antigravity_cancel",
         "antigravity_revoke_not_skipped",
-        "kimi_flow"
+        "kimi_flow",
+        "antigravity_delegated_hook_lifecycle"
       ],
       "limit": "platform integration verification required"
     }

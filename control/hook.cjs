@@ -5,12 +5,14 @@ const crypto = require("node:crypto");
 const { evaluate, adaptAntigravityEvent, approvalRoute, claudeToolDecision } = require("./core.cjs");
 const { buildPromptOutput, buildSessionContext } = require("./reminder.cjs");
 const { requestLocalApproval } = require("./approval.cjs");
+const delegationControl=require("./delegation.cjs");
+const capabilities=require("../tools/capabilities.cjs");
 const root = path.resolve(__dirname,"..");
 const sessionRoot = root.replace(/[\\/]\.claude[\\/]worktrees[\\/][^\\/]+$/i,"");
 const platform = process.argv[2];
 let rawEvent={}, event={}, statePath;
 const hash = s=>crypto.createHash("sha256").update(s).digest("hex");
-const protocol = "\n\n# Yetki akışı\nGörevi kullanıcıyla doğal dilde netleştir. Tek başına GO veya tek başına/cümle içinde -go, sadece anlaşılan görevi yetkilendirir; teknik kapsam etiketi gerekmez. Normal okuma, web araştırması, yerel uygulama ve alt ajan araçları bu görevde tekrar onay istemez. Başka sohbete iletişim, kalıcı kayıt, kural/denetim değişikliği ve doğrulanmamış/özel çağrılar ayrıca açık onay ister. Her yeni yanıt öncesi tüm kuralları kontrol et. Görev sürerken ara soru veya normal araç değişimi izni kapatmaz. DUR/STOP/İPTAL/KİLİTLE veya yetkiyi geri çek komutu izni kapatır. Bitince son satır: Görev durumu: tamamlandı. Yeni işte önce anlaş ve yeni GO/-go bekle; gerekirse Yeni yetki kapsamı: yerel çalışma satırıyla önceki görevi kapat. Yetki başka göreve taşınmaz. Ek ücret çıkarma; platform kısıtlarını aşma. Kapsamı aşmadan çalış, tamamlanmamış işi tamamlandı gösterme.";
+const protocol = "\n\n# Yetki akışı\nGörevi kullanıcıyla doğal dilde netleştir. Tek başına GO veya tek başına/cümle içinde -go, sadece anlaşılan görevi yetkilendirir; teknik kapsam etiketi gerekmez. Normal okuma, web araştırması, yerel uygulama ve alt ajan araçları bu görevde tekrar onay istemez. Başka sohbete iletişim, kalıcı kayıt, kural/denetim değişikliği ve doğrulanmamış/özel çağrılar ayrıca açık onay ister. Her yeni yanıt öncesi tüm kuralları kontrol et. Görev sürerken ara soru veya normal araç değişimi izni kapatmaz. DUR/STOP/İPTAL/KİLİTLE veya yetkiyi geri çek komutu izni kapatır. Bitince son satır: Görev durumu: tamamlandı. Yeni işte önce anlaş ve yeni GO/-go bekle; gerekirse Yeni yetki kapsamı: yerel çalışma satırıyla önceki görevi kapat. Yetki başka göreve taşınmaz. Ek ücret çıkarma; platform kısıtlarını aşma. Kapsamı aşmadan çalış, tamamlanmamış işi tamamlandı gösterme. Her yeni görevde kurulu skill/repo/araç envanterini değerlendir: GenStudio kökünde node tools/capabilities.cjs --query \"iş\". Uygun aracı gerçekten kullan, çalışmasını ve çıktısını doğrula; başarısızlığı gizleyerek başka yöntemle ikame etme.";
 
 
 function readAntigravityTranscript(transcriptPath) {
@@ -52,30 +54,68 @@ try {
   const norm=s=>s.replace(/\r\n/g,"\n");
   const rules=norm(fs.readFileSync(path.join(root,"RULES.md"),"utf8"));
   // Generated AGENTS.md must match the canonical rules before any grant on platforms that load it.
-  if(["codex","antigravity","kimi"].includes(platform) && norm(fs.readFileSync(path.join(root,"AGENTS.md"),"utf8"))!=="# GenStudio\n\nOturum başında aşağıdaki ortak kurallar otomatik olarak geçerlidir. Başlatma izni verilmeden araştırma veya üretim işlemi yapma. Kuralları okumak izin değildir. Yetki denetiminin çalışmadığı bir ortamı doğrulanmış sayma.\n\nVideo projelerinde, kullanıcının belirttiği Google Drive proje klasörünü doğrudan çalışma dizini olarak kullan. İşe başlama yetkisi verildikten sonra projects/README.md talimatlarını ve varsa proje klasöründeki PROJECT.md dosyasını oku. İş tamamlanınca proje durumunu aynı klasörde kaydet; yeni işe başlama izni taşınmaz. Klasör erişilemiyorsa başka yerde yeni kopya açıp eşitlendiğini iddia etme.\n\n"+rules.trimEnd()+"\n")throw Error("AGENTS.md ortak kurallarla eşleşmiyor");
+  if(["codex","antigravity","kimi"].includes(platform) && norm(fs.readFileSync(path.join(root,"AGENTS.md"),"utf8"))!=="# GenStudio\n\nOturum başında aşağıdaki ortak kurallar otomatik olarak geçerlidir. Başlatma izni verilmeden araştırma veya üretim işlemi yapma. Kuralları okumak izin değildir. Yetki denetiminin çalışmadığı bir ortamı doğrulanmış sayma.\n\nVideo projelerinde, kullanıcının belirttiği Google Drive proje klasörünü doğrudan çalışma dizini olarak kullan. İşe başlama yetkisi verildikten sonra projects/README.md talimatlarını ve varsa proje klasöründeki PROJECT.md dosyasını oku. İş tamamlanınca proje durumunu aynı klasörde kaydet; yeni işe başlama izni taşınmaz. Klasör erişilemiyorsa başka yerde yeni kopya açıp eşitlendiğini iddia etme.\n\nHer yetkili işte önce GenStudio kökündeki `node tools/capabilities.cjs --query \"işin konusu\"` ile kurulu yetenekleri değerlendir; ilgili skill ve repo talimatını oku, gerçek aracı küçük bir denemeyle doğrula ve kullan. Yeni kurulan aracın konumunu mevcut görev planına ekle, envanteri `--path` ile tazele. Uygun kurulu çözümü sebepsiz yeniden yazma. Kullanılamıyorsa somut engeli bildir, kendi yöntemine sessizce geçme. Teslimden önce araç çağrısı, çıktı ve kaliteyi doğrula. Video yönlendiricisi bu genel keşfi değiştirmez. Kullanıcının belirttiği yerel proje klasörünü platformun çalışma alanına eklemesini iste yalnız gerekiyorsa; sandbox dışı yerel erişim web araştırması değildir. Platform onayını atlama. Alt ajan görevi ana görevle sınırlıdır; alt ajan kendisine -go üretemez.\n\n"+rules.trimEnd()+"\n")throw Error("AGENTS.md ortak kurallarla eşleşmiyor");
   const policyRaw=norm(fs.readFileSync(path.join(__dirname,"policy.json"),"utf8"));
   const policy=JSON.parse(policyRaw);
-  const fingerprint=hash(rules+"\0"+policyRaw+"\0"+norm(fs.readFileSync(path.join(__dirname,"core.cjs"),"utf8"))+"\0"+norm(fs.readFileSync(__filename,"utf8"))+"\0"+norm(fs.readFileSync(path.join(__dirname,"approval.cjs"),"utf8"))+"\0"+norm(fs.readFileSync(path.join(__dirname,"powershell-effects.cjs"),"utf8")));
+  const fingerprint=hash(rules+"\0"+policyRaw+"\0"+norm(fs.readFileSync(path.join(__dirname,"core.cjs"),"utf8"))+"\0"+norm(fs.readFileSync(__filename,"utf8"))+"\0"+norm(fs.readFileSync(path.join(__dirname,"approval.cjs"),"utf8"))+"\0"+norm(fs.readFileSync(path.join(__dirname,"powershell-effects.cjs"),"utf8"))+"\0"+norm(fs.readFileSync(path.join(__dirname,"delegation.cjs"),"utf8"))+"\0"+norm(fs.readFileSync(path.join(root,"tools","capabilities.cjs"),"utf8")));
   const sessionId=platform==="antigravity"?rawEvent.conversationId:rawEvent.session_id;
   if(typeof sessionId!=="string"||!sessionId.trim())throw Error("Oturum kimliği eksik");
   const dir=path.join(os.homedir(),".genstudio","sessions");
   fs.mkdirSync(dir,{recursive:true,mode:0o700});
   statePath=path.join(dir,hash(platform+"\0"+sessionRoot+"\0"+sessionId)+".json");
-  let state=null;
+  let state=null,grantId=null,delegation=null,newChild=false;
+  const stateKey=hash(platform+"\0"+sessionRoot+"\0"+sessionId);
+  const namespace=hash(platform+"\0"+sessionRoot);
   const rawType=platform==="antigravity"?rawEvent.hookEventName:rawEvent.hook_event_name;
+  const randomId=()=>crypto.randomBytes(32).toString("hex");
+  const readJson=p=>{try{return JSON.parse(fs.readFileSync(p,"utf8"))}catch{return null}};
+  const io={
+    namespace,randomId,hash,now:()=>Date.now(),
+    readSession:key=>/^[a-f0-9]{64}$/.test(key)?readJson(path.join(dir,key+".json")):null,
+    readTicket:key=>/^[a-f0-9]{64}$/.test(key)?readJson(path.join(dir,"ticket-"+key+".json")):null,
+    writeTicket:(key,value)=>fs.writeFileSync(path.join(dir,"ticket-"+key+".json"),JSON.stringify(value),{mode:0o600,flag:"wx"}),
+    consumeTicket:key=>{const from=path.join(dir,"ticket-"+key+".json"),to=from+"."+process.pid+".claimed";try{fs.renameSync(from,to);fs.rmSync(to,{force:true});return true}catch{return false}}
+  };
+  const save=(next)=>{
+    if(!next.active&&!next.pending.length&&!delegation){fs.rmSync(statePath,{force:true});return;}
+    const temp=statePath+"."+process.pid+".tmp";
+    fs.writeFileSync(temp,JSON.stringify({fingerprint,namespace,state:next,grantId,delegation}),{mode:0o600,flag:"wx"});
+    fs.renameSync(temp,statePath);
+  };
   try {
     const stored=JSON.parse(fs.readFileSync(statePath,"utf8"));
-    if(stored.fingerprint===fingerprint)state=stored.state;
+    if(stored.fingerprint===fingerprint&&stored.namespace===namespace){state=stored.state;grantId=stored.grantId??null;delegation=stored.delegation??null;}
   } catch(e) { if(e.code!=="ENOENT" && rawType==="PreToolUse")throw e; }
   if(platform==="antigravity"){
     const tInfo=readAntigravityTranscript(rawEvent.transcriptPath);
+    const prompt=rawEvent.lastUserInput;
+    const stopChild=reason=>{
+      if(rawType==="PreToolUse")console.log(JSON.stringify({decision:"deny",reason:"GenStudio: "+reason}));
+      else console.log(JSON.stringify({injectSteps:[{errorMessage:{userMessage:"GenStudio: "+reason}}],terminationBehavior:"terminate"}));
+    };
+    if(["PreInvocation","PreToolUse"].includes(rawType)){
+      if(delegation){
+        if(!delegationControl.live(delegation,fingerprint,io)||!state?.active||!delegationControl.samePrompt(delegation,prompt,io)){
+          stopChild("Alt görev yetkisi sona erdi veya görevin bağlantısı doğrulanamadı; ana ajan yeni bir alt görev başlatmalı.");return;
+        }
+      }else if(delegationControl.hasTicket(prompt)){
+        if(state?.active){stopChild("Alt görev bileti bağımsız oturum yetkisini değiştiremez.");return;}
+        const claimed=delegationControl.claim(prompt,stateKey,fingerprint,io);
+        if(!claimed){stopChild("Alt görev bileti doğrulanamadı veya süresi doldu; ana ajan görevi yeniden devretmeli.");return;}
+        delegation=claimed.link;grantId=randomId();newChild=true;
+        const turn=tInfo.turnId??(rawEvent.invocationNum!=null?"inv:"+rawEvent.invocationNum:null);
+        state={pending:[],active:{scopes:claimed.scopes,turn,turns:turn?[turn]:[]}};
+        save(state);
+      }
+    }
     const adapted=adaptAntigravityEvent(rawEvent,state,tInfo);
-    if(adapted.skip){console.log("{}");return;}
-    event=adapted.event;
+    if(adapted.skip&&!newChild){console.log("{}");return;}
+    event=adapted.skip?{session_id:sessionId,hook_event_name:"UserPromptSubmit",prompt:"Devredilen görev",turn_id:state.active.turn}:adapted.event;
   } else {
     event=rawEvent;
   }
   const verdict=evaluate(event,state,policy,platform,{environment:process.env});
+  if(platform==="antigravity"&&verdict.context==="granted")grantId=randomId();
   const type=event.hook_event_name;
   const route=approvalRoute(event,verdict,platform);
   if(route==="claude"){
@@ -97,26 +137,37 @@ try {
     return;
   }
   if(["SessionStart","UserPromptSubmit","Stop","Interrupt","StopFailure","SessionEnd"].includes(type)){
-    if(!verdict.state.active&&!verdict.state.pending.length)fs.rmSync(statePath,{force:true});
-    else {
-      const temp=statePath+"."+process.pid+".tmp";
-      fs.writeFileSync(temp,JSON.stringify({fingerprint,state:verdict.state}),{mode:0o600,flag:"wx"});
-      fs.renameSync(temp,statePath);
-    }
+    if(!verdict.state.active)grantId=null;
+    save(verdict.state);
   }
   // Read the small summary only for user-turn reminders, not for tools.
   let summaryText="";
   if(verdict.context && verdict.context!=="rules"){
     try{summaryText=fs.readFileSync(path.join(__dirname,"rule-summary.md"),"utf8");}catch{}
   }
+  // Discovery occurs once at a newly granted task, not per tool/turn.
+  // Keep only a compact hint in the reminder; full inventory is read on demand.
+  let inventory="";
+  if(verdict.allow&&(verdict.context==="granted"||newChild)){
+    try{inventory=capabilities.compact(capabilities.scan({root,cwd:rawEvent.cwd??root,query:event.prompt??""}),event.prompt??"")}
+    catch{inventory="Yerel envanter taraması doğrulanamadı; araç listesini ayrıca kontrol et."}
+  }
   if(platform==="antigravity"){
     if(rawType==="PreToolUse"){
+      if(verdict.allow&&event.tool_name==="invoke_subagent"){
+        try{
+          // Clean expired unclaimed tickets in the private transient state.
+          try{for(const name of fs.readdirSync(dir)){if(/^ticket-[a-f0-9]{64}\.json$/.test(name)){const p=path.join(dir,name),v=readJson(p);if(!v||v.expiresAt<Date.now())fs.rmSync(p,{force:true});}}}catch{}
+          const specs=delegationControl.issue(event.tool_input?.Subagents,{key:stateKey,grantId},fingerprint,io,Array.isArray(rawEvent.workspacePaths)?rawEvent.workspacePaths:[]);
+          console.log(JSON.stringify({decision:"allow",overwrite:{Subagents:specs}}));return;
+        }catch(e){console.log(JSON.stringify({decision:"deny",reason:"GenStudio: "+e.message}));return;}
+      }
       console.log(JSON.stringify(verdict.allow?{decision:"allow"}:{decision:"deny",reason:"GenStudio: "+verdict.reason}));
     } else if(rawType==="SessionStart"){
       console.log(JSON.stringify({injectSteps:[{systemMessage:{systemMessage:"GenStudio başlangıç denetimi çalıştı."+protocol}}]}));
     } else if(rawType==="PreInvocation"){
       if(!verdict.allow)console.log(JSON.stringify({injectSteps:[{errorMessage:{userMessage:"GenStudio: "+verdict.reason}}],terminationBehavior:"terminate"}));
-      else if(verdict.context)console.log(JSON.stringify(buildPromptOutput(platform,verdict.context,policy,rules,summaryText)));
+      else if(verdict.context)console.log(JSON.stringify(buildPromptOutput(platform,verdict.context,policy,rules,summaryText,inventory)));
       else console.log("{}");
     } else {
       console.log("{}");
@@ -129,7 +180,7 @@ try {
   else if(verdict.context==="rules"){
     console.log(JSON.stringify({hookSpecificOutput:{hookEventName:"SessionStart",additionalContext:buildSessionContext(platform,event.source,rules,protocol)}}));
   } else if(verdict.context) {
-    console.log(JSON.stringify(buildPromptOutput(platform,verdict.context,policy,rules,summaryText)));
+    console.log(JSON.stringify(buildPromptOutput(platform,verdict.context,policy,rules,summaryText,inventory)));
   } else if(type==="Stop")console.log("{}");
 } catch(e){
   const evName=platform==="antigravity"?rawEvent.hookEventName:event.hook_event_name;

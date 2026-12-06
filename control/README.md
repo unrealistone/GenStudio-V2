@@ -20,6 +20,16 @@ PowerShell için `powershell-effects.cjs` mevcut komutları statik olarak deyiml
 
 `powershell-fixtures.cjs` iki gerçek kullanıcı komutunun görülebilen bölümlerinden alınmış regresyon örneklerini içerir. Aynı değişken ve skill yollarıyla korunan hedefe yazan, dinamik ve koşullu değiştirme örnekleri de test edilir.
 
+## Kurulu yeteneklerin kullanımı
+
+`tools/capabilities.cjs` yalnız okuyan yerel envanterdir. Yeni GO görevi açıldığında hook bir kez keşif yapar ve 2000 bayt sınırı uygunsa kısa ipucu ekler. Ajan işe başlamadan sorgu ile envanteri inceler; mevcut kişisel ve proje skill'leri, kayıtlı Claude/Antigravity plugin skill'leri, komşu Git checkout'ları, repo betikleri/motorları/kılavuzları ve PATH araçları değerlendirilir. Başka yerdeki onaylı kurulum `--path` ile açıkça eklenebilir; sorguyla PATH üzerindeki yeni araç adları da aranır. Envanter dosya varlığını gösterir, çalışabilirlik veya güvenilirlik garantisi değildir. Ajan ilgili talimatı okumalı, seçilen aracı çalıştırmalı ve gerçek çıktıyı denetlemelidir; teknik seçim ve çıktı kalitesi anlamsal denetimdir, bu mekanizma her görevin en iyi aracını kullandığını matematiksel olarak garanti etmez. Yeni API, yükleme, ücret, kalıcı hafıza veya izin penceresi eklenmez.
+
+## Antigravity yerel erişim ve alt görevler
+
+`BypassSandbox` bir web izni değildir; Antigravity'nin kendi yerel erişim onayıdır. Kullanıcının tam proje klasörünü workspace olarak eklemesi tercih edilir. Korunan hedefler ve platform onayı korunur; tüm diski açma veya sandbox kuralını otomatik aşma yoktur.
+
+Google'ın belgelenmiş `invoke_subagent` ve `overwrite` arayüzü üzerinden hook, yalnız aktif ana görevin devrine tek kullanımlık, kısa süreli bilet ekler. Çocuk oturum aynı görev metnini `lastUserInput` olarak alırsa bilet ana oturumun aktif kaydı ve aynı denetim sürümüyle doğrulanır. Bilet tek kullanımlıktır, aynı repo/denetim sürümüne ve tam alt görev metnine bağlıdır. Ana görev kapatılırsa alt görevin yetkisi de geçersiz olur. Biletin kopyalanıp başka oturuma verilmemesi gerekir; platform gerçek üst oturum kimliği sağlamadığından bu bir platform kimlik doğrulama garantisi değildir. Platformun bildirmediği bir üst oturum kimliği varsayılmaz. Biletin gerçek alt oturuma ulaştığı canlı sürümde doğrulanmalıdır; ulaşmazsa genel yetki açılmaz ve araç kullanımı blokta kalır. Görsel üretim aracı tanınır ancak mevcut aboneliğe dahil olduğu ve ek ücret/kredi aşımı doğurmayacağı doğrulanmadan otomatik izin verilmez. Bu bileşen yerel OS güvenlik sınırı değildir.
+
 ## Platform bağlantısı
 
 `../.claude/settings.json`, `../.codex/hooks.json` ve `../.agents/hooks.json` (Antigravity) proje kökünden otomatik keşfedilen platform bağlantılarıdır. `adapters/` altındaki dosyalar bunların ve Kimi Code CLI (`adapters/kimi.config.toml`) bağlantısının kaynak şablonlarıdır.
