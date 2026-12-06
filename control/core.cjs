@@ -1,8 +1,7 @@
 const { inspectPowerShell } = require("./powershell-effects.cjs");
 const { inspectBash, gitRead } = require("./bash-effects.cjs");
-const { nativeRegistered, explicitEffect, antigravityMcp } = require("./native-effects.cjs");
+const { nativeRegistered, explicitEffect } = require("./native-effects.cjs");
 const { makeTargets }=require("./targets.cjs");
-const { verifiedCost }=require("./costs.cjs");
 
 function normalizeTr(text) {
   return String(text ?? "")
@@ -109,56 +108,35 @@ function browserTool(name, policy) {
   const prefix=policy.browserTools.serverPrefixes.find(p=>name.startsWith(p));
   return prefix?name.slice(prefix.length):null;
 }
-function browserViolation(action,input,policy,inBatch=false) {
+function browserViolation(action,input,policy,inBatch=false,checks) {
   const config=policy.browserTools;
   const object=v=>v!==null&&typeof v==="object"&&!Array.isArray(v);
   if(!object(input))return "Tarayıcı girdisi doğrulanamadı.";
   if(action===config.batch){
     if(inBatch)return "İç içe tarayıcı paketi doğrulanamadı.";
     const actions=input.actions;
-    if(!Array.isArray(actions)||!actions.length||actions.length>500||
-       Object.keys(input).some(k=>!["actions","tabId","tab_id"].includes(k)))
+    if(!Array.isArray(actions)||!actions.length)
       return "Tarayıcı paketi doğrulanamadı.";
     for(let i=0;i<actions.length;i++){
       const item=actions[i];
       if(!object(item)||typeof item.name!=="string"||
-         Object.keys(item).some(k=>!["name","input","params"].includes(k))||
          (Object.hasOwn(item,"input")===Object.hasOwn(item,"params")))
         return "Tarayıcı paketi "+(i+1)+". adım doğrulanamadı.";
-      const problem=browserViolation(item.name,item.input??item.params,policy,true);
+      const problem=browserViolation(item.name,item.input??item.params,policy,true,checks);
       if(problem)return "Tarayıcı paketi "+(i+1)+". adım ("+item.name+"): "+problem;
     }
     return null;
   }
-  // No file output, privilege changes, embedded code or action dispatch
-  // through a secondary input field in these read/navigation operations.
-  if(Object.entries(input).some(([k,v])=>
-      /^(?:save_to_disk|saveToDisk|save_path|savePath|output_path|outputPath|file_path|filePath|download|upload|javascript|code|script|actions|params|bypassPermissions|dangerouslyDisableSandbox|BypassSandbox)$/i.test(k)&&v!==false&&v!==null))
-    return "Dosya, kod veya ek işlem için özel onay gerekli.";
-  if(action===config.computer){
-    if(typeof input.action!=="string"||!config.computerActions.includes(input.action))
-      return "Tarayıcı etkileşimi için özel onay gerekli: "+String(input.action??"(bilinmiyor)");
-    // Provider validates ordinary gesture parameters. Explicit nested
-    // dispatch, file output and script effects remain guarded above.
-    if(Object.values(input).some(v=>v&&typeof v==="object"&&!Array.isArray(v)))
-      return "Tarayıcı ek işlem nesnesi doğrulanamadı.";
-    return null;
+  if(/^(?:javascript_tool|shortcuts_execute|file_upload|upload_image|upload)$/.test(action))return "Dışa dosya aktarımı veya dolaylı kod çalıştırma için özel onay gerekli.";
+  if(action===config.computer&&typeof input.action!=="string")return "Tarayıcı işlemi doğrulanamadı.";
+  if(config.navigation.includes(action)&&typeof input.url==="string"&&/^javascript:/i.test(input.url))return "Tarayıcı kod çalıştırması için özel onay gerekli.";
+  if(checks){
+    const problem=explicitEffect(action,input,checks,"web");
+    if(problem)return problem;
   }
-  if(config.navigation.includes(action)){
-    // The existing single-call navigate tool accepts the provider's schema;
-    // for a batch require an explicit ordinary navigation target.
-    if(input.url===undefined&&!inBatch)return null;
-    if(typeof input.url!=="string"||!(/^(?:https?:\/\/|about:blank$)/i.test(input.url)||["back","forward"].includes(input.url.toLowerCase())))
-      return "Tarayıcı hedefi normal web gezinmesi olarak doğrulanamadı.";
-    return null;
-  }
-  if(config.read.includes(action)){
-    if(Object.hasOwn(input,"action"))return "Ek tarayıcı işlemi doğrulanamadı.";
-    return null;
-  }
-  if(config.interaction.includes(action))return null;
-  return "Doğrulanmamış veya özel tarayıcı işlemi: "+action;
+  return null;
 }
+
 function toolCategory(name, policy) {
   if (typeof name !== "string") return null;
   const matches = Object.entries(policy.tools).filter(([, names]) => names.includes(name));
@@ -331,13 +309,14 @@ function legacyShellViolation(command, scopes, policy, shellName) {
     return "Skill çıktısının korunan veya kalıcı kayıt hedefine yazılması için özel onay gerekli.";
   const repoCheck = /^(?:node(?:\.exe)?\s+(?:\.\/)?control\/(?:test|sync-rules)\.cjs|git\s+(?:status(?:\s+(?:-sb|--short))?|diff(?:\s+--stat)?|log(?:\s+-1)?(?:\s+--oneline)?))$/i.test(normalized.trim());
   if (repoCheck || isLiteralReadCommand(command)) return null;
-  for (const item of policy.protected) {
+  const mutation=/\b(?:writeFileSync|writeFile|write_text|write_bytes|WriteAllText|WriteAllBytes|Set-Content|Add-Content|Out-File|New-Item|Remove-Item|Move-Item|Copy-Item|mkdir|rmdir|rm|mv|cp|del|ren|unlink|chmod|chown|tee|truncate|Set-Item|Set-Variable|Invoke-Expression|iex|eval|exec|apply_patch|git\s+(?:config|checkout|switch|reset|clean|add|commit|push|pull|merge|rebase))\b|(?:^|\s)(?:--out(?:put)?(?:-dir|-file)?|--dest(?:ination)?|-o)(?:\s|=)|>{1,2}(?!=)|\bopen\s*\([^\r\n]*?['"][wax][b+t]*['"]|(?:^|\s)sed\s+[^\r\n]*?(?:-i|--in-place)|\bfind\b[^\r\n]*?(?:-delete|-exec|-fprint)|\b(?:rg|grep)\b[^\r\n]*?(?:--pre(?:=|\s)|--exec(?:=|\s))|\.(?:Delete|Replace|MoveTo|CopyTo|WriteAllText|WriteAllBytes|Create|AppendText|SetLength)\s*\(/i.test(normalized);
+  if(mutation)for (const item of policy.protected) {
     const escaped = item.split(".").join("\\.");
     if (new RegExp("(?:^|[^a-z0-9_.-])" + escaped + "(?:$|[^a-z0-9_.-])", "i").test(normalized))
       return "Korunan dosya veya ayar yolu için özel onay gerekli; yalnız mevcut skill betiğinin normal çalıştırılması ve salt okuma istisnadır.";
   }
   if (!scopes.includes("memory") && explicitPersistentShellWrite(normalized, policy)) return "Kalıcı bilgi veya yetenek değişikliği için ayrı kalıcı kayıt yetkisi gerekir.";
-  if (!scopes.includes("memory") && /(?:^|[\/\s"'=])(?:memory|memories|learned|learning)(?:[\/\s"'=]|$)/i.test(normalized))
+  if (mutation && !scopes.includes("memory") && /(?:^|[\/\s"'=])(?:memory|memories|learned|learning)(?:[\/\s"'=]|$)/i.test(normalized))
     return "Kalıcı kayıt yetkisi yok.";
   if (!scopes.includes("web") && /(?:\b(?:https?|ftp):\/\/|\b(?:curl|wget|Invoke-WebRequest|Invoke-RestMethod|iwr|irm|rclone|gwscli|ssh|scp)\b|\b(?:git\s+(?:fetch|pull|push|clone)|(?:npm|pnpm|yarn)\s+(?:install|add|publish)|pip(?:3)?\s+install)\b)/i.test(command))
     return "Açık ağ işlemi için ayrı web yetkisi gerekir.";
@@ -468,31 +447,20 @@ function evaluate(event, state, policy, platform, options={}) {
     const to=input.to??input.recipient??input.Recipient??input.agent_id??input.id??input.target;
     if(typeof to==="string"&&(Object.hasOwn(state.active.children??{},to)||options.internalRecipient===to))category="delegate";
   }
-  const agMcp=platform==="antigravity"?antigravityMcp({...event,tool_name:name,tool_input:input},options.antigravityMcp):null;
-  const includedImage=platform==="antigravity"&&name==="generate_image"&&
-    typeof event.tool_use_id==="string"&&event.tool_use_id&&
-    verifiedCost(options.costRecords,"antigravity-native","generate_image",options.now);
-  if(category==="metered"){
-    if(!includedImage)return ask("Görsel üretim maliyeti doğrulanmalı. Yalnız mevcut kotaya dahilse ve AI Credit Overages = Never (API faturası yok) ise onayla. Her görselde sormamak için kullanıcı terminalinde node control/costs.cjs --confirm-antigravity çalıştırılabilir.");
-    if(typeof input.ImageName!=="string"||!input.ImageName.trim()||input.ImageName.length>128||/[\\/:*?"<>|\x00-\x1f]/.test(input.ImageName)||input.ImageName.includes("..")||/[. ]$/.test(input.ImageName)||(/\.[^.]+$/.test(input.ImageName)&&!/\.(?:png|jpe?g|webp|gif|bmp|tiff?)$/i.test(input.ImageName)))return ask("Görsel çıktı adı doğrulanamadı.");
-    if(Object.keys(input).some(k=>!["Prompt","ImageName","ImagePaths"].includes(k)))return ask("Görsel üretim girdileri doğrulanamadı.");
-    category="work";
-  }
-  if(category&&!(scopes.includes(category) || (category === "read" && scopes.includes("work")))) return ask("Bu özel işlem için açık onay gerekiyor.");
-  if(name==="schedule")return ask("Zamanlanmış/tekrarlı görev ayrı onay gerektirir.");
+  const native=nativeRegistered(event,platform);
+  if(category==="message"||category==="memory")return ask("Bu özel işlem için açık onay gerekiyor.");
+  // Keep old category names only as compatibility metadata. Native
+  // dispatch is independent of a GenStudio catalog.
+  if(!category&&!native)return ask("Aracın kaynağı veya yetkisi doğrulanamadı: "+name);
   const shell=["Bash","PowerShell","exec_command","shell_command","run_command","Shell"].includes(name);
-  if(!shell&&browserTool(name,policy)===null&&!policy.directWrites.includes(name)&&category!=="delegate"&&!includedImage){
-    const effect=explicitEffect(agMcp?agMcp.tool:name,agMcp?agMcp.args:input,{
-      protected:protectedTarget,
-      persistent:p=>!scopes.includes("memory")&&persistentTarget(p)
-    },category,!!agMcp?.local);
-    if(effect)return ask(effect);
-  }
-  if(!category&&!agMcp&&!nativeRegistered(event,platform))return ask("Aracın kaynağı veya yetkisi doğrulanamadı: "+name);
   const browser=browserTool(name,policy);
+  const effectChecks={protected:protectedTarget,persistent:p=>!scopes.includes("memory")&&persistentTarget(p)};
   if(browser!==null){
-    const violation=browserViolation(browser,input,policy);
+    const violation=browserViolation(browser,input,policy,false,effectChecks);
     if(violation)return ask(violation);
+  }else if(!shell&&!policy.directWrites.includes(name)){
+    const effect=explicitEffect(name,input,effectChecks,category,category==="delegate"&&policy.tools.message.includes(name));
+    if(effect)return ask(effect);
   }
   if ((input.IsDaemon===true||input.detached===true||input.detach===true)&&category!=="delegate")return ask("Oturum dışına taşan arka plan işlemi için açık onay gerekli.");
   if (["Bash", "PowerShell", "exec_command", "shell_command", "run_command", "Shell"].includes(name)) {

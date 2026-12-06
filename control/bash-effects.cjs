@@ -123,7 +123,13 @@ function inspectBash(s,checks,cwd="",environment={}){
     if(exe==="git"&&gitRead(a)&&!values.some(v=>v.missing))return normal();
     if(exe==="find"&&findRead(a))return normal();
     if(exe==="sed"&&sedRead(a))return normal();
-    if(/^(?:python(?:[23](?:\.\d+)?)?|py)$/.test(exe)&&a[0]==="-m"&&a[1]==="json.tool"&&a.slice(2).filter(x=>!x.startsWith("-")).length<=1&&!a.slice(2).some(x=>/^--(?:output|out)/.test(x)))return normal();
+    if(/^(?:python(?:[23](?:\.\d+)?)?|py)$/.test(exe)&&a[0]==="-m"&&a[1]==="json.tool"){
+      // json.tool takes an optional positional output filename.
+      const pos=a.slice(2).filter(x=>!x.startsWith("-")&&x!=="-");
+      if(pos.length>1&&dest(pos[1]))return special(pos[1]);
+      if(a.slice(2).some(x=>/^--(?:output|out)/.test(x)))return unknown();
+      return normal();
+    }
     if(exe==="cp"||exe==="copy"){
       if(a.some(x=>/^--target-directory|^-t$|^-T$/.test(x))||values.slice(1).some(unresolved))return unknown();
       const pos=a.filter(x=>!x.startsWith("-")),p=pos[pos.length-1];
@@ -148,16 +154,21 @@ function inspectBash(s,checks,cwd="",environment={}){
         let v=a[i];const m=/^(-{1,2}[a-z][a-z0-9_-]*)(?:=(.*))?$/i.exec(v);
         if(m){role=OUTPUT.has(m[1])?"write":INPUT.has(m[1])?"read":/^(?:--query|--list-values|--search|--prompt|--text|--title|--name|--description|--tagline|--sector|--audience|--attributes|--competitors|--sentence|--nav|--cta)$/.test(m[1])?"text":"other";if(m[2]===undefined)continue;v=m[2]}
         if(role==="read"||role==="text")continue;
-        if((role==="write"&&dest(v))||sensitive(v))return special(v);
+        if(role==="write"&&dest(v))return special(v);
         if(role==="write"&&unresolved(values[i+1]))return {handled:true,reason:"Yazma hedefi doğrulanamadı."}
       }
       return normal()
     }
-    // Unknown executable: retain conservative review if a protected target
-    // is visible. Otherwise defer to the platform.
-    if(current&&sensitive("."))return special(current);
+    // Unknown executable arguments are not automatically write targets.
+    // Review explicit output options and protected executable inputs.
     if(sensitive(values[0].value))return special(values[0].value);
-    for(const p of a)if(sensitive(p))return special(p);
+    for(let i=0;i<a.length;i++){
+      const m=/^(-{1,2}[a-z][a-z0-9_-]*)(?:=(.*))?$/i.exec(a[i]);
+      if(m&&OUTPUT.has(m[1])){
+        const p=m[2]??a[i+1];
+        if(p===undefined||dest(p))return special(p??"belirsiz çıktı");
+      }
+    }
     return unknown()
   }
   let segment=[],uncertain=false;

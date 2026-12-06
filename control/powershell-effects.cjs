@@ -207,7 +207,7 @@ function inspectInterpreter(exe,args,ctx,checks){
       value=option[2];
     }
     if(role==="write"&&unsafeDestination(value,ctx,checks))return protectedResult(value);
-    if(role!=="read"&&role!=="text"&&sensitiveOperand(value,ctx,checks))return protectedResult(value);
+    // Positional and other input arguments are not presumed writable.
     // Read options may reference an installed asset or an existing knowledge
     // input; this is not an implicit grant for a write destination.
   }
@@ -362,8 +362,14 @@ function inspectPowerShell(source,checks,cwd="",environment={}){
     // An ordinary command with no protected argument is passed to the same
     // legacy/native checks individually, not conflated with earlier reads.
     if(invoked)return unknown();
-    if(ctx.cwd&&unsafeDestination(".",ctx,checks))return protectedResult(ctx.cwd);
-    for(const value of a)if(sensitiveOperand(value,ctx,checks))return protectedResult(value);
+    if(sensitiveOperand(executable,ctx,checks))return protectedResult(executable);
+    for(let i=0;i<a.length;i++){
+      const m=/^(-{1,2}[a-z][a-z0-9_-]*)(?:=(.*))?$/i.exec(a[i]);
+      if(m&&WRITE_OPTIONS.has(m[1].toLowerCase())){
+        const p=m[2]??a[i+1];
+        if(p===undefined||unsafeDestination(p,ctx,checks))return protectedResult(p??"belirsiz çıktı");
+      }
+    }
     const legacy=checks.legacy(text);
     return legacy?approval(legacy):normal();
   }

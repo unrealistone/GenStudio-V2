@@ -22,9 +22,9 @@ function buildRuleReminder(rules, summaryText) {
 }
 function buildContextText(policy) {
   const request = "İşi doğal dilde netleştir; GO veya -go bekle. Teknik kapsam etiketi isteme.";
-  const active = "Onaylı görevde normal araçlar serbest. Önce node tools/capabilities.cjs ile işe uygun kurulu araç/skill bul, kullan, çıktıyı doğrula; engeli gizleme. Özel işlem ayrı onay. Son satır: 'Görev durumu: tamamlandı'. Yeni işte yeni GO/-go.";
+  const active = "Onaylı görevde normal araçlar serbest. Uygun aracı kullan, maliyeti ve çıktıyı doğrula; gerekirse node tools/capabilities.cjs. Engeli gizleme. Özel işlem ayrı onay. Son satır: 'Görev durumu: tamamlandı'. Yeni işte yeni GO/-go.";
   return {
-    locked: "GenStudio kilitli; yalnız konuş. " + request,
+    locked: "GO bekleniyor; yalnız konuş. " + request,
     no_scope: "İşi netleştir; " + request,
     revoked: "Yetki kapatıldı; yalnız konuş. " + request,
     granted: "Görev yetkili. " + active,

@@ -1,5 +1,5 @@
 {
-  "version": 5,
+  "version": 6,
   "scopes": {
     "dosya okuma": "read",
     "web araştırması": "web",
@@ -89,7 +89,8 @@
       "mcp__ccd_turn__update_plan",
       "mcp__ccd_turn__wrap_up",
       "mcp__ccd_session__mark_chapter",
-      "SendUserFile"
+      "SendUserFile",
+      "generate_image"
     ],
     "delegate": [
       "Agent",
@@ -109,10 +110,7 @@
       "send_input",
       "send_message"
     ],
-    "memory": [],
-    "metered": [
-      "generate_image"
-    ]
+    "memory": []
   },
   "protected": [
     "RULES.md",
@@ -139,7 +137,7 @@
   ],
   "rules": {
     "1": {
-      "method": "task_grant_explicit_effects_native_review",
+      "method": "task_grant_and_explicit_special_operations",
       "tests": [
         "no_go",
         "quoted_go",
@@ -238,8 +236,8 @@
       ]
     },
     "5": {
-      "method": "local_check_and_behavior",
-      "limit": "no additional model calls; no reliable subscription meter",
+      "method": "explicit_paid_request_check_and_agent_cost_verification",
+      "limit": "Native subscription/account cost must be checked by agent/user; no name-based cost prediction or mandatory GenStudio certificate. Actual paid API scripts retain their guard.",
       "tests": [
         "native_image_cost_evidence",
         "antigravity_metered_image"
@@ -273,7 +271,7 @@
       "limit": "Explicit paths and known wiki write commands only; approval content, hidden shell side effects, arbitrary external vault aliases and non-intercepted tools require separate protection; semantic knowledge vs rule separation"
     },
     "9": {
-      "method": "rooted_protected_targets_and_native_review",
+      "method": "visible_writes_and_native_permissions",
       "tests": [
         "protected",
         "unknown",
@@ -284,7 +282,7 @@
         "shell_escalation_denied",
         "dynamic_rule_reminder"
       ],
-      "limit": "Visible protected targets, conservative opaque commands, native permissions; not OS isolation."
+      "limit": "Visible direct writes and shell outputs only; unknown program side effects, semantic compliance, billing and native platform limits cannot be guaranteed by a hook."
     },
     "10": {
       "method": "common_core_and_adapters",

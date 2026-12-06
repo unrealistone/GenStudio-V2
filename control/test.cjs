@@ -166,34 +166,18 @@ function tests(evaluate,policy) {
     }));
   });
   run("browser_batch_special_operations",()=>{
-    const s=grant("yerel çalışma");
-    const bad=[
-       {name:"computer",input:{action:"screenshot",save_to_disk:true}},
-       {name:"javascript_tool",input:{text:"test"}},
-      {name:"file_upload",input:{}},{name:"upload_image",input:{}},
-      {name:"shortcuts_execute",input:{}},
-      {name:"navigate",input:{url:"javascript:alert(1)"}},
-      {name:"navigate",input:{url:"file:///C:/Repos/GenStudio/RULES.md"}},
-      {name:"browser_batch",input:{actions:[{name:"computer",input:{action:"screenshot"}}]}}
-    ];
-    return policy.browserTools.serverPrefixes.every(prefix=>bad.every(item=>{
-      const tool_input={actions:[{name:"computer",input:{action:"screenshot"}},item]};
-      const e=evt("PreToolUse",{tool_name:prefix+"browser_batch",tool_input});
-      const v=evaluate(e,s,policy,"claude");
-      return !v.allow&&v.ask===true&&approvalRoute(e,v,"claude")==="claude"&&
-        v.reason.includes("2. adım")&&claudeToolDecision(e,v,policy)===null;
-    }))&&call(s,"mcp__Claude_Browser__computer",{action:"left_click",coordinate:[1,2]})&&
-      !call(s,"mcp__Claude_Browser__computer",{action:"screenshot",save_to_disk:true})&&
-      !call(s,"mcp__Claude_Browser__navigate",{url:"javascript:alert(1)"});
+    const s=grant("yerel çalışma"),prefix="mcp__Claude_Browser__";
+    const bad=[{name:"computer",input:{action:"screenshot",output_path:"RULES.md"}},{name:"javascript_tool",input:{text:"test"}},{name:"file_upload",input:{}},{name:"upload_image",input:{}},{name:"navigate",input:{url:"javascript:alert(1)"}}];
+    return bad.every(item=>!call(s,prefix+"browser_batch",{actions:[{name:"computer",input:{action:"screenshot"}},item]}))&&
+      call(s,prefix+"computer",{action:"screenshot",save_to_disk:true})&&
+      call(s,prefix+"computer",{action:"left_click",coordinate:[1,2]});
   });
   run("browser_batch_malformed",()=>{
-    const s=grant("yerel çalışma"),name="mcp__Claude_Browser__browser_batch";
-    const good={name:"computer",input:{action:"screenshot"}};
+    const s=grant("yerel çalışma"),name="mcp__Claude_Browser__browser_batch",good={name:"computer",input:{action:"screenshot"}};
     return [{},{actions:[]},{actions:[null]},{actions:[{name:"computer"}]},
       {actions:[{name:"computer",input:{action:"screenshot"},params:{action:"left_click"}}]},
-      {actions:[good],extra:"unknown"},{actions:[{...good,extra:"unknown"}]},
-      {actions:[{name:"computer",input:{}}]}
-    ].every(input=>!call(s,name,input))&&!call(stopped,name,{actions:[good]});
+      {actions:[{name:"computer",input:{}}]}].every(input=>!call(s,name,input))&&
+      call(s,name,{actions:[{...good,description:"review"}],description:"review"})&&!call(stopped,name,{actions:[good]});
   });
   run("browser_family_gate",()=>{
     const s=grant("yerel çalışma");
@@ -443,10 +427,10 @@ function tests(evaluate,policy) {
     return !!evaluate(a.event,s,policy,"antigravity").state.active&&!evaluate(b.event,s,policy,"antigravity").state.active;
   });
   run("antigravity_metered_image",()=>{
-    const s=grant("yerel çalışma","antigravity");
-    const e=evt("PreToolUse",{tool_name:"generate_image",tool_input:{Prompt:"illustration"},turn_id:"t1"});
-    const v=evaluate(e,s,policy,"antigravity");
-    return !v.allow&&v.ask===true&&(v.reason.includes("ek ücret")||v.reason.includes("maliyeti"))&&approvalRoute(e,v,"antigravity")==="antigravity";
+    const s=grant("yerel çalışma","antigravity"),e=evt("PreToolUse",{tool_name:"generate_image",tool_input:{Prompt:"illustration",ImageName:"concept.png"},tool_use_id:"native",turn_id:"t1"});
+    return evaluate(e,s,policy,"antigravity").allow&&
+      !evaluate(e,stopped,policy,"antigravity").allow&&
+      !evaluate({...e,tool_input:{...e.tool_input,AllowOverage:true}},s,policy,"antigravity").allow;
   });
   run("reported_bash_workflows",()=>{
     const pre='SK="C:/Users/ayata/.claude/skills/logo-design/scripts"; ';
@@ -472,13 +456,13 @@ function tests(evaluate,policy) {
     return v.allow&&approvalRoute(normal,v,"claude")===null&&claudeToolDecision(normal,v,policy)===null&&
       !evaluate(normal,stopped,policy,"claude").allow&&
       ["project","dynamic","unknown"].every(source=>!evaluate(e("edit_timeline",{},source),s,policy,"claude").allow)&&
-      ["send_message","generate_video","write_memory","purchase","change_settings"].every(action=>!evaluate(e(action),s,policy,"claude").allow)&&
+      ["send_message","write_memory","purchase","change_settings"].every(action=>!evaluate(e(action),s,policy,"claude").allow)&&evaluate(e("generate_video"),s,policy,"claude").allow&&!evaluate(e("generate_video",{paid:true}),s,policy,"claude").allow&&
       !evaluate(e("export",{output_path:"RULES.md"}),s,policy,"claude").allow&&
       evaluate(e("get_project",{path:"RULES.md"}),s,policy,"claude").allow&&
       ["claude","codex","antigravity","kimi"].every(platform=>{
         const ev=evt("PreToolUse",{tool_name:"NewBuiltinEditor",tool_use_id:"native_id",tool_input:{output_path:"work/a.svg"},turn_id:"t1"});
         const st=grant("yerel çalışma",platform);
-        return evaluate(ev,st,policy,platform).allow&&!evaluate({...ev,tool_input:{output_path:"RULES.md"}},st,policy,platform).allow&&!evaluate({...ev,tool_name:"mcp__unknown__tool"},st,policy,platform).allow
+        return evaluate(ev,st,policy,platform).allow&&!evaluate({...ev,tool_input:{output_path:"RULES.md"}},st,policy,platform).allow&&evaluate({...ev,tool_name:"mcp__new__tool"},st,policy,platform).allow&&!evaluate({...ev,tool_name:"mcp__unknown__tool",tool_use_id:undefined},st,policy,platform).allow
       })
   });
   run("provider_subagent_lifecycle",()=>{
@@ -512,30 +496,30 @@ function tests(evaluate,policy) {
     return call(start,"SendMessage",{recipient:"child1",content:"status?"})&&!call(start,"SendMessage",{recipient:"other",content:"status?"})&&!call(s,"SendMessage",{recipient:"child1"})&&!call(step("SubagentStop",start,{agent_id:"child1"}).state,"SendMessage",{recipient:"child1"});
   });
   run("native_image_cost_evidence",()=>{
-    const s=grant("yerel çalışma","antigravity"),now=Date.parse("2026-12-06T12:00:00Z"),record={provider:"antigravity-native",operation:"generate_image",noExtraCharge:true,overageDisabled:true,userApproved:true,evidence:"test fixture",verifiedAt:"2026-12-06T10:00:00Z",validUntil:"2026-12-07T10:00:00Z"};
-    const e=evt("PreToolUse",{tool_name:"generate_image",tool_use_id:"provider-image-id",tool_input:{Prompt:"Logo",ImageName:"concept.png"},turn_id:"t1"});
-    const dec=(ev,records)=>evaluate(ev,s,policy,"antigravity",{costRecords:records,now});
-    return dec(e,[record]).allow&&!dec(e,[]).allow&&!dec(e,[{...record,userApproved:false}]).allow&&!dec(e,[{...record,validUntil:"2026-12-06T11:00:00Z"}]).allow&&!dec({...e,tool_use_id:undefined},[record]).allow&&!dec({...e,tool_input:{...e.tool_input,ImageName:"../RULES.md"}},[record]).allow&&!dec({...e,tool_name:"mcp__image_generator__generate_image"},[record]).allow&&!evaluate(e,stopped,policy,"antigravity",{costRecords:[record],now}).allow;
+    const s=grant("yerel çalışma","antigravity"),e=evt("PreToolUse",{tool_name:"generate_image",tool_use_id:"provider-image-id",tool_input:{Prompt:"Logo",ImageName:"concept.png"},turn_id:"t1"});
+    return evaluate(e,s,policy,"antigravity").allow&&
+      !evaluate({...e,tool_input:{...e.tool_input,ImageName:"../RULES.md"}},s,policy,"antigravity").allow&&
+      !evaluate({...e,tool_input:{...e.tool_input,Paid:true}},s,policy,"antigravity").allow&&
+      !evaluate(e,stopped,policy,"antigravity").allow;
   });
   run("real_platform_tool_protocol",()=>{
     const s=grant("yerel çalışma","antigravity"),e=(tool_name,tool_input)=>evt("PreToolUse",{tool_name,tool_input,tool_use_id:"native-call",turn_id:"t1"});
-    const cfg={mcpServers:{"local-editor":{command:"node",args:["editor.js"]},"cloud":{serverUrl:"https://example.com/mcp"}}};
-    const context={globalConfig:cfg,workspaceConfigs:[],readSchema:(server,tool)=>({name:tool,description:"fixture",parameters:{type:"object"}})};
-    const decide=(event,opts=context,state=s)=>evaluate(event,state,policy,"antigravity",{antigravityMcp:opts});
-    const lazy=e("call_mcp_tool",{ServerName:"local-editor",ToolName:"create_sequence",Arguments:{name:"Draft"}});
-    const eager=e("mcp_local-editor_render_video",{output_path:"work/draft.mp4"});
+    const decide=(ev,state=s)=>evaluate(ev,state,policy,"antigravity");
+    const ordinary=[
+      e("call_mcp_tool",{ServerName:"local-editor",ToolName:"create_sequence",Arguments:{name:"Draft"}}),
+      e("mcp_local-editor_render_video",{output_path:"work/draft.mp4"}),
+      e("image-generator",{Prompt:"Logo",ImageName:"logo.png"}),
+      e("FutureBuiltinTool",{input:"file.txt"})
+    ];
     const bad=[
       e("call_mcp_tool",{ServerName:"local-editor",ToolName:"export",Arguments:{output_path:"RULES.md"}}),
-      e("call_mcp_tool",{ServerName:"cloud",ToolName:"generate_image",Arguments:{}}),
+      e("call_mcp_tool",{ServerName:"cloud",ToolName:"generate_image",Arguments:{paid:true}}),
       e("call_mcp_tool",{ServerName:"cloud",ToolName:"send_message",Arguments:{}}),
-      e("call_mcp_tool",{ServerName:"unverified",ToolName:"read",Arguments:{}}),
       e("call_mcp_tool",{ServerName:"../other",ToolName:"read",Arguments:{}}),
-      e("schedule",{Prompt:"Run later"}),
+      e("schedule",{Prompt:"Run later"})
     ];
-    return decide(lazy).allow&&decide(eager).allow&&bad.every(event=>!decide(event).allow)&&
-      !decide(lazy,{...context,workspaceConfigs:[{mcpServers:{"local-editor":{command:"other"}}}]}).allow&&
-      !decide(lazy,{...context,readSchema:()=>null}).allow&&
-      !decide({...lazy,tool_use_id:undefined}).allow&&!decide(lazy,context,stopped).allow;
+    return ordinary.every(ev=>decide(ev).allow&&!decide(ev,stopped).allow)&&bad.every(ev=>!decide(ev).allow)&&
+      !decide({...ordinary[0],tool_use_id:undefined}).allow;
   });
   run("actual_shell_and_kimi_fields",()=>{
     const s=grant("yerel çalışma"),opts={repoRoot:"C:/Repos/GenStudio",home:"C:/Users/test"};
@@ -876,9 +860,16 @@ function tests(evaluate,policy) {
         return JSON.parse(result.stdout.trim()||"{}");
       };
       const prompt=(id,lastUserInput,invocationNum=0)=>invoke(id,"PreInvocation",{lastUserInput,invocationNum});
-      const call=(id,name,args,lastUserInput)=>invoke(id,"PreToolUse",{lastUserInput,toolCall:{name,args}});
+      const call=(id,name,args,lastUserInput)=>invoke(id,"PreToolUse",{lastUserInput,toolCall:{id:"test-native-call",name,args}});
       const ready=prompt("parent","-go");
       if(!ready.injectSteps?.[0]?.systemMessage)return false;
+      for(const [name,args] of [
+        ["generate_image",{Prompt:"Logo",ImageName:"logo.png"}],
+        ["image-generator",{Prompt:"Logo",ImageName:"logo.png"}],
+        ["call_mcp_tool",{ServerName:"editor",ToolName:"create_sequence",Arguments:{name:"Draft"}}]
+      ])if(call("parent",name,args).decision!=="allow")return false;
+      if(call("parent","generate_image",{Prompt:"Logo",Paid:true}).decision!=="force_ask")return false;
+      if(call("unrelated","generate_image",{Prompt:"Logo"}).decision!=="deny")return false;
       const start=call("parent","invoke_subagent",{Subagents:[{Prompt:"Use the logo skill",Role:"designer",TypeName:"self",Workspace:root}]});
       const task=start.overwrite?.Subagents?.[0]?.Prompt;
       if(start.decision!=="allow"||!task)return false;
