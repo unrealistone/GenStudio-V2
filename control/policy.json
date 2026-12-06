@@ -207,7 +207,8 @@
         "rooted_paths_and_reads",
         "internal_child_messages",
         "real_platform_tool_protocol",
-        "actual_shell_and_kimi_fields"
+        "actual_shell_and_kimi_fields",
+        "mixed_cli_read_stages"
       ]
     },
     "2": {

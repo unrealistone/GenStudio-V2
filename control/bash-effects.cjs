@@ -37,8 +37,9 @@ function tokenize(s){
   const out=[];let q="",text="",pieces=[],active=false;
   const part=()=>{if(text){pieces.push([text,q!=="'"]);text=""}};
   const word=()=>{part();if(active){out.push({pieces});pieces=[];active=false}};
-  const op=v=>{word();out.push({op:v})};
-  for(let i=0;i<s.length;i++){
+  let i=0;
+  const op=v=>{word();out.push({op:v,at:i})};
+  for(;i<s.length;i++){
     const c=s[i],n=s[i+1];
     if(q){
       if(c===q){part();q="";continue}
@@ -171,12 +172,33 @@ function inspectBash(s,checks,cwd="",environment={}){
     }
     return unknown()
   }
-  let segment=[],uncertain=false;
-  for(const t of [...tokens,{op:";"}]){
+  let segment=[],start=0,uncertain=false;
+  for(const t of [...tokens,{op:";",at:s.length}]){
     if(!t.op||![";","&&","||","|","|&","&"].includes(t.op)){segment.push(t);continue}
     if(t.op==="&")return {handled:true,reason:"Oturum dışı arka plan işlemi için özel onay gerekli."};
-    if(segment.length){const r=command(segment);if(r.reason)return r;if(!r.handled)uncertain=true}
-    segment=[]
+    if(segment.length){
+      const r=command(segment);
+      if(r.reason)return r;
+      if(!r.handled){
+        // Do not combine an unrelated read path with an unknown CLI stage.
+        // Keep full-command fallback for opaque interpreters and unresolved
+        // variables, whose effects are not captured by this simple parser.
+        const part=s.slice(start,t.at);
+        const args=segment.filter(x=>!x.op).map(x=>resolve(x,vars));
+        const exe=base(args[0]?.value??"");
+        const dynamic=/^(?:python(?:[23](?:\.\d+)?)?|py|node|bash|sh|pwsh|powershell|eval|exec|source|\.|nohup|disown|setsid|start-job|start-process)$/.test(exe);
+        if(typeof checks.legacyBash!=="function"||!args.length||args.some(x=>x.missing)||dynamic||/^[A-Za-z_]\w*=/.test(args[0].value)){
+          uncertain=true;
+        }else{
+          const quote=x=>/^[a-zA-Z0-9_./:=@+-]+$/.test(x)?x:JSON.stringify(x);
+          const resolved=segment.map(x=>x.op??quote(resolve(x,vars).value)).join(" ");
+          const prefix=current&&sensitive(".")?"cd "+quote(current)+"; ":"";
+          const reason=checks.legacyBash(prefix+part)||checks.legacyBash(prefix+resolved);
+          if(reason)return {handled:true,reason};
+        }
+      }
+    }
+    segment=[];start=t.at+t.op.length;
   }
   return uncertain?unknown():normal()
 }

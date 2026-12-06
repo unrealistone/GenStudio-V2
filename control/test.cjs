@@ -432,6 +432,30 @@ function tests(evaluate,policy) {
       !evaluate(e,stopped,policy,"antigravity").allow&&
       !evaluate({...e,tool_input:{...e.tool_input,AllowOverage:true}},s,policy,"antigravity").allow;
   });
+  run("mixed_cli_read_stages",()=>{
+    const cwd="C:/Repos/GenStudio",options={repoRoot:cwd,home:"C:/Users/ayata"},s=grant("yerel çalışma");
+    const check=command=>evaluate(evt("PreToolUse",{tool_name:"Bash",tool_input:{command},cwd}),s,policy,"claude",options);
+    const good=[
+  "ls \"C:/Users/ayata/.claude/skills\" | tr '\\n' ' '; echo; ls \"C:/Users/ayata/.claude/skills/hyperframes\" 2>&1 | head -3; echo ---NPM; npm view hyperframes name version license repository.url dist.unpackedSize engines 2>&1 | head -20; echo ---PW; npm view playwright-core version license 2>&1 | head -5; echo ---CHROME; ls \"C:/Program Files/Google/Chrome/Application/chrome.exe\"",
+  "ls .claude/skills; npm view playwright-core version 2>&1",
+  "cat RULES.md; custom-cli --version > work/version.txt",
+  "cat RULES.md; custom-cli --version >&2",
+  "cat RULES.md; custom-cli --version 2>&-",
+  "cat brands/unrealistone/BRAND.md; npm view hyperframes 2>&1",
+  "cat RULES.md; custom-cli --version &> work/version.txt"
+];
+    const bad=[
+  "ls \"C:/Users/ayata/.claude/skills\" | tr '\\n' ' '; echo; ls \"C:/Users/ayata/.claude/skills/hyperframes\" 2>&1 | head -3; echo ---NPM; npm view hyperframes name version license repository.url dist.unpackedSize engines 2>&1 | head -20; echo ---PW; npm view playwright-core version license 2>&1 | head -5; echo ---CHROME; ls \"C:/Program Files/Google/Chrome/Application/chrome.exe\"; echo x > RULES.md",
+  "ls .claude/skills; npm view playwright-core > RULES.md",
+  "cat RULES.md; custom-cli --version >&RULES.md",
+  "SK=\"C:/Users/ayata/.claude/skills\"; rg --pre evil \"$SK\"",
+  "cat RULES.md; node -e \"require('fs').writeFileSync('RULES.md','x')\"",
+  "cat RULES.md; custom-cli --output=RULES.md",
+  "cd .claude; git config --local core.editor x"
+];
+    return good.every(x=>check(x).allow)&&bad.every(x=>!check(x).allow)&&
+      !evaluate(evt("PreToolUse",{tool_name:"Bash",tool_input:{command:good[0]},cwd}),stopped,policy,"claude",options).allow;
+  });
   run("reported_bash_workflows",()=>{
     const pre='SK="C:/Users/ayata/.claude/skills/logo-design/scripts"; ';
     const cases=[pre+'python "$SK/search_library.py" --query "arch" | head',

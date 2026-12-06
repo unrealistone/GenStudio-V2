@@ -281,7 +281,7 @@ function isPersistentPath(p, policy) {
 function explicitPersistentShellWrite(command, policy) {
   const normalized = command.replace(/\\/g, "/");
   if (/\bwiki\.py["']?\s+index(?:\s|$)/i.test(normalized)) return true;
-  const mutates = /\b(?:Set-Content|Add-Content|Out-File|New-Item|Remove-Item|Move-Item|Copy-Item|mkdir|rmdir|rm|mv|cp|del|ren|writeFileSync|writeFile|write_text|write_bytes|unlink)\b|>{1,2}(?!=)/i.test(normalized);
+  const mutates = /\b(?:Set-Content|Add-Content|Out-File|New-Item|Remove-Item|Move-Item|Copy-Item|mkdir|rmdir|rm|mv|cp|del|ren|writeFileSync|writeFile|write_text|write_bytes|unlink)\b|(?<!>)>{1,2}(?![=>]|&(?:\d+|-)(?=$|[\s;|&)]))/i.test(normalized);
   if (!mutates) return false;
   const tokens = normalized.toLowerCase().split(/["'\s;|()<>=]+/).flatMap(s=>s.split("/"));
   return tokens.includes("brands") || tokens.includes("playbooks") || tokens.includes("knowledge") || tokens.includes("wiki") ||
@@ -309,7 +309,7 @@ function legacyShellViolation(command, scopes, policy, shellName) {
     return "Skill çıktısının korunan veya kalıcı kayıt hedefine yazılması için özel onay gerekli.";
   const repoCheck = /^(?:node(?:\.exe)?\s+(?:\.\/)?control\/(?:test|sync-rules)\.cjs|git\s+(?:status(?:\s+(?:-sb|--short))?|diff(?:\s+--stat)?|log(?:\s+-1)?(?:\s+--oneline)?))$/i.test(normalized.trim());
   if (repoCheck || isLiteralReadCommand(command)) return null;
-  const mutation=/\b(?:writeFileSync|writeFile|write_text|write_bytes|WriteAllText|WriteAllBytes|Set-Content|Add-Content|Out-File|New-Item|Remove-Item|Move-Item|Copy-Item|mkdir|rmdir|rm|mv|cp|del|ren|unlink|chmod|chown|tee|truncate|Set-Item|Set-Variable|Invoke-Expression|iex|eval|exec|apply_patch|git\s+(?:config|checkout|switch|reset|clean|add|commit|push|pull|merge|rebase))\b|(?:^|\s)(?:--out(?:put)?(?:-dir|-file)?|--dest(?:ination)?|-o)(?:\s|=)|>{1,2}(?!=)|\bopen\s*\([^\r\n]*?['"][wax][b+t]*['"]|(?:^|\s)sed\s+[^\r\n]*?(?:-i|--in-place)|\bfind\b[^\r\n]*?(?:-delete|-exec|-fprint)|\b(?:rg|grep)\b[^\r\n]*?(?:--pre(?:=|\s)|--exec(?:=|\s))|\.(?:Delete|Replace|MoveTo|CopyTo|WriteAllText|WriteAllBytes|Create|AppendText|SetLength)\s*\(/i.test(normalized);
+  const mutation=/\b(?:writeFileSync|writeFile|write_text|write_bytes|WriteAllText|WriteAllBytes|Set-Content|Add-Content|Out-File|New-Item|Remove-Item|Move-Item|Copy-Item|mkdir|rmdir|rm|mv|cp|del|ren|unlink|chmod|chown|tee|truncate|Set-Item|Set-Variable|Invoke-Expression|iex|eval|exec|apply_patch|git\s+(?:config|checkout|switch|reset|clean|add|commit|push|pull|merge|rebase))\b|(?:^|\s)(?:--out(?:put)?(?:-dir|-file)?|--dest(?:ination)?|-o)(?:\s|=)|(?<!>)>{1,2}(?![=>]|&(?:\d+|-)(?=$|[\s;|&)]))|\bopen\s*\([^\r\n]*?['"][wax][b+t]*['"]|(?:^|\s)sed\s+[^\r\n]*?(?:-i|--in-place)|\bfind\b[^\r\n]*?(?:-delete|-exec|-fprint)|\b(?:rg|grep)\b[^\r\n]*?(?:--pre(?:=|\s)|--exec(?:=|\s))|\.(?:Delete|Replace|MoveTo|CopyTo|WriteAllText|WriteAllBytes|Create|AppendText|SetLength)\s*\(/i.test(normalized);
   if(mutation)for (const item of policy.protected) {
     const escaped = item.split(".").join("\\.");
     if (new RegExp("(?:^|[^a-z0-9_.-])" + escaped + "(?:$|[^a-z0-9_.-])", "i").test(normalized))
@@ -349,7 +349,8 @@ function explicitShellViolation(command, scopes, policy, shellName, cwd, environ
     unresolved:p=>!!targets&&!targets.paths(p).length,
     protected:p=>targets?targets.protected(p):matchesProtected(pathParts(p),policy.protected),
     persistent:p=>!scopes.includes("memory")&&(targets?targets.persistent(p):isPersistentPath(p,policy)),
-    legacy:part=>legacyShellViolation(part,scopes,policy,"PowerShell")
+    legacy:part=>legacyShellViolation(part,scopes,policy,"PowerShell"),
+    legacyBash:part=>legacyShellViolation(part,scopes,policy,shellName)
   };
   if (ps) {
     const result=inspectPowerShell(command,checks,cwd,environment);
