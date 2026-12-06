@@ -1,5 +1,5 @@
 {
-  "version": 4,
+  "version": 5,
   "scopes": {
     "dosya okuma": "read",
     "web araştırması": "web",
@@ -207,7 +207,9 @@
         "native_provenance_no_override",
         "provider_subagent_lifecycle",
         "rooted_paths_and_reads",
-        "internal_child_messages"
+        "internal_child_messages",
+        "real_platform_tool_protocol",
+        "actual_shell_and_kimi_fields"
       ]
     },
     "2": {

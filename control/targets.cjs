@@ -48,9 +48,9 @@ function makeTargets({root="",cwd="",home="",brain="",canonical}={}){
       // remain protected even when outside GenStudio.
       const unwrapped=v.replace(/\/\.claude\/worktrees\/[a-z0-9_-][a-z0-9_.-]*\//gi,"/");
       const seg=unwrapped.split("/");
-      if(seg.some(x=>["rules.md","agents.md","claude.md",".git",".claude",".codex",".genstudio"].includes(x)))return true;
-      if(/(?:^|\/)\.agents\/(?:hooks\.json|rules)(?:\/|$)/.test(unwrapped))return true;
-      if(/(?:^|\/)\.gemini\/(?:config|antigravity(?:-cli|-ide)?\/(?:settings\.json|config|skills|rules|hooks\.json))(?:\/|$)/.test(unwrapped)||/(?:^|\/)\.kimi-code\/(?:config\.toml|skills)(?:\/|$)/.test(unwrapped))return true;
+      if(seg.some(x=>["rules.md","agents.md","claude.md",".git",".claude",".claude.json",".mcp.json",".codex",".genstudio"].includes(x)))return true;
+      if(/(?:^|\/)\.agents\/(?:hooks\.json|mcp_config\.json|rules)(?:\/|$)/.test(unwrapped))return true;
+      if(/(?:^|\/)\.gemini\/(?:config|antigravity(?:-cli|-ide)?\/(?:settings\.json|config|skills|rules|hooks\.json))(?:\/|$)/.test(unwrapped)||/(?:^|\/)\.kimi-code\/(?:config\.toml|mcp\.json|skills)(?:\/|$)/.test(unwrapped))return true;
       if(h&&inside(v,h+"/.config")&&/(?:^|\/)(?:claude|codex|antigravity|kimi)(?:\/|$)/.test(v))return true;
       return rel==="control"||rel?.startsWith("control/")===true;
     })

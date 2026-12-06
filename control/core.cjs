@@ -1,6 +1,6 @@
 const { inspectPowerShell } = require("./powershell-effects.cjs");
-const { inspectBash } = require("./bash-effects.cjs");
-const { nativeRegistered, explicitEffect } = require("./native-effects.cjs");
+const { inspectBash, gitRead } = require("./bash-effects.cjs");
+const { nativeRegistered, explicitEffect, antigravityMcp } = require("./native-effects.cjs");
 const { makeTargets }=require("./targets.cjs");
 const { verifiedCost }=require("./costs.cjs");
 
@@ -365,6 +365,7 @@ function explicitShellViolation(command, scopes, policy, shellName, cwd, environ
     /\$env:[a-z_]/i.test(command);
   const checks={
     rooted:!!targets,
+    gitRead,
     rootTarget:p=>!!targets&&targets.isRoot(p),
     unresolved:p=>!!targets&&!targets.paths(p).length,
     protected:p=>targets?targets.protected(p):matchesProtected(pathParts(p),policy.protected),
@@ -412,7 +413,7 @@ function evaluate(event, state, policy, platform, options={}) {
     return deny("Yapılandırma yeniden yüklenmedi; onaylı değişiklik için oturumu yeniden başlat.");
   }
   if (type === "Stop") {
-    const msg = event.last_assistant_message;
+    const msg = event.last_assistant_message ?? (platform==="kimi"?event.response_text:undefined);
     const directive = parseScopeDirective(msg, policy);
     const completed = isTaskCompleted(msg);
     if (!state.active) {
@@ -464,28 +465,30 @@ function evaluate(event, state, policy, platform, options={}) {
   // Only a provider-recorded child of this active task can receive
   // internal task messages. External targets still require user approval.
   if(category==="message"){
-    const to=input.to??input.recipient??input.agent_id??input.id??input.target;
-    if(typeof to==="string"&&Object.hasOwn(state.active.children??{},to))category="delegate";
+    const to=input.to??input.recipient??input.Recipient??input.agent_id??input.id??input.target;
+    if(typeof to==="string"&&(Object.hasOwn(state.active.children??{},to)||options.internalRecipient===to))category="delegate";
   }
+  const agMcp=platform==="antigravity"?antigravityMcp({...event,tool_name:name,tool_input:input},options.antigravityMcp):null;
   const includedImage=platform==="antigravity"&&name==="generate_image"&&
     typeof event.tool_use_id==="string"&&event.tool_use_id&&
     verifiedCost(options.costRecords,"antigravity-native","generate_image",options.now);
   if(category==="metered"){
-    if(!includedImage)return ask("Görsel üretim maliyeti doğrulanmalı. Antigravity yerleşik generate_image için mevcut kota ve AI Credit Overages = Never (API faturası yok) doğrulanmadan üretme; harici API için ayrıca gerçek sıfır maliyet doğrulaması gerekir.");
+    if(!includedImage)return ask("Görsel üretim maliyeti doğrulanmalı. Yalnız mevcut kotaya dahilse ve AI Credit Overages = Never (API faturası yok) ise onayla. Her görselde sormamak için kullanıcı terminalinde node control/costs.cjs --confirm-antigravity çalıştırılabilir.");
     if(typeof input.ImageName!=="string"||!input.ImageName.trim()||input.ImageName.length>128||/[\\/:*?"<>|\x00-\x1f]/.test(input.ImageName)||input.ImageName.includes("..")||/[. ]$/.test(input.ImageName)||(/\.[^.]+$/.test(input.ImageName)&&!/\.(?:png|jpe?g|webp|gif|bmp|tiff?)$/i.test(input.ImageName)))return ask("Görsel çıktı adı doğrulanamadı.");
     if(Object.keys(input).some(k=>!["Prompt","ImageName","ImagePaths"].includes(k)))return ask("Görsel üretim girdileri doğrulanamadı.");
     category="work";
   }
   if(category&&!(scopes.includes(category) || (category === "read" && scopes.includes("work")))) return ask("Bu özel işlem için açık onay gerekiyor.");
+  if(name==="schedule")return ask("Zamanlanmış/tekrarlı görev ayrı onay gerektirir.");
   const shell=["Bash","PowerShell","exec_command","shell_command","run_command","Shell"].includes(name);
   if(!shell&&browserTool(name,policy)===null&&!policy.directWrites.includes(name)&&category!=="delegate"&&!includedImage){
-    const effect=explicitEffect(name,input,{
+    const effect=explicitEffect(agMcp?agMcp.tool:name,agMcp?agMcp.args:input,{
       protected:protectedTarget,
       persistent:p=>!scopes.includes("memory")&&persistentTarget(p)
-    },category);
+    },category,!!agMcp?.local);
     if(effect)return ask(effect);
   }
-  if(!category&&!nativeRegistered(event,platform))return ask("Aracın kaynağı veya yetkisi doğrulanamadı: "+name);
+  if(!category&&!agMcp&&!nativeRegistered(event,platform))return ask("Aracın kaynağı veya yetkisi doğrulanamadı: "+name);
   const browser=browserTool(name,policy);
   if(browser!==null){
     const violation=browserViolation(browser,input,policy);
@@ -495,7 +498,7 @@ function evaluate(event, state, policy, platform, options={}) {
   if (["Bash", "PowerShell", "exec_command", "shell_command", "run_command", "Shell"].includes(name)) {
     if (input.dangerouslyDisableSandbox === true || input.sandbox_permissions === "require_escalated") return ask("Sandbox dışı komut için açık onay gerekli; platform kısıtları geçerlidir.");
     if (input.BypassSandbox === true) return ask("Sandbox dışı erişim için platform onayı gerekli; web araştırması yetkisiyle ilgisi yok. Kullanıcıya belirtilen proje klasörü ve işlem için onay sun.");
-    const violation = explicitShellViolation(input.command ?? input.CommandLine ?? event.command, scopes, policy, name, input.cwd ?? input.workdir ?? input.WorkingDirectory ?? event.cwd, options.environment,targets);
+    const violation = explicitShellViolation(input.command ?? input.CommandLine ?? event.command, scopes, policy, name, cwd, options.environment,targets);
     if (violation) return violation === "Komut doğrulanamadı." ? deny(violation) : ask(violation);
   }
   if (policy.directWrites.includes(name)) {

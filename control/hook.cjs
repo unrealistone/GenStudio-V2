@@ -130,7 +130,33 @@ try {
     const cost=readJson(path.join(os.homedir(),".genstudio","verified-costs.json"));
     if(cost?.schemaVersion===1&&Array.isArray(cost.records))costRecords=cost.records;
   }
-  const verdict=evaluate(event,state,policy,platform,{environment:process.env,repoRoot:root,home:os.homedir(),brain:process.env.GENSTUDIO_BRAIN_PATH,canonical,costRecords});
+  let mcpContext,internalRecipient;
+  if(platform==="antigravity"&&event.hook_event_name==="PreToolUse"&&state?.active){
+    if(event.tool_name==="call_mcp_tool"||event.tool_name?.startsWith("mcp_")){
+      const gemini=path.join(os.homedir(),".gemini");
+      const workspacePaths=Array.isArray(rawEvent.workspacePaths)?rawEvent.workspacePaths.filter(p=>typeof p==="string"&&path.isAbsolute(p)):[];
+      // A project definition can shadow a user-installed server; do not
+      // claim user provenance in that case. Only read configuration and
+      // schema metadata; no credentials or config contents leave the hook.
+      const roots=[...new Set([root,...workspacePaths])];
+      const globalConfig=readJson(path.join(gemini,"config","mcp_config.json"));
+      const workspaceConfigs=roots.map(r=>readJson(path.join(r,".agents","mcp_config.json")));
+      const transcript=String(rawEvent.transcriptPath??"").replace(/\\/g,"/").toLowerCase();
+      const dataRoots=["antigravity","antigravity-cli","antigravity-ide"];
+      const actual=dataRoots.find(a=>transcript.includes("/.gemini/"+a+"/brain/"));
+      mcpContext={globalConfig,workspaceConfigs,readSchema:(server,tool)=>{
+        if(!actual)return null;
+        const p=path.join(gemini,actual,"mcp",server,tool+".json");
+        // Some IDE versions use the App cache.
+        return readJson(p)??(actual==="antigravity-ide"?readJson(path.join(gemini,"antigravity","mcp",server,tool+".json")):null);
+      }};
+    }
+    if(event.tool_name==="send_message"){
+      const to=event.tool_input?.Recipient;
+      if(typeof to==="string"&&to.trim()&&delegationControl.sameTask(stateKey,hash(platform+"\0"+sessionRoot+"\0"+to),fingerprint,io))internalRecipient=to;
+    }
+  }
+  const verdict=evaluate(event,state,policy,platform,{environment:process.env,repoRoot:root,home:os.homedir(),brain:process.env.GENSTUDIO_BRAIN_PATH,canonical,costRecords,antigravityMcp:mcpContext,internalRecipient});
   if(platform==="antigravity"&&verdict.context==="granted")grantId=randomId();
   const type=event.hook_event_name;
   const route=approvalRoute(event,verdict,platform);

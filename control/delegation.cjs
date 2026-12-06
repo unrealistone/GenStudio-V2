@@ -48,4 +48,21 @@ function claim(prompt,childKey,fingerprint,io){
   return {link:{parentKey:t.parentKey,parentGrant:t.parentGrant,promptHash:t.promptHash},scopes};
 }
 function samePrompt(link,prompt,io){return !prompt||io.hash(normalize(prompt))===link.promptHash}
-module.exports={issue,claim,live,hasTicket,samePrompt};
+function rootGrant(key,fingerprint,io){
+  const seen=new Set();
+  while(HEX.test(key??"")&&!seen.has(key)){
+    seen.add(key);
+    const r=io.readSession(key);
+    if(!r||r.fingerprint!==fingerprint||r.namespace!==io.namespace||!HEX.test(r.grantId??"")||!r.state?.active)return null;
+    if(!r.delegation)return key+":"+r.grantId;
+    const parent=io.readSession(r.delegation.parentKey);
+    if(!parent||parent.grantId!==r.delegation.parentGrant)return null;
+    key=r.delegation.parentKey;
+  }
+  return null;
+}
+function sameTask(a,b,fingerprint,io){
+  const x=rootGrant(a,fingerprint,io),y=rootGrant(b,fingerprint,io);
+  return !!x&&x===y&&a!==b;
+}
+module.exports={issue,claim,live,hasTicket,samePrompt,sameTask};

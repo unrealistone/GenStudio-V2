@@ -88,3 +88,12 @@ Karışık asset klasörleri bütünlük açısından kontrol edilir. Tam ekran 
 ## Güncel alt görev ve araç sınırları
 
 Alt görev bileti tek kullanımlıktır; bekleme süresiyle değil, ana görevin halen geçerli olup olmadığıyla sona erer. Döngüsel yetki zincirleri reddedilir. Başka çalışma alanına geçiş mevcut doğrulamaya tabidir. Antigravity dış MCP sarmalayıcısının çağrı kimliği alttaki sunucunun güvenilirliğini kanıtlamaz. Tanınmayan harici kaynak için doğrulama/özel onay gerekebilir. Envanter betiğinin değişmesi tek başına mevcut izni kapatmaz; yetki politikası veya denetim mantığı değişirse eski izin yeniden kullanılamaz. Eşzamanlı ayrı süreçler ve sağlayıcı hook olayları gerçek uygulamada ayrıca test edilmelidir.
+
+
+## Güncel v5: platformun gerçek çağrısı
+
+Antigravity `call_mcp_tool` içindeki ServerName, ToolName ve Arguments ile doğrudan `mcp_<server>_<tool>` çağrısı ayrı bir kapalı araç listesine takılmaz. Kullanıcı düzeyindeki gerçek MCP konfigürasyonu ve sağlayıcının keşfettiği tool şemasıyla doğrulanır; proje çakışması, eksik şema veya doğrulanmamış kaynakta özel onay korunur. Bu kaynak doğrulaması maliyet garantisi değildir; ücretli üretim, dış iletişim ve korunan hedefler ayrıca kontrol edilir. Aynı görev zincirindeki aktif Antigravity ajanlarının doğrulanmış konuşma kimliğine mesaj iletimi normal iç koordinasyondur. Bilinmeyen hedefe mesaj özel onaydır. Normal platform izinleri kaldırılmaz.
+
+Yerleşik görsel üretim mevcut kotaya dahilse, kullanıcı **AI Credit Overages=Never** ve ücretli API/PAYG kullanılmadığını doğruladıktan sonra kendi terminalinde `node control/costs.cjs --confirm-antigravity` çalıştırarak bunu bir kez kaydedebilir. Bu komut hesap ayarını değiştirmez, ağ isteği yapmaz ve ücretli çağrı başlatmaz. Geçerli kayıt varken `generate_image` normal görev içinde tekrar GenStudio maliyet onayı istemez. Hesap ayarına erişilemediğinde kendiliğinden doğrulanmış sayılmaz. Kimi'nin Stop olayındaki response_text alanı ve PowerShell/Git salt okuma komutları düzeltilmiştir. 
+
+Resmî arayüzler: https://antigravity.google/docs/hooks/ , https://antigravity.google/docs/mcp/ , https://antigravity.google/docs/plans/ , https://moonshotai.github.io/kimi-code/en/customization/hooks .

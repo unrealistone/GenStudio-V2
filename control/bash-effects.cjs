@@ -169,4 +169,4 @@ function inspectBash(s,checks,cwd="",environment={}){
   }
   return uncertain?unknown():normal()
 }
-module.exports={inspectBash};
+module.exports={inspectBash,gitRead};

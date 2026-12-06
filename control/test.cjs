@@ -517,6 +517,38 @@ function tests(evaluate,policy) {
     const dec=(ev,records)=>evaluate(ev,s,policy,"antigravity",{costRecords:records,now});
     return dec(e,[record]).allow&&!dec(e,[]).allow&&!dec(e,[{...record,userApproved:false}]).allow&&!dec(e,[{...record,validUntil:"2026-12-06T11:00:00Z"}]).allow&&!dec({...e,tool_use_id:undefined},[record]).allow&&!dec({...e,tool_input:{...e.tool_input,ImageName:"../RULES.md"}},[record]).allow&&!dec({...e,tool_name:"mcp__image_generator__generate_image"},[record]).allow&&!evaluate(e,stopped,policy,"antigravity",{costRecords:[record],now}).allow;
   });
+  run("real_platform_tool_protocol",()=>{
+    const s=grant("yerel çalışma","antigravity"),e=(tool_name,tool_input)=>evt("PreToolUse",{tool_name,tool_input,tool_use_id:"native-call",turn_id:"t1"});
+    const cfg={mcpServers:{"local-editor":{command:"node",args:["editor.js"]},"cloud":{serverUrl:"https://example.com/mcp"}}};
+    const context={globalConfig:cfg,workspaceConfigs:[],readSchema:(server,tool)=>({name:tool,description:"fixture",parameters:{type:"object"}})};
+    const decide=(event,opts=context,state=s)=>evaluate(event,state,policy,"antigravity",{antigravityMcp:opts});
+    const lazy=e("call_mcp_tool",{ServerName:"local-editor",ToolName:"create_sequence",Arguments:{name:"Draft"}});
+    const eager=e("mcp_local-editor_render_video",{output_path:"work/draft.mp4"});
+    const bad=[
+      e("call_mcp_tool",{ServerName:"local-editor",ToolName:"export",Arguments:{output_path:"RULES.md"}}),
+      e("call_mcp_tool",{ServerName:"cloud",ToolName:"generate_image",Arguments:{}}),
+      e("call_mcp_tool",{ServerName:"cloud",ToolName:"send_message",Arguments:{}}),
+      e("call_mcp_tool",{ServerName:"unverified",ToolName:"read",Arguments:{}}),
+      e("call_mcp_tool",{ServerName:"../other",ToolName:"read",Arguments:{}}),
+      e("schedule",{Prompt:"Run later"}),
+    ];
+    return decide(lazy).allow&&decide(eager).allow&&bad.every(event=>!decide(event).allow)&&
+      !decide(lazy,{...context,workspaceConfigs:[{mcpServers:{"local-editor":{command:"other"}}}]}).allow&&
+      !decide(lazy,{...context,readSchema:()=>null}).allow&&
+      !decide({...lazy,tool_use_id:undefined}).allow&&!decide(lazy,context,stopped).allow;
+  });
+  run("actual_shell_and_kimi_fields",()=>{
+    const s=grant("yerel çalışma"),opts={repoRoot:"C:/Repos/GenStudio",home:"C:/Users/test"};
+    const command="git -C C:/Repos/GenStudio diff HEAD -- control/policy.json .claude/settings.json";
+    const dec=(tool_name,cmd)=>evaluate(evt("PreToolUse",{tool_name,tool_input:{command:cmd},cwd:opts.repoRoot}),s,policy,"claude",opts);
+    const kimi=grant("yerel çalışma","kimi");
+    return dec("PowerShell",command).allow&&dec("Bash",command).allow&&
+      !dec("PowerShell",command+" --output=RULES.md").allow&&
+      evaluate(evt("PreToolUse",{tool_name:"FutureBuiltin",tool_call_id:"native-id",tool_input:{}}),kimi,policy,"kimi").allow&&
+      !evaluate(evt("Stop",{response_text:"Görev durumu: tamamlandı"}),kimi,policy,"kimi").state.active&&
+      !evaluate(evt("PreToolUse",{tool_name:"Write",tool_input:{file_path:"C:/Users/test/.claude.json"}}),s,policy,"claude",opts).allow&&
+      !evaluate(evt("PreToolUse",{tool_name:"Write",tool_input:{file_path:".agents/mcp_config.json"}}),s,policy,"claude",opts).allow;
+  });
   run("safe_repo_checks",()=>call(grant("yerel çalışma"),"Bash",{command:"node control/test.cjs"})&&call(grant("yerel çalışma"),"Bash",{command:"node control/sync-rules.cjs"})&&!call(grant("yerel çalışma"),"Bash",{command:"node control/sync-rules.cjs --write"}));
   run("clarification_without_go",()=>call(stopped,"AskUserQuestion")&&call(stopped,"ask_question")&&!call(stopped,"Write",{file_path:"x"}));
   run("multiple_calls",()=>{const s=grant("yerel çalışma");return call(s,"Bash")&&call(s,"Read")&&call(s,"Write",{file_path:"work/output.js"})});
