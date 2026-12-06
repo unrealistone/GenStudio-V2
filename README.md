@@ -1,6 +1,6 @@
 # GenStudio
 
-Modelden, platformdan, cihazdan ve NLE MCP'lerinden bağımsız profesyonel yapay zekâ video prodüksiyon sistemi.
+Modelden, platformdan, cihazdan ve NLE ve MCP'ye zorunlu olarak bağımlı olmayan profesyonel yapay zekâ video prodüksiyon sistemi.
 
 ## Hızlı Başlangıç (Herhangi Bir PC veya Bulut)
 ```bash

@@ -11,6 +11,7 @@ function nativeRegistered(event,platform){
     return platform==="claude"&&obj(m)&&typeof m.name==="string"&&m.name.trim()&&
       ["user","local","managed","enterprise","claudeai"].includes(m.source)
   }
+  if(platform==="antigravity"&&(name==="call_mcp_tool"||name.startsWith("mcp_")))return false;
   return typeof event.tool_use_id==="string"&&event.tool_use_id.trim()!==""
 }
 function explicitEffect(name,input,checks,category){

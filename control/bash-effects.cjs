@@ -11,6 +11,27 @@ const WRITE=new Set(["rm","rmdir","mkdir","touch","chmod","chown","unlink","tee"
 const INPUT=new Set(["--ref","--refs","--reference","--references","--input","--input-file","--input-dir","--source","--source-file","--source-dir","--font","--fonts","--asset","--assets","--template","--template-file"]);
 const OUTPUT=new Set(["--out","--output","--output-file","--output-dir","--out-dir","--dest","--destination","--save","--save-to","--target","--target-dir","--export","--export-dir","-o"]);
 const UNSAFE=/^(?:--exec|--output|--ext-diff|--textconv|--open-files-in-pager|--pre|--pre-glob|--glob-file|--pager|--no-index|--files0-from|-O|-o|-L)(?:=|$)/i;
+function gitRead(args){
+  let i=0;
+  while(i<args.length){
+    const a=args[i];
+    if(["--no-pager","--no-optional-locks","--literal-pathspecs","--no-replace-objects","--no-lazy-fetch"].includes(a)){i++;continue}
+    if(a==="-C"||a==="--git-dir"||a==="--work-tree"){if(!args[i+1])return false;i+=2;continue}
+    if(/^(?:--git-dir|--work-tree)=.+/.test(a)){i++;continue}
+    break;
+  }
+  return ["status","diff","log","show","ls-files","rev-parse","ls-tree","cat-file","blame"].includes(args[i])&&!args.slice(i+1).some(s=>UNSAFE.test(s));
+}
+function findRead(args){
+  return args.every(a=>!/^-(?:exec(?:dir)?|ok(?:dir)?|delete|fprint(?:0|f)?|fprintf|fls|files0-from|follow)$/i.test(a));
+}
+function sedRead(args){
+  // Read-only print expressions, no execution, script files or write commands.
+  let i=0;
+  while(["-n","--quiet","--silent"].includes(args[i]))i++;
+  if(args[i]==="-e")i++;
+  return /^(?:\d+(?:,\d+)?|\x24)?p$/.test(args[i]??"")&&args.slice(i+1).every(x=>!x.startsWith("-"));
+}
 function tokenize(s){
   if(typeof s!=="string"||s.length>200000)return null;
   const out=[];let q="",text="",pieces=[],active=false;
@@ -73,8 +94,8 @@ function inspectBash(s,checks,cwd="",environment={}){
   let current=slash(cwd??"");
   if(current)vars.set("PWD",current);
   const full=p=>/^(?:[a-z]:\/|\/|~(?:\/|$))/i.test(slash(p))?slash(p):current?current+"/"+slash(p):slash(p);
-  const sensitive=p=>checks.protected(p)||checks.persistent(p)||checks.protected(full(p))||checks.persistent(full(p));
-  const dest=p=>sensitive(p)||/(?:^|\/)\.\.(?:\/|$)/.test(slash(p));
+  const sensitive=p=>checks.protected(full(p))||checks.persistent(full(p));
+  const dest=p=>sensitive(p)||(checks.rooted&&checks.rootTarget(full(p)))||(!checks.rooted&&/(?:^|\/)\.\.(?:\/|$)/.test(slash(p)))||(checks.rooted&&checks.unresolved(full(p)));
   const unresolved=v=>v.missing||/[?*[\]]/.test(v.value);
   function command(items){
     let words=[];
@@ -99,7 +120,10 @@ function inspectBash(s,checks,cwd="",environment={}){
     if(["nohup","disown","setsid","start-job","start-process","eval","exec"].includes(exe))return unknown();
     if(["cd","chdir"].includes(exe)){const p=a[0]==="--"?a[1]:a[0];if(!p||values.slice(1).some(unresolved))return unknown();current=full(p);vars.set("PWD",current);return normal()}
     if(READ.has(exe)&&!a.some(x=>UNSAFE.test(x)))return normal();
-    if(exe==="git"&&["status","diff","log","show","ls-files","rev-parse"].includes(a[0])&&!a.some(x=>UNSAFE.test(x)))return normal();
+    if(exe==="git"&&gitRead(a)&&!values.some(v=>v.missing))return normal();
+    if(exe==="find"&&findRead(a))return normal();
+    if(exe==="sed"&&sedRead(a))return normal();
+    if(/^(?:python(?:[23](?:\.\d+)?)?|py)$/.test(exe)&&a[0]==="-m"&&a[1]==="json.tool"&&a.slice(2).filter(x=>!x.startsWith("-")).length<=1&&!a.slice(2).some(x=>/^--(?:output|out)/.test(x)))return normal();
     if(exe==="cp"||exe==="copy"){
       if(a.some(x=>/^--target-directory|^-t$|^-T$/.test(x))||values.slice(1).some(unresolved))return unknown();
       const pos=a.filter(x=>!x.startsWith("-")),p=pos[pos.length-1];
@@ -116,16 +140,16 @@ function inspectBash(s,checks,cwd="",environment={}){
       const script=a[i++];
       if(!script)return normal();
       if(script.startsWith("-")||values[i].missing)return unknown();
-      if(sensitive(script)&&!skill(script,exe)&&!(exe==="node"&&/^(?:\.\/)?control\/(?:test|sync-rules)\.cjs$/i.test(slash(script))&&i===a.length))return special(script);
+      if(sensitive(script)&&!skill(full(script),exe)&&!(exe==="node"&&/^(?:\.\/)?control\/(?:test|sync-rules)\.cjs$/i.test(slash(script))&&i===a.length))return special(script);
       if(/(?:^|\/)wiki\.py$/i.test(slash(script))&&a[i]==="index")return special(script+" index");
-      if(current&&sensitive("."))return special(current);
+      if(current&&sensitive(".")&&!skill(full(script),exe))return special(current);
       let role="other";
       for(;i<a.length;i++){
         let v=a[i];const m=/^(-{1,2}[a-z][a-z0-9_-]*)(?:=(.*))?$/i.exec(v);
-        if(m){role=OUTPUT.has(m[1])?"write":INPUT.has(m[1])?"read":"other";if(m[2]===undefined)continue;v=m[2]}
-        if(role==="read")continue;
+        if(m){role=OUTPUT.has(m[1])?"write":INPUT.has(m[1])?"read":/^(?:--query|--list-values|--search|--prompt|--text|--title|--name|--description|--tagline|--sector|--audience|--attributes|--competitors|--sentence|--nav|--cta)$/.test(m[1])?"text":"other";if(m[2]===undefined)continue;v=m[2]}
+        if(role==="read"||role==="text")continue;
         if((role==="write"&&dest(v))||sensitive(v))return special(v);
-        if(role==="write"&&unresolved(values[i+1]))return unknown()
+        if(role==="write"&&unresolved(values[i+1]))return {handled:true,reason:"Yazma hedefi doğrulanamadı."}
       }
       return normal()
     }
@@ -136,13 +160,13 @@ function inspectBash(s,checks,cwd="",environment={}){
     for(const p of a)if(sensitive(p))return special(p);
     return unknown()
   }
-  let segment=[];
+  let segment=[],uncertain=false;
   for(const t of [...tokens,{op:";"}]){
     if(!t.op||![";","&&","||","|","|&","&"].includes(t.op)){segment.push(t);continue}
     if(t.op==="&")return {handled:true,reason:"Oturum dışı arka plan işlemi için özel onay gerekli."};
-    if(segment.length){const r=command(segment);if(!r.handled||r.reason)return r}
+    if(segment.length){const r=command(segment);if(r.reason)return r;if(!r.handled)uncertain=true}
     segment=[]
   }
-  return normal()
+  return uncertain?unknown():normal()
 }
 module.exports={inspectBash};

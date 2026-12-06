@@ -162,13 +162,13 @@ function normalizePath(value,cwd){
 function unsafeDestination(value,ctx,checks){
   const v=slash(value);
   if(!v)return false;
-  if(v.includes("@ENV:")||/(?:^|\/)\.\.(?:\/|$)/.test(v))return true;
+  if(v.includes("@ENV:")||(!checks.rooted&&/(?:^|\/)\.\.(?:\/|$)/.test(v)))return true;
   const full=normalizePath(v,ctx.cwd);
-  return full.includes("@ENV:")||/(?:^|\/)\.\.(?:\/|$)/.test(full)||checks.protected(v)||checks.persistent(v)||checks.protected(full)||checks.persistent(full);
+  return full.includes("@ENV:")||(!checks.rooted&&/(?:^|\/)\.\.(?:\/|$)/.test(full))||(checks.rooted&&checks.unresolved(full))||checks.protected(full)||checks.persistent(full);
 }
 function sensitiveOperand(value,ctx,checks){
   const v=slash(value);
-  return checks.protected(v)||checks.persistent(v)||checks.protected(normalizePath(v,ctx.cwd))||checks.persistent(normalizePath(v,ctx.cwd));
+  const p=normalizePath(v,ctx.cwd);return checks.protected(p)||checks.persistent(p);
 }
 function protectedResult(value){
   return {handled:true,reason:"Korunan veya kalıcı kayıt hedefine yazma/değişiklik için özel onay gerekli: "+String(value).slice(0,180)};
@@ -194,20 +194,20 @@ function inspectInterpreter(exe,args,ctx,checks){
   if(i===args.length)return normal();
   const script=args[i++];
   if(script.startsWith("-"))return unknown(); // Inline code or module mode: legacy/native checks.
-  if(sensitiveOperand(script,ctx,checks)&&!skillScript(script,exe)&&!/^(?:\.\/)?control\/(?:test|sync-rules)\.cjs$/i.test(slash(script)))return protectedResult(script);
-  if(ctx.cwd&&unsafeDestination(".",ctx,checks))return protectedResult(ctx.cwd);
+  if(sensitiveOperand(script,ctx,checks)&&!skillScript(normalizePath(script,ctx.cwd),exe)&&!/^(?:\.\/)?control\/(?:test|sync-rules)\.cjs$/i.test(slash(script)))return protectedResult(script);
+  if(ctx.cwd&&unsafeDestination(".",ctx,checks)&&!skillScript(normalizePath(script,ctx.cwd),exe))return protectedResult(ctx.cwd);
   let role="other";
   for(;i<args.length;i++){
     let value=args[i];
     const option=/^(-{1,2}[a-z][a-z0-9_-]*)(?:=(.*))?$/i.exec(value);
     if(option){
       const flag=option[1].toLowerCase();
-      role=WRITE_OPTIONS.has(flag)?"write":READ_OPTIONS.has(flag)?"read":"other";
+      role=WRITE_OPTIONS.has(flag)?"write":READ_OPTIONS.has(flag)?"read":/^(?:--query|--list-values|--search|--prompt|--text|--title|--name|--description|--tagline|--sector|--audience|--attributes|--competitors|--sentence|--nav|--cta)$/.test(flag)?"text":"other";
       if(option[2]===undefined)continue;
       value=option[2];
     }
     if(role==="write"&&unsafeDestination(value,ctx,checks))return protectedResult(value);
-    if(role!=="read"&&sensitiveOperand(value,ctx,checks))return protectedResult(value);
+    if(role!=="read"&&role!=="text"&&sensitiveOperand(value,ctx,checks))return protectedResult(value);
     // Read options may reference an installed asset or an existing knowledge
     // input; this is not an implicit grant for a write destination.
   }
@@ -257,7 +257,7 @@ function inspectMutation(exe,args,ctx,checks){
   }
   if(!targets.length)return unknown();
   for(const target of targets){
-    if(unsafeDestination(target,ctx,checks))return protectedResult(target);
+    if(unsafeDestination(target,ctx,checks)||(!COPY_COMMANDS.has(exe)&&checks.rootTarget?.(normalizePath(target,ctx.cwd))))return protectedResult(target);
     // A comma-separated path list must not hide another destination.
     if(target.split(",").some(x=>unsafeDestination(x,ctx,checks)))return protectedResult(target);
   }

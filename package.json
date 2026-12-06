@@ -2,7 +2,7 @@
   "name": "genstudio",
   "version": "1.0.0",
   "private": true,
-  "description": "Device-independent, model-independent, MCP-free AI video production system.",
+  "description": "Device-independent, model-independent, AI video production system with optional native, CLI and MCP integrations.",
   "scripts": {
     "test": "node control/test.cjs",
     "sync-rules": "node control/sync-rules.cjs",

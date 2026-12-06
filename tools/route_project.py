@@ -46,7 +46,7 @@ ROUTES = {
         "tools_sequence": [
             "python tools/footage_sync.py analyze <raw_screen.mp4> <out_dir>",
             "python tools/footage_sync.py transcribe <voiceover.wav> <out_dir> --language tr",
-            "python tools/footage_sync.py sync-plan <action_log.json> <words.json> <sync_plan.json>",
+            "Prepare sync_plan.json from verified action timestamps and words.json; sync-exec is implemented, automatic sync-plan is not.",
             "python tools/preview_frames.py --video <draft.mp4> <preview_dir>",
             "python tools/audio_master.py --voice <vo.wav> --music <bgm.mp3> --out <master.wav>",
             "python tools/export_timeline.py <sync_plan.json> <exports/timeline>",
@@ -66,7 +66,7 @@ ROUTES = {
             "FFmpeg Master Assembly",
         ],
         "optional_engines": [
-            "Motionsmith (manuvegax/motionsmith, if installed locally; supports 16:9 and 9:16; otherwise ask before installing or use HyperFrames with the same asset/depth standards)",
+            "Motionsmith (manuvegax/motionsmith, if installed locally; supports 16:9 and 9:16; otherwise use an appropriate verified installed alternative or install if within the approved task and no extra charge with the same asset/depth standards)",
             "rembg (u2net CPU ONNX transparent cutouts for layered props)",
             "D3.js / Rough.js (editorial charts & hand-drawn annotations)",
             "Three.js (lightweight WebGL GPU 3D; avoid heavy Blender unless explicitly requested)",
@@ -80,7 +80,7 @@ ROUTES = {
         ],
         "tools_sequence": [
             "python tools/media_fetch.py \"<query>\" <assets_dir> --sources cleveland,wikimedia,loc --min-width 1920",
-            "python tools/asset_gate.py <assets_dir> --min-width 1920 --zoom 1.15",
+            "python tools/asset_gate.py <assets_dir> (mixed-asset integrity; check fullscreen/placement dimensions separately)",
             "python tools/preview_frames.py --images-dir <assets_dir> <preview_dir>",
             "python tools/audio_master.py --voice <vo.wav> --music <bgm.mp3> --sfx-plan <sfx.json> --out <master.wav>",
             "python tools/critic_pack.py <final.mp4> <critic_dir>",
@@ -109,7 +109,7 @@ ROUTES = {
         ],
         "tools_sequence": [
             "python tools/chroma_key.py <prop_raw.png> <prop_alpha.png> --mode green",
-            "python tools/asset_gate.py <assets_dir> --min-width 1280",
+            "python tools/asset_gate.py <assets_dir> (mixed-asset integrity; check fullscreen/placement dimensions separately)",
             "python tools/preview_frames.py --images-dir <assets_dir> <preview_dir>",
             "python tools/audio_master.py --voice <vo.wav> --music <bgm.mp3> --sfx-plan <sfx.json> --out <master.wav>",
             "python tools/critic_pack.py <final.mp4> <critic_dir>",
@@ -138,7 +138,7 @@ ROUTES = {
             "playbooks/design-craft/better-layout.md",
         ],
         "tools_sequence": [
-            "python tools/asset_gate.py <assets_dir> --min-width 1280",
+            "python tools/asset_gate.py <assets_dir> (mixed-asset integrity; check fullscreen/placement dimensions separately)",
             "python tools/preview_frames.py --video <scene_preview.mp4> <preview_dir>",
             "python tools/audio_master.py --voice <vo.wav> --music <bgm.mp3> --sfx-plan <sfx.json> --out <master.wav>",
             "python tools/critic_pack.py <final.mp4> <critic_dir>",
@@ -184,7 +184,7 @@ ROUTES = {
             "playbooks/design-craft/better-typography.md",
         ],
         "tools_sequence": [
-            "python tools/asset_gate.py <assets_dir> --min-width 1280",
+            "python tools/asset_gate.py <assets_dir> (mixed-asset integrity; check fullscreen/placement dimensions separately)",
             "python tools/preview_frames.py --video <chart_draft.mp4> <preview_dir>",
             "python tools/audio_master.py --voice <vo.wav> --music <bgm.mp3> --sfx-plan <sfx.json> --out <master.wav>",
             "python tools/critic_pack.py <final.mp4> <critic_dir>",
@@ -209,7 +209,7 @@ ROUTES = {
         ],
         "tools_sequence": [
             "python tools/media_fetch.py \"<map query>\" <assets_dir> --sources loc,wikimedia --min-width 2000",
-            "python tools/asset_gate.py <assets_dir> --min-width 1920",
+            "python tools/asset_gate.py <assets_dir> (mixed-asset integrity; check fullscreen/placement dimensions separately)",
             "python tools/preview_frames.py --images-dir <assets_dir> <preview_dir>",
             "python tools/audio_master.py --voice <vo.wav> --music <bgm.mp3> --sfx-plan <sfx.json> --out <master.wav>",
             "python tools/critic_pack.py <final.mp4> <critic_dir>",
@@ -227,7 +227,7 @@ ROUTES = {
             "FFmpeg Master Assembly",
         ],
         "optional_engines": [
-            "Motionsmith (manuvegax/motionsmith, if installed locally; supports 9:16 reel 1080x1920; otherwise ask before installing or use HyperFrames with the same asset/depth standards)",
+            "Motionsmith (manuvegax/motionsmith, if installed locally; supports 9:16 reel 1080x1920; otherwise use an appropriate verified installed alternative or install if within the approved task and no extra charge with the same asset/depth standards)",
             "rembg (u2net CPU ONNX transparent cutouts for layered props)",
             "D3.js / MapLibre GL (data charts or maps when topic needs them)",
             "Auto-Editor (tight vertical pacing)",
@@ -387,6 +387,8 @@ def main() -> None:
         "aspect": args.aspect,
         "primary_engines": route["primary_engines"],
         "optional_engines": route["optional_engines"],
+        "selection_note": "Advisory candidates, not restrictions. Choose among all installed/native/MCP/CLI tools; verify capability, cost, and output. Do not install or rebuild a tool merely to match this list.",
+        "target_frame": {"16:9": [1920,1080], "9:16": [1080,1920], "1:1": [1080,1080], "4:5": [1080,1350]}[args.aspect],
         "playbooks_to_read": existing_playbooks,
         "missing_playbooks": [pb for pb in route["playbooks"] if pb not in existing_playbooks],
         "capability_inventory": "node tools/capabilities.cjs --query <task> (run from GenStudio root; inspect actual local tools and skills before choosing)",
@@ -408,7 +410,8 @@ def main() -> None:
     print("\nYerel yetenekleri doğrula: " + result["capability_inventory"])
     if result["missing_playbooks"]:
         print("Eksik uzmanlık kılavuzları: " + ", ".join(result["missing_playbooks"]))
-    print("\nAna Motorlar:")
+    print("\nMotor seçimi: " + result["selection_note"])
+    print("\nÖnerilen Ana Motorlar:")
     for e in result["primary_engines"]:
         print(f"  - {e}")
     print("Opsiyonel Motorlar:")

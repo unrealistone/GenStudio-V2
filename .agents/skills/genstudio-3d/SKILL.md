@@ -3,8 +3,8 @@ name: genstudio-3d
 description: >-
   GenStudio 3D production skill (standalone tool module). Decides when 3D is
   genuinely justified, routes between fast GPU WebCodecs (Three.js) and
-  high-realism Blender CLI (Cycles/EEVEE), uses free CC0 assets without MCP or
-  ComfyUI/Stable Diffusion, and verifies output visually before delivery.
+  high-realism Blender (Cycles/EEVEE), other suitable installed tools,
+  uses licensed assets and verifies output visually before delivery.
 ---
 
 # GenStudio 3D Üretim Yeteneği
@@ -18,13 +18,13 @@ Bir sahnede 3D kullanmadan önce şu 3 ölçütü doğrula:
 2. **Değer / maliyet testi:** 3D üretimin gerektirdiği toplam bekleme süresi ve model limiti, izleyicinin açıkça fark edeceği bir anlatım veya kalite artışı sağlıyorsa kullanılır. Fark edilmeyecek geçici ara görüntüler için 3D üretilmez.
 3. **Kullanıcı tercihi önceliği:** Kullanıcı baştan 3D konsept veya belirli sahnelerde 3D isterse bu ölçütler kullanıcının talebini kısıtlamaz; yalnızca gereksiz süre/limit harcanmasını önler.
 
-## 2. Motor Seçimi (İki Araçlı Yapı)
+## 2. Motor Seçimi (İşe Göre)
 
-Ek ücretli servis, MCP, ComfyUI veya Stable Diffusion kullanılmaz.
+Ek ücretli servis kullanılmaz. MCP, ComfyUI, Stable Diffusion, Blender ve diğer yerel/aboneliğe dahil araçlar uygunluk ve gerçek maliyet doğrulamasından sonra değerlendirilebilir. Aşağıdaki iki yol örnektir, kapalı araç listesi değildir.
 
 | İhtiyaç | Seçilecek Motor | Ne Zaman Tercih Edilir? |
 |---|---|---|
-| **Hızlı 3D (varsayılan)** | **Three.js + `tools/render_webcodecs.mjs`** | Temiz 3D anlatım, stilize/editoryal sahneler, hızlı iterasyon ve GPU donanım hızında (`120–180 FPS`) video çıktısı gerektiğinde. |
+| **Hızlı 3D** | **Three.js + `tools/render_webcodecs.mjs`** | Temiz 3D anlatım, stilize/editoryal sahneler, hızlı iterasyon ve donanımın desteklediği hızlı video çıktısı gerektiğinde. Gerçek hız kısa testle ölçülür. |
 | **Yüksek gerçekçilik / vitrin** | **Blender CLI (`blender -b -P`) — Cycles (OptiX) veya EEVEE** | Fiziksel ışık, gölge, materyal ve fotogerçekçi ağırlığın sahnenin ana taşıyıcısı olduğu kilit sahnelerde. |
 
 ## 3. Hızlı 3D Akışı (`Three.js + WebCodecs GPU`)
@@ -40,7 +40,7 @@ Ek ücretli servis, MCP, ComfyUI veya Stable Diffusion kullanılmaz.
 
 ## 4. Yüksek Kalite 3D Akışı (`Blender CLI`)
 
-- Blender komut satırından (`blender -b --factory-startup -P <betik.py>`) çalıştırılır; `pip install bpy` bağımlılığı kurulmaz.
+- Blender gerektiğinde kurulu uygulamadan, CLI (`blender -b -P <betik.py>`) veya uygun MCP üzerinden çalıştırılabilir. `bpy` yalnız gerçekten gerekli ve uyumluysa kurulur.
 - **Önce tek/4 kare önizleme, sonra tam render:** Kör kodla tam animasyon render'ına girilmez. Önizleme kareleri gözle doğrulanmadan 200+ karelik tam render başlatılmaz.
 - **Renk yönetimi:** `AgX` (mümkünse `AgX - Medium High Contrast`) kullanılır.
 - **EEVEE şeffaflık notu (Blender 4.2+ / 5.x):** İç içe geçen şeffaf yüzeylerde nesne sıralama hatasını önlemek için yüzey üstü şeffaf katmanlarda `DITHERED`, pürüzsüz dış atmosfer/bulut katmanlarında `use_backface_culling = True` ile `BLENDED` kullanılır.
@@ -49,5 +49,5 @@ Ek ücretli servis, MCP, ComfyUI veya Stable Diffusion kullanılmaz.
 ## 5. Varlık ve Kalite İlkeleri
 
 - Sıfırdan basit geometrilerle karmaşık gerçek dünya objesi/yüzeyi taklit etmeye çalışmak yerine ücretsiz ve telifsiz (**CC0 / kamu malı**) kaynaklardan yararlanılır: **Poly Haven API** (PBR dokular, HDRI, `.glb` modeller), **ambientCG**, **NASA 3D**, **Smithsonian 3D**, **Quaternius**.
-- Büyük 8K/16K ortam görselleri WebGL sahnesine yüklenmeden önce 2K (`2048x1024`) boyutuna indirgenir.
+- Büyük ortam görselleri, hedef yerleşim ve bellek gereksinimine göre ölçeklenir; detay ihtiyacı varsa 2K'ya körlemesine indirilmez.
 - Final çıktı kullanıcıya sunulmadan önce gömülü 2x2 önizleme görseli (veya `tools/critic_pack.py`) mutlaka gözle kontrol edilir; teknik veya görsel hata gizlenmez.

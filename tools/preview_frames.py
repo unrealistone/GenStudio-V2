@@ -52,9 +52,10 @@ def build_image_board(images_dir: str, out_path: str, cols: int = 3, tile_w: int
             oy = y + (tile_h - th) // 2
             draw.rectangle([x, y, x + tile_w, y + tile_h], fill=(38, 38, 42))
             board.paste(im_rgb, (ox, oy))
-        status = "OK" if ow >= 1920 else "LOW-RES!"
-        label = f"{idx+1}. {os.path.basename(fp)} | {ow}x{oh} [{status}]"
-        color = (140, 230, 160) if ow >= 1920 else (255, 110, 110)
+        # A review board cannot infer an asset's intended screen placement.
+        status = "REVIEW"
+        label = f"{idx+1}. {os.path.basename(fp)} | {ow}x{oh}"
+        color = (205, 205, 210)
         draw.rectangle([x, y + tile_h, x + tile_w, y + tile_h + label_h], fill=(14, 14, 16))
         draw.text((x + 10, y + tile_h + 10), label[:84], fill=color, font=font)
         meta.append({"file": os.path.basename(fp), "width": ow, "height": oh, "status": status})

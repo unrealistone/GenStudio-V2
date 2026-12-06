@@ -15,10 +15,12 @@ import wave
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 from env_loader import load_genstudio_env
+from cost_guard import require_no_extra_cost
 
 
 def synth_gemini(text: str, out_path: str, voice_name: str, style_prompt: str, model: str) -> str:
     load_genstudio_env()
+    require_no_extra_cost("gemini-api", model)
     api_key = os.environ.get("GEMINI_API_KEY") or os.environ.get("GOOGLE_API_KEY")
     if not api_key:
         raise RuntimeError(

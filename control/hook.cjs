@@ -54,10 +54,10 @@ try {
   const norm=s=>s.replace(/\r\n/g,"\n");
   const rules=norm(fs.readFileSync(path.join(root,"RULES.md"),"utf8"));
   // Generated AGENTS.md must match the canonical rules before any grant on platforms that load it.
-  if(["codex","antigravity","kimi"].includes(platform) && norm(fs.readFileSync(path.join(root,"AGENTS.md"),"utf8"))!=="# GenStudio\n\nOturum başında aşağıdaki ortak kurallar otomatik olarak geçerlidir. Başlatma izni verilmeden araştırma veya üretim işlemi yapma. Kuralları okumak izin değildir. Yetki denetiminin çalışmadığı bir ortamı doğrulanmış sayma.\n\nVideo projelerinde, kullanıcının belirttiği Google Drive proje klasörünü doğrudan çalışma dizini olarak kullan. İşe başlama yetkisi verildikten sonra projects/README.md talimatlarını ve varsa proje klasöründeki PROJECT.md dosyasını oku. İş tamamlanınca proje durumunu aynı klasörde kaydet; yeni işe başlama izni taşınmaz. Klasör erişilemiyorsa başka yerde yeni kopya açıp eşitlendiğini iddia etme.\n\nHer yetkili işte önce GenStudio kökündeki `node tools/capabilities.cjs --query \"işin konusu\"` ile kurulu yetenekleri değerlendir; ilgili skill ve repo talimatını oku, gerçek aracı küçük bir denemeyle doğrula ve kullan. Yeni kurulan aracın konumunu mevcut görev planına ekle, envanteri `--path` ile tazele. Uygun kurulu çözümü sebepsiz yeniden yazma. Kullanılamıyorsa somut engeli bildir, kendi yöntemine sessizce geçme. Teslimden önce araç çağrısı, çıktı ve kaliteyi doğrula. Video yönlendiricisi bu genel keşfi değiştirmez. Kullanıcının belirttiği yerel proje klasörünü platformun çalışma alanına eklemesini iste yalnız gerekiyorsa; sandbox dışı yerel erişim web araştırması değildir. Platform onayını atlama. Alt ajan görevi ana görevle sınırlıdır; alt ajan kendisine -go üretemez.\n\n"+rules.trimEnd()+"\n")throw Error("AGENTS.md ortak kurallarla eşleşmiyor");
+  if(["codex","antigravity","kimi"].includes(platform) && !norm(fs.readFileSync(path.join(root,"AGENTS.md"),"utf8")).trimEnd().endsWith(rules.trimEnd()))throw Error("AGENTS.md ortak kurallarla eşleşmiyor; node control/sync-rules.cjs --write ile güncelle.");
   const policyRaw=norm(fs.readFileSync(path.join(__dirname,"policy.json"),"utf8"));
   const policy=JSON.parse(policyRaw);
-  const fingerprint=hash(rules+"\0"+policyRaw+"\0"+norm(fs.readFileSync(path.join(__dirname,"core.cjs"),"utf8"))+"\0"+norm(fs.readFileSync(__filename,"utf8"))+"\0"+norm(fs.readFileSync(path.join(__dirname,"approval.cjs"),"utf8"))+"\0"+norm(fs.readFileSync(path.join(__dirname,"powershell-effects.cjs"),"utf8"))+"\0"+norm(fs.readFileSync(path.join(__dirname,"delegation.cjs"),"utf8"))+"\0"+norm(fs.readFileSync(path.join(root,"tools","capabilities.cjs"),"utf8"))+"\0"+norm(fs.readFileSync(path.join(__dirname,"bash-effects.cjs"),"utf8"))+"\0"+norm(fs.readFileSync(path.join(__dirname,"native-effects.cjs"),"utf8")));
+  const fingerprint=hash(rules+"\0"+policyRaw+"\0"+norm(fs.readFileSync(path.join(__dirname,"core.cjs"),"utf8"))+"\0"+norm(fs.readFileSync(__filename,"utf8"))+"\0"+norm(fs.readFileSync(path.join(__dirname,"approval.cjs"),"utf8"))+"\0"+norm(fs.readFileSync(path.join(__dirname,"powershell-effects.cjs"),"utf8"))+"\0"+norm(fs.readFileSync(path.join(__dirname,"delegation.cjs"),"utf8")) +"\0"+norm(fs.readFileSync(path.join(__dirname,"bash-effects.cjs"),"utf8"))+"\0"+norm(fs.readFileSync(path.join(__dirname,"native-effects.cjs"),"utf8"))+"\0"+norm(fs.readFileSync(path.join(__dirname,"targets.cjs"),"utf8"))+"\0"+norm(fs.readFileSync(path.join(__dirname,"costs.cjs"),"utf8")));
   const sessionId=platform==="antigravity"?rawEvent.conversationId:rawEvent.session_id;
   if(typeof sessionId!=="string"||!sessionId.trim())throw Error("Oturum kimliği eksik");
   const dir=path.join(os.homedir(),".genstudio","sessions");
@@ -114,7 +114,23 @@ try {
   } else {
     event=rawEvent;
   }
-  const verdict=evaluate(event,state,policy,platform,{environment:process.env});
+  // Resolve existing parent aliases (junctions/symlinks) before checking
+  // protected write destinations. Do not execute commands or read contents.
+  const canonical=p=>{
+    if(typeof p!=="string"||!p||/^(?:\\\\|\/\/)/.test(p))return p;
+    let cur=path.resolve(p),tail=[];
+    while(!fs.existsSync(cur)){
+      const parent=path.dirname(cur);if(parent===cur)return p;
+      tail.unshift(path.basename(cur));cur=parent;
+    }
+    try{return path.join(fs.realpathSync(cur),...tail)}catch{return p}
+  };
+  let costRecords=[];
+  if(platform==="antigravity"&&event.tool_name==="generate_image"){
+    const cost=readJson(path.join(os.homedir(),".genstudio","verified-costs.json"));
+    if(cost?.schemaVersion===1&&Array.isArray(cost.records))costRecords=cost.records;
+  }
+  const verdict=evaluate(event,state,policy,platform,{environment:process.env,repoRoot:root,home:os.homedir(),brain:process.env.GENSTUDIO_BRAIN_PATH,canonical,costRecords});
   if(platform==="antigravity"&&verdict.context==="granted")grantId=randomId();
   const type=event.hook_event_name;
   const route=approvalRoute(event,verdict,platform);
@@ -156,8 +172,8 @@ try {
     if(rawType==="PreToolUse"){
       if(verdict.allow&&event.tool_name==="invoke_subagent"){
         try{
-          // Clean expired unclaimed tickets in the private transient state.
-          try{for(const name of fs.readdirSync(dir)){if(/^ticket-[a-f0-9]{64}\.json$/.test(name)){const p=path.join(dir,name),v=readJson(p);if(!v||v.expiresAt<Date.now())fs.rmSync(p,{force:true});}}}catch{}
+          // Clean orphaned unclaimed tickets in the private transient state.
+          try{for(const name of fs.readdirSync(dir)){if(/^ticket-[a-f0-9]{64}\.json$/.test(name)){const p=path.join(dir,name),v=readJson(p);if(!v||(v.namespace===namespace&&!delegationControl.live(v,fingerprint,io)))fs.rmSync(p,{force:true});}}}catch{}
           const specs=delegationControl.issue(event.tool_input?.Subagents,{key:stateKey,grantId},fingerprint,io,Array.isArray(rawEvent.workspacePaths)?rawEvent.workspacePaths:[]);
           console.log(JSON.stringify({decision:"allow",overwrite:{Subagents:specs}}));return;
         }catch(e){console.log(JSON.stringify({decision:"deny",reason:"GenStudio: "+e.message}));return;}

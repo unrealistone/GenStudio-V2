@@ -21,6 +21,6 @@ Yetki verildikten sonra proje klasöründeki PROJECT.md dosyasını ve gerekli m
 - Kullanıcının bu video için onayladığı kararlar.
 - Eksik kalan işler ve sıradaki adım.
 
-Yetkilendirilmiş aşama tamamlandığında PROJECT.md dosyasını aynı klasörde güncelle. Başka cihaz veya başka ajan aynı dosyayı okuyarak devam eder. Önceki GO/BAŞLA izni taşınmaz. Genel kurallarda değişiklik ve kalıcı öğrenme ayrı onaya tabidir. Proje ilerlemesi kaydedilirken yeni üretim aşaması kendiliğinden başlatılmaz.
+Yetkilendirilmiş aşama tamamlandığında PROJECT.md dosyasını aynı klasörde güncelle. Başka cihaz veya başka ajan aynı dosyayı okuyarak devam eder. Önceki GO/-go izni taşınmaz. Genel kurallarda değişiklik ve kalıcı öğrenme ayrı onaya tabidir. Proje ilerlemesi kaydedilirken yeni üretim aşaması kendiliğinden başlatılmaz.
 
 Google Drive for desktop resmi bilgi: https://support.google.com/drive/answer/13401938

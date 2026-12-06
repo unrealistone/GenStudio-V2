@@ -1,4 +1,4 @@
-<!-- GenStudio Note: Adapted from heygen-com/hyperframes (Apache-2.0). Telemetry beacons removed; always obey GenStudio RULES.md (BAŞLA/GO, no paid cloud billing). -->
+<!-- GenStudio Note: Adapted from heygen-com/hyperframes (Apache-2.0). Telemetry beacons removed; always obey GenStudio RULES.md (GO/-go, no paid cloud billing). -->
 ---
 name: hyperframes
 description: Read first to make, edit, animate or render any video with HyperFrames (HTML rendered to video), including launch films, explainers, music videos, charts, maps, vertical clips, title cards, captions and overlays. Holds the render contract, the work loop and what each kind of video needs.

@@ -1,4 +1,4 @@
-<!-- GenStudio Note: Adapted from heygen-com/hyperframes (Apache-2.0). Telemetry beacons removed; always obey GenStudio RULES.md (BAŞLA/GO, no paid cloud billing). -->
+<!-- GenStudio Note: Adapted from heygen-com/hyperframes (Apache-2.0). Telemetry beacons removed; always obey GenStudio RULES.md (GO/-go, no paid cloud billing). -->
 ---
 name: style-sampling
 description: Make a new episode in a proven video style - Collage Explainer, Finance Explainer, Animated Science Explainer, 3D Brand Explainer, 3D True Crime - on the person's topic. Use for "an episode of", "in the style of", "sample this style", 「用这个风格做一集」. One video to copy is reverse-any-video.
@@ -25,7 +25,7 @@ Style templates are a HyperFrames Pro feature. The CLI pulls them and the server
 
 ## Which template
 
-The person named a template, or their topic fits only one: go on with it. Otherwise, or when they ask what there is, show the five as a short list (name, what it makes, what they bring), name the one that fits their topic if any, and wait for their pick. Nothing is checked, pulled or paid before it.
+The person named a template, or their topic fits only one: go on with it. Otherwise, or when they ask what there is, show the five as a short list (name, what it makes, what they bring), name the one that fits their topic if any, and wait for their pick. When the task and style are already agreed, no second choice is required. Do not purchase or consume paid credits.
 
 A style that is none of the five (a channel or film they link or name): say so in one line and, instead of the list, offer the two routes that fit it: a short video rebuilt frame by frame, then given their content (`/reverse-any-video`), or a new film on their topic taking that style's grammar (`/hyperframes`, "From a reference" in `../hyperframes/references/look.md`). Both need a video, so a style they only name gets a request for one example. They pick; nothing is pulled.
 

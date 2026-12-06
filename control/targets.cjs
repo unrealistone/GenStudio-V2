@@ -1,0 +1,68 @@
+"use strict";
+const slash=s=>String(s??"").replace(/\\/g,"/").replace(/^\/([a-z])\//i,"$1:/");
+function absolute(s){return /^(?:[a-z]:\/|\/)/i.test(slash(s))}
+function normalize(p){
+  const s=slash(p),drive=/^[a-z]:\//i.exec(s),unc=s.startsWith("//"),prefix=drive?drive[0].toLowerCase():unc?"//":s.startsWith("/")?"/":"";
+  const body=s.slice(prefix.length),out=[];
+  for(const item of body.split("/")){
+    if(!item||item===".")continue;
+    if(item===".."){if(out.length&&out[out.length-1]!=="..")out.pop();else if(!prefix)out.push(item);else return null}
+    else out.push(item.toLowerCase());
+  }
+  return prefix+out.join("/");
+}
+const inside=(p,r)=>!!r&&(p===r||p.startsWith(r.endsWith("/")?r:r+"/"));
+function makeTargets({root="",cwd="",home="",brain="",canonical}={}){
+  const repo=normalize(root),session=repo?.replace(/\/\.claude\/worktrees\/[^/]+$/,"");
+  const h=normalize(home),vault=normalize(brain);
+  const roots=[repo,session].filter(Boolean);
+  function paths(p,at=cwd){
+    if(typeof p!=="string"||!p.trim())return [];
+    let v=slash(p.trim());
+    if(v.startsWith("~/")&&h)v=h+v.slice(1);
+    // No speculative expansion of unknown environment variables/globs.
+    if(/[\x00\r\n$*?[\]]/.test(v)||/@ENV:/i.test(v))return [];
+    if(!absolute(v)){
+      if(!at&&!repo)return [];
+      v=slash(at||repo)+"/"+v;
+    }
+    const n=normalize(v);
+    if(!n)return [];
+    let real=null;try{real=canonical?normalize(canonical(v)):null}catch{}
+    return [...new Set([n,real].filter(Boolean))];
+  }
+  function relativeRepo(p){
+    for(const r of roots){
+      if(!inside(p,r))continue;
+      let rel=p.slice(r.length).replace(/^\//,"");
+      // Worktree is its own repo. Keep actual container metadata protected.
+      rel=rel.replace(/^\.claude\/worktrees\/[a-z0-9_-][a-z0-9_.-]*\//i,"");
+      return rel;
+    }
+    return null;
+  }
+  function protectedPath(p,at){
+    return paths(p,at).some(v=>{
+      const rel=relativeRepo(v),a=v.split("/").filter(Boolean);
+      // Actual agent configuration, git metadata and named instruction files
+      // remain protected even when outside GenStudio.
+      const unwrapped=v.replace(/\/\.claude\/worktrees\/[a-z0-9_-][a-z0-9_.-]*\//gi,"/");
+      const seg=unwrapped.split("/");
+      if(seg.some(x=>["rules.md","agents.md","claude.md",".git",".claude",".codex",".genstudio"].includes(x)))return true;
+      if(/(?:^|\/)\.agents\/(?:hooks\.json|rules)(?:\/|$)/.test(unwrapped))return true;
+      if(/(?:^|\/)\.gemini\/(?:config|antigravity(?:-cli|-ide)?\/(?:settings\.json|config|skills|rules|hooks\.json))(?:\/|$)/.test(unwrapped)||/(?:^|\/)\.kimi-code\/(?:config\.toml|skills)(?:\/|$)/.test(unwrapped))return true;
+      if(h&&inside(v,h+"/.config")&&/(?:^|\/)(?:claude|codex|antigravity|kimi)(?:\/|$)/.test(v))return true;
+      return rel==="control"||rel?.startsWith("control/")===true;
+    })
+  }
+  function persistentPath(p,at){
+    return paths(p,at).some(v=>{
+      if(vault&&inside(v,vault))return true;
+      if(/(?:^|\/)ai brain(?:\/|$)/.test(v)||/(?:^|\/)\.agents\/skills(?:\/|$)/.test(v))return true;
+      const r=relativeRepo(v);
+      return r!==null&&/^(?:brands|playbooks|knowledge|wiki|memory|memories|learning|learned)(?:\/|$)/.test(r);
+    })
+  }
+  return {paths,protected:protectedPath,persistent:persistentPath,isRoot:p=>paths(p).some(v=>roots.includes(v))};
+}
+module.exports={makeTargets,normalize};

@@ -6,11 +6,13 @@ import os
 import re
 import subprocess
 import sys
+import xml.etree.ElementTree as ET
 from PIL import Image
 
 IMAGE_EXTS = {".png", ".jpg", ".jpeg", ".webp", ".tif", ".tiff"}
 AUDIO_EXTS = {".wav", ".mp3", ".m4a", ".aac", ".flac", ".ogg"}
 VIDEO_EXTS = {".mp4", ".mov", ".mkv", ".webm"}
+FRAME_SIZES = {"16:9": (1920, 1080), "9:16": (1080, 1920), "1:1": (1080, 1080), "4:5": (1080, 1350)}
 
 
 def run(cmd: list[str]) -> subprocess.CompletedProcess:
@@ -59,6 +61,19 @@ def check_image(path: str, min_w: int, min_h: int, zoom: float, require_alpha: b
     if require_alpha and "A" not in mode:
         issues.append(f"missing_alpha_channel: mode={mode}")
     return {"file": path, "type": "image", "width": w, "height": h, "mode": mode, "pass": not issues, "issues": issues}
+
+
+def check_svg(path: str) -> dict:
+    """Structural XML check only; never render/execute embedded SVG content."""
+    try:
+        node = ET.parse(path).getroot()
+        if node.tag not in ("svg", "{http://www.w3.org/2000/svg}svg"):
+            raise ValueError("not an SVG root")
+        return {"file": path, "type": "vector", "pass": True,
+                "issues": [], "view_box": node.get("viewBox"),
+                "note": "Vector XML only; inspect rendered placement and visual quality separately."}
+    except (OSError, ET.ParseError, ValueError) as exc:
+        return {"file": path, "type": "vector", "pass": False, "issues": [f"invalid_svg: {exc}"]}
 
 
 def check_audio(path: str, strict_sr: bool) -> dict:
@@ -132,26 +147,34 @@ def collect_files(target: str) -> list[str]:
 def main() -> None:
     p = argparse.ArgumentParser(description="Validate asset resolution, audio sample rate, loudness, and integrity.")
     p.add_argument("target", help="File or directory to inspect")
-    p.add_argument("--min-width", type=int, default=1920, help="Minimum width for images/video (default 1920)")
-    p.add_argument("--min-height", type=int, default=1080, help="Minimum height for images/video (default 1080)")
+    p.add_argument("--aspect", choices=list(FRAME_SIZES), default=None,
+                   help="Full-frame target preset. Omit for mixed assets/integrity checks.")
+    p.add_argument("--min-width", type=int, default=None, help="Required pixels at actual placement")
+    p.add_argument("--min-height", type=int, default=None, help="Required pixels at actual placement")
     p.add_argument("--zoom", type=float, default=1.0, help="Planned Ken Burns / camera zoom factor (e.g. 1.15)")
     p.add_argument("--require-alpha", action="store_true", help="Require RGBA transparency on images")
     p.add_argument("--strict-sr", action="store_true", help="Fail audio if sample rate != 48000Hz")
     p.add_argument("--json", action="store_true")
     args = p.parse_args()
-
+    frame_w, frame_h = FRAME_SIZES.get(args.aspect, (0, 0))
+    min_w = args.min_width if args.min_width is not None else frame_w
+    min_h = args.min_height if args.min_height is not None else frame_h
+    if min_w < 0 or min_h < 0 or args.zoom <= 0:
+        p.error("Invalid placement size or zoom")
     results = []
     for fp in collect_files(args.target):
         ext = os.path.splitext(fp)[1].lower()
         if ext in IMAGE_EXTS:
-            results.append(check_image(fp, args.min_width, args.min_height, args.zoom, args.require_alpha))
+            results.append(check_image(fp, min_w, min_h, args.zoom, args.require_alpha))
+        elif ext == ".svg":
+            results.append(check_svg(fp))
         elif ext in AUDIO_EXTS:
             results.append(check_audio(fp, args.strict_sr))
         elif ext in VIDEO_EXTS:
-            results.append(check_video(fp, args.min_width, args.min_height))
+            results.append(check_video(fp, min_w, min_h))
 
     failed = [r for r in results if not r["pass"]]
-    summary = {"checked": len(results), "passed": len(results) - len(failed), "failed": len(failed), "results": results}
+    summary = {"checked": len(results), "passed": len(results) - len(failed), "failed": len(failed), "min_placement": [min_w, min_h], "results": results}
 
     if args.json:
         print(json.dumps(summary, indent=2, ensure_ascii=False))

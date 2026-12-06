@@ -27,6 +27,8 @@ def main() -> None:
                    help="Install optional on-demand Python engines.")
     p.add_argument("--skip-npm", action="store_true", help="Skip npm install.")
     p.add_argument("--skip-pip", action="store_true", help="Skip pip install.")
+    p.add_argument("--browser-render", action="store_true",
+                   help="Install the optional Playwright renderer dependency when the approved task needs it.")
     args = p.parse_args()
 
     if not args.skip_pip:
@@ -48,6 +50,10 @@ def main() -> None:
             if run([npm_bin, "install", "--no-audit", "--no-fund"]) != 0:
                 sys.exit(1)
 
+    if args.browser_render:
+        npm_bin = shutil.which("npm.cmd") or shutil.which("npm")
+        if not npm_bin or run([npm_bin, "install", "--no-save", "--package-lock=false", "--no-audit", "--no-fund", "playwright"]) != 0:
+            sys.exit("Playwright install failed")
     print("\n--- Verifying environment & control tests ---")
     run([sys.executable, os.path.join(ROOT, "tools", "check_env.py")])
     node_bin = shutil.which("node")

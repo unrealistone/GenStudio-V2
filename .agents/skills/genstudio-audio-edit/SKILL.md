@@ -1,12 +1,12 @@
 ---
 name: genstudio-audio-edit
 description: >-
-  MCP-free audio mixing, Pedalboard CPU vocal polish, real commercial-safe SFX
+  Audio mixing, Pedalboard CPU vocal polish, real commercial-safe SFX
   placement, sidechain music ducking, guaranteed 48kHz / -14 LUFS loudness
   mastering, and final FFmpeg + OTIO/FCPXML delivery.
 ---
 
-# Ses Tasarımı, Miksaj ve Yayın Çıkışı (MCP'siz)
+# Ses Tasarımı, Miksaj ve Yayın Çıkışı
 
 Ses kalitesi, videonun profesyonellik algısının yarısıdır. **Python sinüs dalgalarıyla yapay ses efekti (ıslık, bip, sahte patlama/rüzgâr) üretmek kesinlikle yasaktır.**
 
@@ -19,11 +19,11 @@ Ses kalitesi, videonun profesyonellik algısının yarısıdır. **Python sinüs
 - **Telif güvenli müzik:** YouTube Audio Library, Uppbeat (ücretsiz katman + kredi), Incompetech (`CC-BY`).
 - **Seslendirme (ek ücretsız & cihaz bağımsız):**
   - Kullanıcının kendi sesi varsa doğrudan onu kullan.
-  - Hazır ses yoksa ücretsiz doğal Türkçe bulut TTS aracını kullan:
+  - Hazır ses yoksa mevcut kullanıcı tercihi (ör. mevcut ElevenLabs aboneliği) ve işe uygun yerel/yerleşik/ücretsiz TTS seçeneklerini değerlendir. Aşağıdaki bulut yöntemi yalnız ek ücret olmaması doğrulanırsa kullanılır:
     ```bash
     python tools/tts_natural.py --file <metin.txt> --voice Charon --out <audio/vo.wav>
     ```
-    *(Anahtar `tools/env_loader.py` ile ortam değişkeninden veya Google Drive `GenStudio/.env` dosyasından otomatik okunur; ek ücretli ElevenLabs/bulut API varsayma, yerel ağır GPU TTS kurmaya kalkma.)*
+    *(Anahtar `tools/env_loader.py` ile ortam değişkeninden veya Google Drive `GenStudio/.env` dosyasından otomatik okunur; ek ücretli ElevenLabs/bulut API varsayma, kurulu yerel TTS daha uygun ve ücretsiz ise değerlendir.)*
   - **Zorunlu telaffuz kontrolü:** Üretilen Türkçe sesi teslim etmeden veya videoya gömmeden önce mutlaka dinleyip/inceleyip yabancı aksan, harf yutma veya son saniye tıklaması olmadığını doğrula (gerekirse son tıkı kırp). Robotik `edge-tts` nihai videolarda KULLANILMAZ.
 
 ## 2. Tek Komutla Yayın Standardı Miksaj (`tools/audio_master.py`)

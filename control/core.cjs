@@ -1,6 +1,8 @@
 const { inspectPowerShell } = require("./powershell-effects.cjs");
 const { inspectBash } = require("./bash-effects.cjs");
 const { nativeRegistered, explicitEffect } = require("./native-effects.cjs");
+const { makeTargets }=require("./targets.cjs");
+const { verifiedCost }=require("./costs.cjs");
 
 function normalizeTr(text) {
   return String(text ?? "")
@@ -136,8 +138,10 @@ function browserViolation(action,input,policy,inBatch=false) {
   if(action===config.computer){
     if(typeof input.action!=="string"||!config.computerActions.includes(input.action))
       return "Tarayıcı etkileşimi için özel onay gerekli: "+String(input.action??"(bilinmiyor)");
-    if(Object.keys(input).some(k=>!["action","tabId","tab_id","duration","coordinate","region","scale","scroll_direction","scroll_amount","direction","amount","ref","action_summary","save_to_disk","saveToDisk","text","key","keys","start_coordinate","end_coordinate","modifiers","repeat","button"].includes(k)))
-      return "Tarayıcı etkileşiminin parametreleri doğrulanamadı.";
+    // Provider validates ordinary gesture parameters. Explicit nested
+    // dispatch, file output and script effects remain guarded above.
+    if(Object.values(input).some(v=>v&&typeof v==="object"&&!Array.isArray(v)))
+      return "Tarayıcı ek işlem nesnesi doğrulanamadı.";
     return null;
   }
   if(config.navigation.includes(action)){
@@ -354,24 +358,25 @@ function legacyShellViolation(command, scopes, policy, shellName) {
   return null;
 }
 
-function explicitShellViolation(command, scopes, policy, shellName, cwd, environment) {
+function explicitShellViolation(command, scopes, policy, shellName, cwd, environment, targets) {
   if (typeof command !== "string" || !command.trim()) return "Komut doğrulanamadı.";
   const ps = shellName === "PowerShell" ||
     /(?:^|[;\r\n])\s*(?:Set-Location|Get-ChildItem|Get-Content|Copy-Item|Set-Content|Test-Path|Where-Object|ForEach-Object)\b/i.test(command) ||
     /\$env:[a-z_]/i.test(command);
+  const checks={
+    rooted:!!targets,
+    rootTarget:p=>!!targets&&targets.isRoot(p),
+    unresolved:p=>!!targets&&!targets.paths(p).length,
+    protected:p=>targets?targets.protected(p):matchesProtected(pathParts(p),policy.protected),
+    persistent:p=>!scopes.includes("memory")&&(targets?targets.persistent(p):isPersistentPath(p,policy)),
+    legacy:part=>legacyShellViolation(part,scopes,policy,"PowerShell")
+  };
   if (ps) {
-    const result=inspectPowerShell(command,{
-      protected:p=>matchesProtected(pathParts(p),policy.protected),
-      persistent:p=>!scopes.includes("memory")&&isPersistentPath(p,policy),
-      legacy:part=>legacyShellViolation(part,scopes,policy,"PowerShell")
-    },cwd,environment);
+    const result=inspectPowerShell(command,checks,cwd,environment);
     if(result.handled)return result.reason;
   }
   if(!ps){
-    const result=inspectBash(command,{
-      protected:p=>matchesProtected(pathParts(p),policy.protected),
-      persistent:p=>!scopes.includes("memory")&&isPersistentPath(p,policy)
-    },cwd,environment);
+    const result=inspectBash(command,checks,cwd,environment);
     if(result.handled)return result.reason;
   }
   // Unresolved sensitive references still need review. Ordinary calls are
@@ -448,17 +453,35 @@ function evaluate(event, state, policy, platform, options={}) {
     if (allowedTurns.length && !allowedTurns.includes(event.turn_id) && !childTurns.includes(event.turn_id)) return deny("İzin bu konuşma turuna ait değil.");
   }
   const name = type === "PreSkillShellCommand" ? (event.tool_name === "PowerShell" ? "PowerShell" : "Bash") : event.tool_name;
-  const category = toolCategory(name, policy);
+  let category = toolCategory(name, policy);
   if(typeof name!=="string"||!name.trim())return deny("Araç kimliği doğrulanamadı.");
   const scopes = state.active.scopes;
-  if(category==="metered")return ask("Bu görsel üretim aracının mevcut aboneliğe dahil olduğu ve ek ücret/kredi aşımı doğurmayacağı doğrulanmalı; ücretli işlem başlatma.");
-  if(category&&!(scopes.includes(category) || (category === "read" && scopes.includes("work")))) return ask("Bu özel işlem için açık onay gerekiyor.");
   const input = event.tool_input ?? {};
+  const cwd=input.cwd??input.workdir??input.WorkingDirectory??event.cwd??options.repoRoot;
+  const targets=options.repoRoot?makeTargets({root:options.repoRoot,cwd,home:options.home,brain:options.brain,canonical:options.canonical}):null;
+  const protectedTarget=p=>targets?targets.protected(p):matchesProtected(pathParts(p),policy.protected);
+  const persistentTarget=p=>targets?targets.persistent(p):isPersistentPath(p,policy);
+  // Only a provider-recorded child of this active task can receive
+  // internal task messages. External targets still require user approval.
+  if(category==="message"){
+    const to=input.to??input.recipient??input.agent_id??input.id??input.target;
+    if(typeof to==="string"&&Object.hasOwn(state.active.children??{},to))category="delegate";
+  }
+  const includedImage=platform==="antigravity"&&name==="generate_image"&&
+    typeof event.tool_use_id==="string"&&event.tool_use_id&&
+    verifiedCost(options.costRecords,"antigravity-native","generate_image",options.now);
+  if(category==="metered"){
+    if(!includedImage)return ask("Görsel üretim maliyeti doğrulanmalı. Antigravity yerleşik generate_image için mevcut kota ve AI Credit Overages = Never (API faturası yok) doğrulanmadan üretme; harici API için ayrıca gerçek sıfır maliyet doğrulaması gerekir.");
+    if(typeof input.ImageName!=="string"||!input.ImageName.trim()||input.ImageName.length>128||/[\\/:*?"<>|\x00-\x1f]/.test(input.ImageName)||input.ImageName.includes("..")||/[. ]$/.test(input.ImageName)||(/\.[^.]+$/.test(input.ImageName)&&!/\.(?:png|jpe?g|webp|gif|bmp|tiff?)$/i.test(input.ImageName)))return ask("Görsel çıktı adı doğrulanamadı.");
+    if(Object.keys(input).some(k=>!["Prompt","ImageName","ImagePaths"].includes(k)))return ask("Görsel üretim girdileri doğrulanamadı.");
+    category="work";
+  }
+  if(category&&!(scopes.includes(category) || (category === "read" && scopes.includes("work")))) return ask("Bu özel işlem için açık onay gerekiyor.");
   const shell=["Bash","PowerShell","exec_command","shell_command","run_command","Shell"].includes(name);
-  if(!shell&&browserTool(name,policy)===null&&!policy.directWrites.includes(name)){
+  if(!shell&&browserTool(name,policy)===null&&!policy.directWrites.includes(name)&&category!=="delegate"&&!includedImage){
     const effect=explicitEffect(name,input,{
-      protected:p=>matchesProtected(pathParts(p),policy.protected),
-      persistent:p=>!scopes.includes("memory")&&isPersistentPath(p,policy)
+      protected:protectedTarget,
+      persistent:p=>!scopes.includes("memory")&&persistentTarget(p)
     },category);
     if(effect)return ask(effect);
   }
@@ -472,20 +495,24 @@ function evaluate(event, state, policy, platform, options={}) {
   if (["Bash", "PowerShell", "exec_command", "shell_command", "run_command", "Shell"].includes(name)) {
     if (input.dangerouslyDisableSandbox === true || input.sandbox_permissions === "require_escalated") return ask("Sandbox dışı komut için açık onay gerekli; platform kısıtları geçerlidir.");
     if (input.BypassSandbox === true) return ask("Sandbox dışı erişim için platform onayı gerekli; web araştırması yetkisiyle ilgisi yok. Kullanıcıya belirtilen proje klasörü ve işlem için onay sun.");
-    const violation = explicitShellViolation(input.command ?? input.CommandLine ?? event.command, scopes, policy, name, input.cwd ?? input.workdir ?? input.WorkingDirectory ?? event.cwd, options.environment);
+    const violation = explicitShellViolation(input.command ?? input.CommandLine ?? event.command, scopes, policy, name, input.cwd ?? input.workdir ?? input.WorkingDirectory ?? event.cwd, options.environment,targets);
     if (violation) return violation === "Komut doğrulanamadı." ? deny(violation) : ask(violation);
   }
   if (policy.directWrites.includes(name)) {
     const paths = writePaths(name, input);
     if (!paths.length) return deny("Yazılacak dosya doğrulanamadı.");
     for (const p of paths) {
-      const parts = pathParts(p);
-      if (parts.includes("..") || matchesProtected(parts, policy.protected)) return ask("Kural ve denetim dosyası değişikliği için açık onay gerekli.");
-      const relative = !/^(?:[a-z]:[\\/]|[\\/])/i.test(p);
-      const cwd = input.cwd ?? input.workdir ?? input.WorkingDirectory ?? event.cwd;
-      const scopedPath = relative && typeof cwd === "string" ? cwd + "/" + p : p;
-      if (matchesProtected(pathParts(scopedPath), policy.protected)) return ask("Kural ve denetim dosyası değişikliği için açık onay gerekli.");
-      if (isPersistentPath(scopedPath, policy) && !scopes.includes("memory")) return ask("Kalıcı bilgi veya yetenek değişikliği için açık onay gerekli.");
+      if(targets){
+        if(!targets.paths(p).length)return ask("Yazma hedefi doğrulanamadı.");
+        if(protectedTarget(p)||targets.isRoot(p))return ask("Kural ve denetim dosyası değişikliği için açık onay gerekli.");
+        if(persistentTarget(p)&&!scopes.includes("memory"))return ask("Kalıcı bilgi veya yetenek değişikliği için açık onay gerekli.");
+      }else{
+        const parts=pathParts(p);
+        const relative=!/^(?:[a-z]:[\\/]|[\\/])/i.test(p);
+        const scopedPath=relative&&typeof cwd==="string"?cwd+"/"+p:p;
+        if(parts.includes("..")||matchesProtected(pathParts(scopedPath),policy.protected)||matchesProtected(parts,policy.protected))return ask("Kural ve denetim dosyası değişikliği için açık onay gerekli.");
+        if(isPersistentPath(scopedPath,policy)&&!scopes.includes("memory"))return ask("Kalıcı bilgi veya yetenek değişikliği için açık onay gerekli.");
+      }
     }
   }
   return allow();

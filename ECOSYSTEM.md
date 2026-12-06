@@ -1,8 +1,8 @@
 # GenStudio Ekosistem, Motor ve Risk/Fayda Matrisi
 
-GenStudio tek bir motora, tek bir video türüne, tek bir bilgisayara veya tek bir yapay zekâ modeline kilitlenmez. Her video projesinde `python tools/route_project.py --genre <tür>` çalıştırılarak **o anki videoya en uygun motor, repo, araç ve uzmanlık kılavuzu (playbook)** seçilir.
+GenStudio tek bir motora, tek bir video türüne, tek bir bilgisayara veya tek bir yapay zekâ modeline kilitlenmez. Her video projesinde `python tools/route_project.py --genre <tür>` önerileri, gerçek kurulu yetenekler ve görev gereksinimleriyle karşılaştırılır. Yönlendirici motorları kilitlemez.
 
-## 1. Kurulu ve Kullanıma Hazır Çekirdek Yığın (Her Cihazda / Bulutta CPU ile Çalışır)
+## 1. Çekirdek Yığın (Cihazda Kurulu Olduğu ve Çalıştığı Doğrulanır)
 
 | Katman | Proje / Repo | Lisans | Ne İçin Kullanılır | Risk & Koruma |
 |---|---|---|---|---|
@@ -11,7 +11,7 @@ GenStudio tek bir motora, tek bir video türüne, tek bir bilgisayara veya tek b
 | **Otomatik Kesim & NLE Köprüsü** | `WyattBlue/auto-editor` + `OpenTimelineIO` | Unlicense / Apache-2.0 | Konuşma/ekran kaydı boşluk kesimi ve MCP gerektirmeden **DaVinci Resolve Free (`.fcpxml`) / Premiere (`.xml`) / `.otio`** aktarımı | Belgesel/hikâyede agresif sessizlik kesimi nefesi bozar; yalnızca uygun türde ve güvenli boşluk (`--margin`) ile kullanılır. |
 | **Yayın Ses İşleme** | `spotify/pedalboard` + FFmpeg `sidechaincompress` & `loudnorm` | GPL-3.0 / LGPL | CPU üzerinde temiz vokal EQ/kompresyon, konuşma altı otomatik müzik kısma, kesin `-14 LUFS / 48kHz` master | Kodla sinüs dalgası SFX üretmek **yasaktır**; Google Drive'daki gerçek ticari güvenli SFX/müzik kütüphanesi kullanılır (`tools/init_drive_library.py`). |
 | **Referans İnceleme** | `yt-dlp/yt-dlp` | Unlicense | Kullanıcının verdiği referans videoların kare/ritim/kompozisyon analizi | Sadece eğitim/analiz ve izinli medya için kullanılır; telifli içeriği videoda kullanma. |
-| **Yüksek Çözünürlüklü Açık Arşivler** | Cleveland Museum of Art (CC0 3000px+), Wikimedia (orijinal), NASA, LoC | CC0 / Public Domain | API anahtarı olmadan tam çözünürlüklü (`>=1920px`) tarihi/bilimsel/sanatsal kaynaklar (`tools/media_fetch.py`) | Pikselli küçük görsel büyütmeyi önlemek için `tools/asset_gate.py` `<1920px` görselleri otomatik reddeder. |
+| **Yüksek Çözünürlüklü Açık Arşivler** | Cleveland Museum of Art (CC0 3000px+), Wikimedia (orijinal), NASA, LoC | CC0 / Public Domain | API anahtarı olmadan tam çözünürlüklü (`>=1920px`) tarihi/bilimsel/sanatsal kaynaklar (`tools/media_fetch.py`) | Pikselli küçük görsel büyütmeyi önlemek için `tools/asset_gate.py` gerçek yerleşim boyutu verilirse düşük çözünürlüklü kaynakları reddeder; küçük katmanlar tam ekran standardına zorlanmaz. |
 | **Altyazı Motoru** | `engine/subtitle-kit/make_ass.py` | GenStudio | 9:16 Shorts/Reels kelime vurgulu kinetik `.ass` (güvenli alan korumalı) ve 16:9 temiz `.srt`/`.ass` | 9:16 videoda alt %22 UI alanına yazı konmaz. |
 | **Uzmanlık Kılavuzları (35 Playbook)** | `iart-ai/*` (10 paket), `jakubkrehel/skills` (4), `heygen-com/hyperframes` (4) | MIT / Apache-2.0 | `playbooks/` içinde kurulu; her turda bağlam şişirmez, sadece `route_project.py` seçtiğinde okunur | `playbooks/THIRD_PARTY_LICENSES.md` altında tam lisans kaydı tutulur. |
 
@@ -32,7 +32,7 @@ Her bilgisayarı gereksiz 2–4 GB bağımlılıkla doldurmamak için bu motorla
 ## 3. Bilinçli Olarak Hariç Tutulanlar (Risk / Maliyet Analizi)
 - **AGPL-3.0 repolar (örn. OpenMontage):** Lisans bulaşma riski nedeniyle kodları GenStudio içine kopyalanmadı.
 - **Ücretli API ve bulut render servisleri (Runway, ElevenLabs API kredisi, HeyGen Cloud Render vb.):** Ek ücret yasağı gereği kapalı; seslendirme/görsel yalnızca kullanıcının mevcut abonelikleri veya ücretsiz kaynaklarla yapılır.
-- **Yerel GPU kilitli ağır modeller (CUDA zorunlu Real-ESRGAN, Demucs, yerel video difüzyon):** Tek PC'ye ve ekran kartına bağlanmamak için çekirdek sisteme alınmadı.
+- **Yerel GPU modelleri:** Çekirdek sisteme zorunlu bağımlılık olarak eklenmez. Mevcut uygun cihazda kurulu, ücretsiz ve doğrulanmışsa kullanılabilir.
 - **BBC Sound Effects ücretsiz sitesi:** Ticari/gelirli YouTube videolarına izin vermeyen RemArc lisansı nedeniyle hariç tutuldu.
 
 ## 4. Çoklu Cihaz ve Bulut Çalışma Modeli

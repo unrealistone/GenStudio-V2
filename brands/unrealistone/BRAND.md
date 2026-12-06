@@ -43,6 +43,6 @@
 - Oryantalist/Ramazan TV klişeleri (altın varak, parlak kandil, rastgele süsleme kubbe/arabesk kalabalığı)
 - Boş yuvarlak HTML/Canva kartları, PowerPoint slayt düzenleri
 - Konuyla ilgisiz neon parlamalar, mor-mavi yapay zekâ gradyanları, cam efekti (glassmorphism)
-- Pikselli (`<1920px`) görselleri büyütüp ekrana basmak
+- Gerçek kullanım boyutunda pikselli/yetersiz görüntüleri büyütüp kaliteliymiş gibi sunmak
 - Kodla sinüs dalgası/ıslık ses efekti üretmek veya robotik TTS kullanmak
 - Her şeyi ortaya hizalayan hiyerarşisiz kompozisyonlar ve mekanik tekrar eden düz `opacity` geçişleri

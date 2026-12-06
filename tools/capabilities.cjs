@@ -58,9 +58,35 @@ function scan({root=ROOT,home=os.homedir(),cwd=root,extraPaths=[],query="",env=p
       const entry=path.join(r,"node_modules",name,"package.json");if(exists(entry))add("package",name,entry,"Local Node dependency","workspace");
     }}catch{}
   }
+  // Configured MCP names only: do not connect, launch servers, print
+  // commands, credentials, environment values, URLs or other config content.
+  const mcpConfigs=[
+    [path.join(home,".claude.json"),"user"],
+    [path.join(home,".gemini","config","mcp_config.json"),"user"],
+    ...[...new Set([root,cwd,...extraPaths])].flatMap(r=>[
+      [path.join(r,".mcp.json"),"workspace"],
+      [path.join(r,".agents","mcp_config.json"),"workspace"]
+    ])
+  ];
+  for(const [file,source] of mcpConfigs){
+    try{
+      const config=JSON.parse(read(file));
+      const maps=[config.mcpServers];
+      if(file===path.join(home,".claude.json")){
+        for(const r of [root,cwd,...extraPaths])maps.push(config.projects?.[r]?.mcpServers);
+      }
+      for(const m of maps)for(const name of Object.keys(m??{})){
+        if(!/^[a-zA-Z0-9_.-]{1,128}$/.test(name))continue;
+        const key="mcp\0"+file+"\0"+name;
+        if(seen.has(key))continue;
+        if(items.length>=700){truncated=true;continue;}
+        seen.add(key);items.push({kind:"mcp-config",name,entry:file,description:"Configured server name only; use native MCP discovery to verify current connection and tool schemas",source,availability:"configured_not_connected"});
+      }
+    }catch{}
+  }
   // Repositories beside GenStudio or explicitly supplied by the user.
   // Do not crawl the user's drives, unrelated projects or cloud accounts.
-  const candidates=new Set([...dirs(path.dirname(root)),...dirs(path.join(root,"vendor")),...dirs(path.join(root,"external")),...extraPaths.map(p=>path.resolve(p))]);
+  const candidates=new Set([...dirs(path.dirname(root)),...dirs(path.join(root,"vendor")),...dirs(path.join(root,"external")),...dirs(path.join(cwd,"vendor")),...dirs(path.join(cwd,"external")),...dirs(path.join(cwd,"tools")),...extraPaths.map(p=>path.resolve(p))]);
   for(const d of candidates){if(d!==root&&exists(path.join(d,".git"))){add("repo",path.basename(d),d,"Local Git checkout","local-repo");skills(path.join(d,".agents","skills"),"local-repo");skills(path.join(d,".claude","skills"),"local-repo");skills(path.join(d,"skills"),"local-repo");}}
   const pathValue=env.PATH??env.Path??env.path??"";
   const executableNames=["ffmpeg","ffprobe","python","python3","node","npm","npx","git","blender","manim","auto-editor","yt-dlp","scenedetect","magick","inkscape","rsvg-convert","claude","codex","agy","kimi","pandoc","sox","obs","krita","gimp","audacity","openscad","freecad","rhino","fusion","premiere","afterfx"];
@@ -87,6 +113,8 @@ function scan({root=ROOT,home=os.homedir(),cwd=root,extraPaths=[],query="",env=p
 }
 function select(catalog,query="",limit=40){
   const words=clean(query,2000).toLocaleLowerCase("tr").split(/[^\p{L}\p{N}]+/u).filter(x=>x.length>=3&&!["go","the","and","ile","bir","için"].includes(x));
+  const groups=[["marka","kimlik","logo","brand","identity","branding"],["görsel","resim","illüstrasyon","image","visual","illustration"],["kurgu","montaj","edit","editing","timeline","premiere"],["ses","seslendirme","audio","voice","tts","speech"],["altyazı","caption","subtitle"],["animasyon","hareket","motion","animation"],["harita","map","geography"],["modelleme","modeling","3d","cad"]];
+  for(const group of groups)if(group.some(w=>words.some(q=>q.includes(w))))for(const w of group)if(!words.includes(w))words.push(w);
   const score=x=>{const n=x.name.toLocaleLowerCase("tr"),d=x.description.toLocaleLowerCase("tr");return words.reduce((s,w)=>s+(n.includes(w)?4:0)+(d.includes(w)?1:0),0)};
   const ranked=[...catalog.items].sort((a,b)=>score(b)-score(a)||(a.kind==="skill"?0:1)-(b.kind==="skill"?0:1)||a.name.localeCompare(b.name)||a.entry.localeCompare(b.entry));
   return {...catalog,total:ranked.length,items:ranked.slice(0,limit),omitted:Math.max(0,ranked.length-limit)};
@@ -97,15 +125,16 @@ function compact(catalog,query){
   return "Yerel envanter: "+count+" kayıt"+(matches.length?"; örnek skill: "+matches.join(", "):"")+(catalog.warnings.length||catalog.truncated?"; tarama sınırlı":"")+".";
 }
 function main(){
-  const args=process.argv.slice(2),extraPaths=[];let query="",all=false;
+  const args=process.argv.slice(2),extraPaths=[];let query="",all=false,limit=40;
   for(let i=0;i<args.length;i++){
     if(args[i]==="--query"&&args[i+1]!==undefined)query=args[++i];
     else if(args[i]==="--path"&&args[i+1]!==undefined)extraPaths.push(args[++i]);
     else if(args[i]==="--all")all=true;
+    else if(args[i]==="--limit"&&/^\d+$/.test(args[i+1]??""))limit=Math.max(1,Math.min(700,Number(args[++i])));
     else{console.error("Usage: node tools/capabilities.cjs [--query TASK] [--path APPROVED_LOCAL_REPO] [--all]");process.exitCode=1;return;}
   }
   const catalog=scan({cwd:process.cwd(),extraPaths,query});
-  console.log(JSON.stringify(select(catalog,query,all?700:40),null,2));
+  console.log(JSON.stringify(select(catalog,query,all?700:limit),null,2));
 }
 if(require.main===module)main();
 module.exports={scan,select,compact,metadata};

@@ -19,6 +19,7 @@ from PIL import Image
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 from env_loader import load_genstudio_env
+from cost_guard import require_no_extra_cost
 
 
 def _smart_upscale(im: Image.Image) -> Image.Image:
@@ -40,9 +41,10 @@ def generate_gemini_image(
     model: str = "gemini-3.1-flash-image",
     ref_image: str = "",
     aspect: str = "16:9",
-    upscale_1080p: bool = True,
+    upscale_1080p: bool = False,
 ) -> str:
     load_genstudio_env()
+    require_no_extra_cost("gemini-api", model)
     api_key = os.environ.get("GEMINI_API_KEY") or os.environ.get("GOOGLE_API_KEY")
     if not api_key:
         raise RuntimeError("GEMINI_API_KEY not found in env or Google Drive GenStudio/.env")
@@ -116,9 +118,10 @@ def generate_cloudflare_flux(
     height: int = 720,
     steps: int = 25,
     seed: int | None = None,
-    upscale_1080p: bool = True,
+    upscale_1080p: bool = False,
 ) -> str:
     load_genstudio_env()
+    require_no_extra_cost("cloudflare-api", cf_model)
     acc_id = os.environ.get("CLOUDFLARE_ACCOUNT_ID", "").strip()
     token = os.environ.get("CLOUDFLARE_API_TOKEN", "").strip()
     if not token or not acc_id:
@@ -198,7 +201,8 @@ def main() -> None:
     p.add_argument("--ref-image", default="", help="Optional Asset Bible reference image for style lock")
     p.add_argument("--aspect", default="16:9")
     p.add_argument("--out", required=True)
-    p.add_argument("--no-upscale", action="store_true")
+    p.add_argument("--upscale", action="store_true", help="Optional delivery resizing; does not recover original detail")
+    p.add_argument("--no-upscale", action="store_true", help=argparse.SUPPRESS)
     args = p.parse_args()
 
     width, height = args.width, args.height
@@ -206,7 +210,7 @@ def main() -> None:
         width, height = 720, 1280
 
     if args.engine == "gemini":
-        generate_gemini_image(args.prompt, args.out, args.model, args.ref_image, args.aspect, not args.no_upscale)
+        generate_gemini_image(args.prompt, args.out, args.model, args.ref_image, args.aspect, args.upscale and not args.no_upscale)
     else:
         generate_cloudflare_flux(
             args.prompt,
@@ -217,7 +221,7 @@ def main() -> None:
             height=height,
             steps=args.steps,
             seed=args.seed,
-            upscale_1080p=not args.no_upscale,
+            upscale_1080p=args.upscale and not args.no_upscale,
         )
 
 

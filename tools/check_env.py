@@ -39,7 +39,7 @@ PY_MODULES = [
     "stable_whisper",
 ]
 
-JS_PACKAGES = ["gsap", "roughjs", "d3"]
+JS_PACKAGES = ["gsap", "roughjs", "d3", "playwright", "playwright-core"]
 
 
 def check_py_module(name: str) -> bool:

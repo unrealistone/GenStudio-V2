@@ -3,12 +3,12 @@ name: genstudio-footage
 description: >-
   Analyze raw footage and screen recordings, extract CPU word-level timestamps,
   run silence/rough cuts with auto-editor, align voiceovers (ElevenLabs) to exact
-  screen clicks, and export editable timelines (OTIO/FCPXML) without MCP.
+  screen clicks, and export editable timelines (OTIO/FCPXML or a suitable NLE integration).
 ---
 
 # Görüntü, Ekran Kaydı Analizi ve Hassas Senkron
 
-Rastgele birkaç kareye bakarak bir ekran kaydını veya ham görüntüyü anladığını varsaymak yasaktır. Tüm adımlar `tools/footage_sync.py` ve `tools/export_timeline.py` üzerinden deterministik yürütülür.
+Rastgele birkaç kareye bakarak bir ekran kaydını veya ham görüntüyü anladığını varsaymak yasaktır. `tools/footage_sync.py` ve `tools/export_timeline.py` mevcut yöntemlerdir; doğrulanmış daha uygun araç, NLE/MCP veya kurulu skill kullanılabilir. Çıktı ve senkron gerçek zaman damgalarıyla doğrulanır.
 
 ## 1. Ekran Kaydı Tutorial Akışı
 1. **Ortam kontrolü:** `python tools/check_env.py`
@@ -32,7 +32,7 @@ Rastgele birkaç kareye bakarak bir ekran kaydını veya ham görüntüyü anlad
 
 ## 2. Konuşma / Röportaj / Belgesel Kaba Kurgusu
 1. `python tools/footage_sync.py transcribe <raw/cam.mp4> <audio/transcript> --language tr`
-2. **Anlamsal kesimler (tekrar/hata):** Önce zaman damgalı tablo halinde kullanıcıya göster ve onay al; onaysız cümle silme.
+2. **Anlamsal kesimler (tekrar/hata):** Yetkilendirilmiş kurgu kapsamı içinde açık tekrar/hataları düzelt ve kararları zaman damgasıyla kaydet. Konuşmanın anlamını değiştiren veya kapsamı belirsiz cümle silme kararını kullanıcıyla netleştir. Kullanıcı onaylı metni aynen koruma talebinde bulunduysa bu şart geçerlidir.
 3. **Mekanik sessizlik kesimi (`auto-editor`) ve NLE çıktısı:**
    - Hızlı anlatım/Shorts: `--margin 0.12s`
    - Eğitim/konuşma: `--margin 0.18s`
@@ -40,7 +40,7 @@ Rastgele birkaç kareye bakarak bir ekran kaydını veya ham görüntüyü anlad
    ```bash
    python tools/footage_sync.py rough-cut <raw/cam.mp4> <exports/rough_cut.fcpxml> --export resolve --margin 0.18s
    ```
-4. **Düzenlenebilir zaman çizelgesi (MCP'siz):**
+4. **Düzenlenebilir zaman çizelgesi (uygun NLE/MCP veya dosya aktarımı):**
    ```bash
    python tools/export_timeline.py <scenes/sync_plan.json> <exports/timeline>
    ```

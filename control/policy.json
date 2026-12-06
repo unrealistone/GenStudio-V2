@@ -1,5 +1,5 @@
 {
-  "version": 3,
+  "version": 4,
   "scopes": {
     "dosya okuma": "read",
     "web araştırması": "web",
@@ -205,7 +205,9 @@
         "reported_bash_workflows",
         "shell_role_boundaries",
         "native_provenance_no_override",
-        "provider_subagent_lifecycle"
+        "provider_subagent_lifecycle",
+        "rooted_paths_and_reads",
+        "internal_child_messages"
       ]
     },
     "2": {
@@ -235,7 +237,11 @@
     },
     "5": {
       "method": "local_check_and_behavior",
-      "limit": "no additional model calls; no reliable subscription meter"
+      "limit": "no additional model calls; no reliable subscription meter",
+      "tests": [
+        "native_image_cost_evidence",
+        "antigravity_metered_image"
+      ]
     },
     "6": {
       "method": "web_scope_and_behavior",
@@ -265,7 +271,7 @@
       "limit": "Explicit paths and known wiki write commands only; approval content, hidden shell side effects, arbitrary external vault aliases and non-intercepted tools require separate protection; semantic knowledge vs rule separation"
     },
     "9": {
-      "method": "protected_paths_and_default_deny",
+      "method": "rooted_protected_targets_and_native_review",
       "tests": [
         "protected",
         "unknown",
@@ -276,7 +282,7 @@
         "shell_escalation_denied",
         "dynamic_rule_reminder"
       ],
-      "limit": "not an OS security boundary"
+      "limit": "Visible protected targets, conservative opaque commands, native permissions; not OS isolation."
     },
     "10": {
       "method": "common_core_and_adapters",

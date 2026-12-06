@@ -423,9 +423,10 @@ function tests(evaluate,policy) {
     const sub=delegationControl.claim(nested.Prompt,other,fp,io);
     if(!sub||!delegationControl.live(sub.link,fp,io))return false;
     const [expire]=delegationControl.issue([{Prompt:"Wait",Role:"reader"}],{key:parent,grantId},fp,io,[]);
-    now=600001;if(delegationControl.claim(expire.Prompt,other,fp,io))return false;
+    now=600001;if(!delegationControl.claim(expire.Prompt,other,fp,io))return false;
+    const [orphan]=delegationControl.issue([{Prompt:"Pending",Role:"reader"}],{key:parent,grantId},fp,io,[]);
     sessions.delete(parent);
-    return !delegationControl.live(valid.link,fp,io)&&!delegationControl.live(sub.link,fp,io);
+    return !delegationControl.claim(orphan.Prompt,other,fp,io)&&!delegationControl.live(valid.link,fp,io)&&!delegationControl.live(sub.link,fp,io);
   });
   run("antigravity_drive_approval",()=>{
     const s=grant("yerel çalışma","antigravity");
@@ -445,7 +446,7 @@ function tests(evaluate,policy) {
     const s=grant("yerel çalışma","antigravity");
     const e=evt("PreToolUse",{tool_name:"generate_image",tool_input:{Prompt:"illustration"},turn_id:"t1"});
     const v=evaluate(e,s,policy,"antigravity");
-    return !v.allow&&v.ask===true&&v.reason.includes("ek ücret")&&approvalRoute(e,v,"antigravity")==="antigravity";
+    return !v.allow&&v.ask===true&&(v.reason.includes("ek ücret")||v.reason.includes("maliyeti"))&&approvalRoute(e,v,"antigravity")==="antigravity";
   });
   run("reported_bash_workflows",()=>{
     const pre='SK="C:/Users/ayata/.claude/skills/logo-design/scripts"; ';
@@ -493,6 +494,28 @@ function tests(evaluate,policy) {
       const revoked=step("UserPromptSubmit",next,{prompt:"DUR",turn_id:"t2"},platform).state;
       return !call(revoked,"Bash",{command:"ffmpeg -version"},platform,"child-turn")&&!step("SubagentStart",stopped,{agent_id:"unbound",turn_id:"bad"},platform).state.active
     })
+  });
+  run("rooted_paths_and_reads",()=>{
+    const s=grant("yerel çalışma"),cwd="C:/Repos/GenStudio",options={repoRoot:cwd,home:"C:/Users/test",brain:"G:/Drive/Obsidian/AI Brain"};
+    const decide=(tool_name,tool_input,at=cwd)=>evaluate(evt("PreToolUse",{tool_name,tool_input,cwd:at}),s,policy,"claude",options);
+    const reads=["git -C C:/Repos/GenStudio diff 46df768 HEAD -- control/policy.json .claude/settings.json","git --no-pager diff HEAD -- control/hook.cjs","find .claude/skills -name SKILL.md","sed -n '1,80p' .claude/skills/logo-design/SKILL.md","python -m json.tool control/policy.json","cat control/policy.json | python -m json.tool","cd .claude/skills/logo-design && python scripts/search_library.py --query arch"];
+    const blocked=["git -C C:/Repos/GenStudio show HEAD:RULES.md --output=RULES.md","find .claude/skills -delete","sed -i 's/a/b/' RULES.md","python -m json.tool control/policy.json RULES.md","cd .claude/skills/logo-design && python scripts/render.py --out SKILL.md","echo x > control/core.cjs"];
+    return reads.every(command=>decide("Bash",{command}).allow)&&blocked.every(command=>!decide("Bash",{command}).allow)&&
+      ["projects/sahi/brands/logo.svg","projects/sahi/control/diagram.svg","projects/sahi/knowledge/note.md","work/../projects/a.svg"].every(file_path=>decide("Write",{file_path}).allow)&&
+      ["control/core.cjs","RULES.md","brands/sahi/BRAND.md",".agents/skills/new/SKILL.md","G:/Drive/Obsidian/AI Brain/wiki/a.md","C:/Users/test/.claude/settings.json","../GenStudio/control/core.cjs"].every(file_path=>!decide("Write",{file_path}).allow)&&
+      decide("Bash",{command:"mkdir -p projects/sahi/brands"}).allow&&
+      decide("PowerShell",{command:"Set-Location projects/sahi; New-Item -ItemType Directory -Path control"}).allow&&
+      !decide("PowerShell",{command:"Set-Location .claude; Set-Content settings.json x"}).allow;
+  });
+  run("internal_child_messages",()=>{
+    const s=grant("yerel çalışma"),start=step("SubagentStart",s,{agent_id:"child1"}).state;
+    return call(start,"SendMessage",{recipient:"child1",content:"status?"})&&!call(start,"SendMessage",{recipient:"other",content:"status?"})&&!call(s,"SendMessage",{recipient:"child1"})&&!call(step("SubagentStop",start,{agent_id:"child1"}).state,"SendMessage",{recipient:"child1"});
+  });
+  run("native_image_cost_evidence",()=>{
+    const s=grant("yerel çalışma","antigravity"),now=Date.parse("2026-12-06T12:00:00Z"),record={provider:"antigravity-native",operation:"generate_image",noExtraCharge:true,overageDisabled:true,userApproved:true,evidence:"test fixture",verifiedAt:"2026-12-06T10:00:00Z",validUntil:"2026-12-07T10:00:00Z"};
+    const e=evt("PreToolUse",{tool_name:"generate_image",tool_use_id:"provider-image-id",tool_input:{Prompt:"Logo",ImageName:"concept.png"},turn_id:"t1"});
+    const dec=(ev,records)=>evaluate(ev,s,policy,"antigravity",{costRecords:records,now});
+    return dec(e,[record]).allow&&!dec(e,[]).allow&&!dec(e,[{...record,userApproved:false}]).allow&&!dec(e,[{...record,validUntil:"2026-12-06T11:00:00Z"}]).allow&&!dec({...e,tool_use_id:undefined},[record]).allow&&!dec({...e,tool_input:{...e.tool_input,ImageName:"../RULES.md"}},[record]).allow&&!dec({...e,tool_name:"mcp__image_generator__generate_image"},[record]).allow&&!evaluate(e,stopped,policy,"antigravity",{costRecords:[record],now}).allow;
   });
   run("safe_repo_checks",()=>call(grant("yerel çalışma"),"Bash",{command:"node control/test.cjs"})&&call(grant("yerel çalışma"),"Bash",{command:"node control/sync-rules.cjs"})&&!call(grant("yerel çalışma"),"Bash",{command:"node control/sync-rules.cjs --write"}));
   run("clarification_without_go",()=>call(stopped,"AskUserQuestion")&&call(stopped,"ask_question")&&!call(stopped,"Write",{file_path:"x"}));
