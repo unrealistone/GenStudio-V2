@@ -7,7 +7,7 @@ const { buildPromptOutput, buildSessionContext } = require("./reminder.cjs");
 const { requestLocalApproval } = require("./approval.cjs");
 const delegationControl=require("./delegation.cjs");
 const root = path.resolve(__dirname,"..");
-const sessionRoot = root.replace(/[\\/]\.claude[\\/]worktrees[\\/][^\\/]+$/i,"");
+const sessionRoot = require("./repo-root.cjs").sessionRoot(root,fs,path,process.platform==="win32");
 const platform = process.argv[2];
 let rawEvent={}, event={}, statePath;
 const hash = s=>crypto.createHash("sha256").update(s).digest("hex");
@@ -56,7 +56,7 @@ try {
   if(["codex","antigravity","kimi"].includes(platform) && !norm(fs.readFileSync(path.join(root,"AGENTS.md"),"utf8")).trimEnd().endsWith(rules.trimEnd()))throw Error("AGENTS.md ortak kurallarla eşleşmiyor; node control/sync-rules.cjs --write ile güncelle.");
   const policyRaw=norm(fs.readFileSync(path.join(__dirname,"policy.json"),"utf8"));
   const policy=JSON.parse(policyRaw);
-  const fingerprint=hash(rules+"\0"+policyRaw+"\0"+norm(fs.readFileSync(path.join(__dirname,"core.cjs"),"utf8"))+"\0"+norm(fs.readFileSync(__filename,"utf8"))+"\0"+norm(fs.readFileSync(path.join(__dirname,"approval.cjs"),"utf8"))+"\0"+norm(fs.readFileSync(path.join(__dirname,"powershell-effects.cjs"),"utf8"))+"\0"+norm(fs.readFileSync(path.join(__dirname,"delegation.cjs"),"utf8")) +"\0"+norm(fs.readFileSync(path.join(__dirname,"bash-effects.cjs"),"utf8"))+"\0"+norm(fs.readFileSync(path.join(__dirname,"native-effects.cjs"),"utf8"))+"\0"+norm(fs.readFileSync(path.join(__dirname,"targets.cjs"),"utf8")));
+  const fingerprint=hash(rules+"\0"+policyRaw+"\0"+norm(fs.readFileSync(path.join(__dirname,"core.cjs"),"utf8"))+"\0"+norm(fs.readFileSync(__filename,"utf8"))+"\0"+norm(fs.readFileSync(path.join(__dirname,"approval.cjs"),"utf8"))+"\0"+norm(fs.readFileSync(path.join(__dirname,"powershell-effects.cjs"),"utf8"))+"\0"+norm(fs.readFileSync(path.join(__dirname,"delegation.cjs"),"utf8")) +"\0"+norm(fs.readFileSync(path.join(__dirname,"bash-effects.cjs"),"utf8"))+"\0"+norm(fs.readFileSync(path.join(__dirname,"native-effects.cjs"),"utf8"))+"\0"+norm(fs.readFileSync(path.join(__dirname,"targets.cjs"),"utf8"))+"\0"+norm(fs.readFileSync(path.join(__dirname,"repo-root.cjs"),"utf8")));
   const sessionId=platform==="antigravity"?rawEvent.conversationId:rawEvent.session_id;
   if(typeof sessionId!=="string"||!sessionId.trim())throw Error("Oturum kimliği eksik");
   const dir=path.join(os.homedir(),".genstudio","sessions");
@@ -94,7 +94,7 @@ try {
     };
     if(["PreInvocation","PreToolUse"].includes(rawType)){
       if(delegation){
-        if(!delegationControl.live(delegation,fingerprint,io)||!state?.active||!delegationControl.samePrompt(delegation,prompt,io)){
+        if(!delegationControl.live(delegation,fingerprint,io)||!state?.active){
           stopChild("Alt görev yetkisi sona erdi veya görevin bağlantısı doğrulanamadı; ana ajan yeni bir alt görev başlatmalı.");return;
         }
       }else if(delegationControl.hasTicket(prompt)){
@@ -107,7 +107,14 @@ try {
         save(state);
       }
     }
+    // The launch ticket binds the child once. Subsequent in-scope native
+    // messages must not be forced to match the first prompt byte for byte.
     const adapted=adaptAntigravityEvent(rawEvent,state,tInfo);
+    if(delegation&&state?.active&&adapted.event?.hook_event_name==="Stop"){
+      // Child completion is not parent completion. An active parent may
+      // continue the same task with its child. Interrupt/revoke still close.
+      adapted.event.last_assistant_message="";
+    }
     if(adapted.skip&&!newChild){console.log("{}");return;}
     event=adapted.skip?{session_id:sessionId,hook_event_name:"UserPromptSubmit",prompt:"Devredilen görev",turn_id:state.active.turn}:adapted.event;
   } else {
@@ -167,8 +174,9 @@ try {
         try{
           // Clean orphaned unclaimed tickets in the private transient state.
           try{for(const name of fs.readdirSync(dir)){if(/^ticket-[a-f0-9]{64}\.json$/.test(name)){const p=path.join(dir,name),v=readJson(p);if(!v||(v.namespace===namespace&&!delegationControl.live(v,fingerprint,io)))fs.rmSync(p,{force:true});}}}catch{}
-          const specs=delegationControl.issue(event.tool_input?.Subagents,{key:stateKey,grantId},fingerprint,io,Array.isArray(rawEvent.workspacePaths)?rawEvent.workspacePaths:[]);
-          console.log(JSON.stringify({decision:"allow",overwrite:{Subagents:specs}}));return;
+          const workspaces=[root,...(Array.isArray(rawEvent.workspacePaths)?rawEvent.workspacePaths:[])];
+          const overwrite=delegationControl.prepareInvocation(event.tool_input,{key:stateKey,grantId},fingerprint,io,workspaces);
+          console.log(JSON.stringify({decision:"allow",overwrite}));return;
         }catch(e){console.log(JSON.stringify({decision:"deny",reason:"GenStudio: "+e.message}));return;}
       }
       console.log(JSON.stringify(verdict.allow?{decision:"allow"}:{decision:"deny",reason:"GenStudio: "+verdict.reason}));
@@ -176,7 +184,9 @@ try {
       console.log(JSON.stringify({injectSteps:[{systemMessage:{systemMessage:"GenStudio başlangıç denetimi çalıştı."+protocol}}]}));
     } else if(rawType==="PreInvocation"){
       if(!verdict.allow)console.log(JSON.stringify({injectSteps:[{errorMessage:{userMessage:"GenStudio: "+verdict.reason}}],terminationBehavior:"terminate"}));
-      else if(verdict.context)console.log(JSON.stringify(buildPromptOutput(platform,verdict.context,policy,rules,summaryText,inventory)));
+      else if(newChild){
+        console.log(JSON.stringify({injectSteps:[{systemMessage:{systemMessage:rules+"\n\nAna görevin yetkisi yalnız devredilen iş için geçerli. Her yanıt ve işlem öncesi tüm 10 kuralı kontrol et; yeni GO isteme. Ek yetki yok."}}]}));
+      } else if(verdict.context)console.log(JSON.stringify(buildPromptOutput(platform,verdict.context,policy,rules,summaryText,inventory)));
       else console.log("{}");
     } else {
       console.log("{}");
@@ -184,9 +194,9 @@ try {
     return;
   }
   if(type==="SubagentStart"&&verdict.context==="child"){
-    const msg="GenStudio: ana görevin -go yetkisi yalnız devredilen işte geçerli. Yeni GO isteme. Özel onay, maliyet ve platform kuralları aynen geçerli.";
+    const msg="Ana görevin -go yetkisi yalnız devredilen işte geçerli. Yeni GO isteme. Özel onay, maliyet ve platform kuralları aynen geçerli. Her yanıt ve işlem öncesi aşağıdaki kuralların tamamını kontrol et.\n\n"+rules;
     if(platform==="claude"||platform==="codex")console.log(JSON.stringify({hookSpecificOutput:{hookEventName:"SubagentStart",additionalContext:msg}}));
-    else console.log(msg);
+    else console.log("{}"); // Kimi SubagentStart is observation-only.
     return;
   }
   if(type==="SubagentStop"){console.log("{}");return;}

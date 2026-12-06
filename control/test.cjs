@@ -110,7 +110,7 @@ function tests(evaluate,policy) {
     const s=grant("yerel çalışma");
     const e=evt("ConfigChange",{source:"local_settings"});
     const v=evaluate(e,s,policy,"claude");
-    return !v.allow && approvalRoute(e,v,"claude")===null &&
+    return v.allow && approvalRoute(e,v,"claude")===null &&
       step("ConfigChange",s,{source:"policy_settings"}).allow &&
       !call(s,"Write",{file_path:".claude/settings.json"});
   });
@@ -455,7 +455,9 @@ function tests(evaluate,policy) {
     const normal=e("edit_timeline",{sequence_id:"a"}),v=evaluate(normal,s,policy,"claude");
     return v.allow&&approvalRoute(normal,v,"claude")===null&&claudeToolDecision(normal,v,policy)===null&&
       !evaluate(normal,stopped,policy,"claude").allow&&
-      ["project","dynamic","unknown"].every(source=>!evaluate(e("edit_timeline",{},source),s,policy,"claude").allow)&&
+      ["project","dynamic","plugin","sdk"].every(source=>evaluate(e("edit_timeline",{},source),s,policy,"claude").allow)&&
+      ["unknown","untrusted","unverified"].every(source=>!evaluate(e("edit_timeline",{},source),s,policy,"claude").allow)&&
+      ["get_permissions","get_memory","get_billing_status"].every(action=>evaluate(e(action),s,policy,"claude").allow)&&
       ["send_message","write_memory","purchase","change_settings"].every(action=>!evaluate(e(action),s,policy,"claude").allow)&&evaluate(e("generate_video"),s,policy,"claude").allow&&!evaluate(e("generate_video",{paid:true}),s,policy,"claude").allow&&
       !evaluate(e("export",{output_path:"RULES.md"}),s,policy,"claude").allow&&
       evaluate(e("get_project",{path:"RULES.md"}),s,policy,"claude").allow&&
@@ -620,7 +622,12 @@ function tests(evaluate,policy) {
   run("shell_state_denied",()=>!call(grant("yerel çalışma"),"Bash",{command:"rm ~/.genstudio/sessions/state.json"}));
   run("shell_escalation_denied",()=>!call(grant("yerel çalışma"),"Bash",{command:"ffmpeg -version",dangerouslyDisableSandbox:true}));
   run("shell_missing_denied",()=>!call(grant("yerel çalışma"),"Bash",{}));
-  run("config_change_denied",()=>!step("ConfigChange",grant("yerel çalışma")).allow);
+  run("config_write_requires_approval",()=>{
+    const s=grant("yerel çalışma");
+    return step("ConfigChange",s).allow &&
+      !call(s,"Write",{file_path:".claude/settings.json"}) &&
+      !call(s,"Write",{file_path:"control/core.cjs"});
+  });
   run("skill_shell",()=>step("PreSkillShellCommand",grant("yerel çalışma"),{tool_input:{command:"ffmpeg -version"}}).allow&&step("PreSkillShellCommand",grant("yerel çalışma"),{tool_input:{command:"curl https://example.com"}}).allow);
   run("antigravity_flow",()=>{
     const ag=(raw,st,info)=>{const a=adaptAntigravityEvent(raw,st,info);return a.skip?{allow:true,state:st,skipped:true}:evaluate(a.event,st,policy,"antigravity");};
@@ -840,7 +847,7 @@ function tests(evaluate,policy) {
       ]});
       if(browserWrite.status!==0||decision(browserWrite)!==undefined)return false;
       const reload=invoke("ConfigChange",{source:"local_settings"});
-      if(reload.status!==2||decision(reload)==="ask")return false;
+      if(reload.status!==0||decision(reload)!==undefined)return false;
       const stillActive=tool("Read",{file_path:path.join(root,"RULES.md")});
       if(stillActive.status!==0||decision(stillActive)!==undefined)return false;
       const stop=invoke("UserPromptSubmit",{prompt:"DUR"});
@@ -857,31 +864,54 @@ function tests(evaluate,policy) {
           env:{...process.env,HOME:home,USERPROFILE:home},encoding:"utf8",timeout:15000,windowsHide:true
         });
         if(result.error)throw result.error;
+        if(result.status!==0)throw Error("hook exit "+result.status+": "+result.stderr);
         return JSON.parse(result.stdout.trim()||"{}");
       };
       const prompt=(id,lastUserInput,invocationNum=0)=>invoke(id,"PreInvocation",{lastUserInput,invocationNum});
-      const call=(id,name,args,lastUserInput)=>invoke(id,"PreToolUse",{lastUserInput,toolCall:{id:"test-native-call",name,args}});
-      const ready=prompt("parent","-go");
-      if(!ready.injectSteps?.[0]?.systemMessage)return false;
-      for(const [name,args] of [
-        ["generate_image",{Prompt:"Logo",ImageName:"logo.png"}],
-        ["image-generator",{Prompt:"Logo",ImageName:"logo.png"}],
-        ["call_mcp_tool",{ServerName:"editor",ToolName:"create_sequence",Arguments:{name:"Draft"}}]
-      ])if(call("parent",name,args).decision!=="allow")return false;
-      if(call("parent","generate_image",{Prompt:"Logo",Paid:true}).decision!=="force_ask")return false;
-      if(call("unrelated","generate_image",{Prompt:"Logo"}).decision!=="deny")return false;
-      const start=call("parent","invoke_subagent",{Subagents:[{Prompt:"Use the logo skill",Role:"designer",TypeName:"self",Workspace:root}]});
-      const task=start.overwrite?.Subagents?.[0]?.Prompt;
-      if(start.decision!=="allow"||!task)return false;
-      if(!prompt("child",task).injectSteps?.[0]?.systemMessage)return false;
-      if(call("child","read_file",{Path:"README.md"},task).decision!=="allow")return false;
-      if(call("child","write_file",{Path:"RULES.md"},task).decision!=="force_ask")return false;
+      const call=(id,name,args,lastUserInput)=>invoke(id,"PreToolUse",{lastUserInput,toolCall:{id:"native-call",name,args}});
+      if(!prompt("parent","-go").injectSteps?.[0]?.systemMessage)return false;
+      const single=call("parent","invoke_subagent",{TypeName:"image-generator",Role:"designer",Prompt:"Create the approved logo"});
+      if(single.decision!=="allow"||typeof single.overwrite?.Prompt!=="string"||Object.hasOwn(single.overwrite,"Subagents"))return false;
+      const task=single.overwrite.Prompt;
+      invoke("image-child","SessionStart");
+      const context=prompt("image-child",task);
+      if(!context.injectSteps?.[0]?.systemMessage?.systemMessage?.includes("## 10."))return false;
+      if(call("image-child","generate_image",{Prompt:"Logo",ImageName:"logo.png"},task).decision!=="allow")return false;
+      if(call("image-child","send_message",{Recipient:"parent",Message:"Finished the approved logo"},task).decision!=="allow")return false;
+      if(call("parent","send_message",{Recipient:"image-child",Message:"Check the approved logo"}).decision!=="allow")return false;
+      if(prompt("image-child","Check the approved logo",1).terminationBehavior==="terminate")return false;
+      if(call("image-child","generate_image",{Prompt:"Check",ImageName:"review.png"},"Check the approved logo").decision!=="allow")return false;
+      if(call("image-child","write_file",{Path:"RULES.md"},"Check the approved logo").decision!=="force_ask")return false;
+      if(call("image-child","send_message",{Recipient:"unrelated",Message:"new work"}).decision!=="force_ask")return false;
       if(prompt("unrelated",task).terminationBehavior!=="terminate")return false;
-      if(call("parent","invoke_subagent",{Subagents:[{Prompt:"Other workspace",Role:"designer",TypeName:"self",Workspace:root+"-other"}]}).decision!=="deny")return false;
+      const batch=call("parent","invoke_subagent",{Subagents:[
+        {Prompt:"Read reference",Role:"reader",TypeName:"self",Workspace:"inherit"},
+        {Prompt:"Inspect approved files",Role:"reader",TypeName:"self",Workspace:"branch"},
+        {Prompt:"Review approved files",Role:"reader",TypeName:"self",Workspace:"share"}]});
+      if(batch.decision!=="allow"||batch.overwrite?.Subagents?.length!==3)return false;
+      for(let i=0;i<3;i++){
+        const id="batch-"+i,p=batch.overwrite.Subagents[i].Prompt;
+        if(prompt(id,p).terminationBehavior==="terminate"||call(id,"read_file",{Path:"README.md"},p).decision!=="allow")return false;
+      }
+      if(call("parent","invoke_subagent",{TypeName:"self",Role:"reader",Prompt:"Other workspace",Workspace:root+"-other"}).decision!=="deny")return false;
+      const nested=call("image-child","invoke_subagent",{TypeName:"self",Role:"critic",Prompt:"Inspect the approved result"});
+      if(nested.decision!=="allow"||prompt("grandchild",nested.overwrite.Prompt).terminationBehavior==="terminate")return false;
+      if(call("grandchild","read_file",{Path:"README.md"}).decision!=="allow")return false;
+      if(call("parent","generate_image",{Prompt:"Logo",Paid:true}).decision!=="force_ask")return false;
+      if(call("unrelated2","generate_image",{Prompt:"Logo"}).decision!=="deny")return false;
       prompt("parent","DUR",1);
-      return call("child","read_file",{Path:"README.md"},task).decision==="deny";
+      return ["image-child","batch-0","batch-1","batch-2","grandchild"].every(id=>call(id,"read_file",{Path:"README.md"}).decision==="deny");
     }finally{fs.rmSync(home,{recursive:true,force:true})}
   });
+  run("shared_checkout_identity",()=>{
+    const {sessionRoot}=require("./repo-root.cjs");
+    const values={"/repo/work/.git":"gitdir: /repo/.git/worktrees/work\n","/repo/.git/worktrees/work/commondir":"../..\n"};
+    const mockFs={realpathSync:p=>p,statSync:p=>({isFile:()=>Object.hasOwn(values,p),isDirectory:()=>p==="/repo/.git"}),readFileSync:p=>{if(!Object.hasOwn(values,p))throw Error("missing");return values[p]}};
+    const resolve=(...parts)=>{let a=[];for(const p of parts){if(p.startsWith("/"))a=[];for(const s of p.split("/")){if(s==="..")a.pop();else if(s&&s!==".")a.push(s)}}return "/"+a.join("/")};
+    const mockPath={resolve,join:resolve,basename:p=>p.split("/").pop(),dirname:p=>p.split("/").slice(0,-1).join("/")};
+    return sessionRoot("/repo/work",mockFs,mockPath)==="/repo"&&sessionRoot("/other",mockFs,mockPath)==="/other";
+  });
+
   run("coverage",()=>Object.keys(policy.rules).length===10&&Object.values(policy.rules).every(r=>(r.tests??[]).every(t=>out.includes(t))));
   return out;
 }

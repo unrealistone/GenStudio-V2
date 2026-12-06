@@ -8,7 +8,7 @@ function nativeRegistered(event,platform){
   // its dispatch as verification. Missing optional metadata is not proof
   // of an unknown tool; native policy and the agent's rule check still apply.
   const source=event.mcp_server?.source;
-  if(source!==undefined&&!["user","local","managed","enterprise","claudeai"].includes(source))return false;
+  if(typeof source==="string"&&["unknown","untrusted","unverified"].includes(source.toLowerCase()))return false;
   return true;
 }
 function operation(name,input){
@@ -23,7 +23,7 @@ function explicitEffect(name,input,checks,category,internalMessage=false){
   const op=operation(name,input);
   if(!op||!obj(op.input))return "Araç girdisi doğrulanamadı.";
   const n=norm(op.name);
-  if(!internalMessage&&/(?:^|_)(?:send_(?:message|email|mail|sms|dm|input)|publish|post_(?:message|comment|tweet)|transfer_(?:money|funds)|purchase|buy|pay|charge|billing|subscribe|delete_account|credentials|permission|permissions|remember|forget|memory|change_settings|update_settings|write_config|set_config|schedule)(?:_|$)/.test(n))
+  if(!internalMessage&&/(?:^|_)(?:send_(?:message|email|mail|sms|dm|input)|publish|post_(?:message|comment|tweet)|transfer_(?:money|funds)|purchase|buy|pay|charge|subscribe|delete_account|remember|forget|(?:write|create|update|delete|clear|set|save|add|remove|change)_(?:memory|memories|credentials|permission|permissions|billing|settings|config)|schedule)(?:_|$)/.test(n))
     return "İletişim, ödeme, zamanlanmış iş veya kalıcı ayar için özel onay gerekli: "+name;
   // A tool's name is not a price or a billing meter. Ordinary generation
   // and render operations remain subject to RULES.md #5 and native limits.

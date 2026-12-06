@@ -18,14 +18,14 @@ function activeRecord(key,id,fingerprint,io){
 }
 function live(link,fingerprint,io){return !!link&&!!activeRecord(link.parentKey,link.parentGrant,fingerprint,io)}
 function issue(specs,parent,fingerprint,io,workspacePaths=[]){
-  if(!Array.isArray(specs)||!specs.length||specs.length>32)throw Error("Alt görev listesi doğrulanamadı.");
+  if(!Array.isArray(specs)||!specs.length)throw Error("Alt görev çağrısında geçerli görev metni bulunamadı.");
   const record=activeRecord(parent.key,parent.grantId,fingerprint,io);
   if(!record||!record.state.active.scopes.includes("delegate"))throw Error("Ana görev yetkisi doğrulanamadı.");
   const workspaceKey=s=>String(s).replace(/\\/g,"/").replace(/\/+$/,"").toLowerCase();
   for(const s of specs){
     if(!s||typeof s!=="object"||Array.isArray(s)||typeof s.Prompt!=="string"||!s.Prompt.trim()||hasTicket(s.Prompt))throw Error("Alt görev metni doğrulanamadı.");
     if(s.Workspace!==undefined&&s.Workspace!==null&&s.Workspace!==""&&
-      (typeof s.Workspace!=="string"||!workspacePaths.some(p=>workspaceKey(p)===workspaceKey(s.Workspace))))throw Error("Alt görevün çalışma alanı ana görevin çalışma alanıyla eşleşmiyor.");
+      (typeof s.Workspace!=="string"||(!["inherit","branch","share"].includes(s.Workspace.toLowerCase())&&!workspacePaths.some(p=>workspaceKey(p)===workspaceKey(s.Workspace)))))throw Error("Alt görevin açıkça belirtilen çalışma alanı ana göreve ait değil; platformdan çalışma alanını ekle veya inherit kullan.");
   }
   return specs.map(spec=>{
     const token=io.randomId();
@@ -35,6 +35,17 @@ function issue(specs,parent,fingerprint,io,workspacePaths=[]){
     io.writeTicket(token,{...link,fingerprint,namespace:io.namespace});
     return {...spec,Prompt:prompt};
   });
+}
+function prepareInvocation(input,parent,fingerprint,io,workspacePaths=[]){
+  if(!input||typeof input!=="object"||Array.isArray(input))throw Error("Alt görev çağrısının girdisi geçersiz.");
+  if(Array.isArray(input.Subagents)){
+    return {Subagents:issue(input.Subagents,parent,fingerprint,io,workspacePaths)};
+  }
+  if(Object.hasOwn(input,"Subagents"))throw Error("Alt görev çağrısının Subagents alanı geçersiz.");
+  // Single-spec protocol observed in Antigravity App. overwrite is a shallow
+  // merge, so never insert a Subagents field into a single-spec call.
+  const [spec]=issue([input],parent,fingerprint,io,workspacePaths);
+  return {Prompt:spec.Prompt};
 }
 function claim(prompt,childKey,fingerprint,io){
   const m=typeof prompt==="string"?marker.exec(prompt):null;
@@ -65,4 +76,4 @@ function sameTask(a,b,fingerprint,io){
   const x=rootGrant(a,fingerprint,io),y=rootGrant(b,fingerprint,io);
   return !!x&&x===y&&a!==b;
 }
-module.exports={issue,claim,live,hasTicket,samePrompt,sameTask};
+module.exports={issue,prepareInvocation,claim,live,hasTicket,samePrompt,sameTask};

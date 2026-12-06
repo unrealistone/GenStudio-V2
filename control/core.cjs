@@ -388,8 +388,7 @@ function evaluate(event, state, policy, platform, options={}) {
   if (type === "ConfigChange") {
     // PreToolUse guards the actual edit. A reload notification for each open
     // session must not open a second dialog for the same on-disk change.
-    if (event.source === "policy_settings") return allow();
-    return deny("Yapılandırma yeniden yüklenmedi; onaylı değişiklik için oturumu yeniden başlat.");
+    return allow();
   }
   if (type === "Stop") {
     const msg = event.last_assistant_message ?? (platform==="kimi"?event.response_text:undefined);
@@ -451,7 +450,10 @@ function evaluate(event, state, policy, platform, options={}) {
   if(category==="message"||category==="memory")return ask("Bu özel işlem için açık onay gerekiyor.");
   // Keep old category names only as compatibility metadata. Native
   // dispatch is independent of a GenStudio catalog.
-  if(!category&&!native)return ask("Aracın kaynağı veya yetkisi doğrulanamadı: "+name);
+  const source=event.mcp_server?.source;
+  if(typeof source==="string"&&["unknown","untrusted","unverified"].includes(source.toLowerCase()))
+    return ask("Platform aracı doğrulanmamış kaynak olarak bildirdi: "+name);
+  if(!category&&!native)return ask("Araç çağrısının platform kimliği eksik: "+name);
   const shell=["Bash","PowerShell","exec_command","shell_command","run_command","Shell"].includes(name);
   const browser=browserTool(name,policy);
   const effectChecks={protected:protectedTarget,persistent:p=>!scopes.includes("memory")&&persistentTarget(p)};

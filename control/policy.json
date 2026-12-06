@@ -1,5 +1,5 @@
 {
-  "version": 6,
+  "version": 7,
   "scopes": {
     "dosya okuma": "read",
     "web araştırması": "web",
@@ -278,11 +278,11 @@
         "malformed",
         "shell_protected_denied",
         "shell_state_denied",
-        "config_change_denied",
+        "config_write_requires_approval",
         "shell_escalation_denied",
         "dynamic_rule_reminder"
       ],
-      "limit": "Visible direct writes and shell outputs only; unknown program side effects, semantic compliance, billing and native platform limits cannot be guaranteed by a hook."
+      "limit": "Explicit visible effects and native permission boundaries; semantic compliance and opaque side effects cannot be fully guaranteed."
     },
     "10": {
       "method": "common_core_and_adapters",
@@ -294,9 +294,10 @@
         "antigravity_cancel",
         "antigravity_revoke_not_skipped",
         "kimi_flow",
-        "antigravity_delegated_hook_lifecycle"
+        "antigravity_delegated_hook_lifecycle",
+        "shared_checkout_identity"
       ],
-      "limit": "platform integration verification required"
+      "limit": "Native event coverage varies by platform and version. Single/batch Antigravity payloads are normalized; actual user-hosted sessions still require validation."
     }
   },
   "persistentWrites": [
