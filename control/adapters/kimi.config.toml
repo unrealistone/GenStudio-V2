@@ -26,3 +26,20 @@ timeout = 10
 event = "SessionEnd"
 command = "node \"<GENSTUDIO_PATH>/control/hook.cjs\" kimi"
 timeout = 3
+
+
+[[hooks]]
+event = "SubagentStart"
+command = "node \"<GENSTUDIO_PATH>/control/hook.cjs\" kimi"
+timeout = 10
+
+[[hooks]]
+event = "SubagentStop"
+command = "node \"<GENSTUDIO_PATH>/control/hook.cjs\" kimi"
+timeout = 10
+
+[[hooks]]
+event = "Interrupt"
+command = "node \"<GENSTUDIO_PATH>/control/hook.cjs\" kimi"
+timeout = 3
+

@@ -1,0 +1,148 @@
+"use strict";
+// Non-executing analysis of visible input and output operands.
+// Unknown expressions are never evaluated or used to bypass native review.
+const slash=x=>String(x).replace(/\\/g,"/");
+const base=x=>slash(x).split("/").pop().toLowerCase().replace(/\.exe$/,"");
+const unknown=()=>({handled:false});
+const normal=()=>({handled:true,reason:null});
+const special=p=>({handled:true,reason:"Korunan veya kalıcı hedefe değişiklik için özel onay gerekli: "+String(p).slice(0,180)});
+const READ=new Set(["cat","head","tail","ls","dir","stat","file","wc","grep","rg","which","where","pwd","readlink","realpath","echo","printf","true","false","test","cut","sort","uniq","tr","basename","dirname"]);
+const WRITE=new Set(["rm","rmdir","mkdir","touch","chmod","chown","unlink","tee","mv","rename","del","erase"]);
+const INPUT=new Set(["--ref","--refs","--reference","--references","--input","--input-file","--input-dir","--source","--source-file","--source-dir","--font","--fonts","--asset","--assets","--template","--template-file"]);
+const OUTPUT=new Set(["--out","--output","--output-file","--output-dir","--out-dir","--dest","--destination","--save","--save-to","--target","--target-dir","--export","--export-dir","-o"]);
+const UNSAFE=/^(?:--exec|--output|--ext-diff|--textconv|--open-files-in-pager|--pre|--pre-glob|--glob-file|--pager|--no-index|--files0-from|-O|-o|-L)(?:=|$)/i;
+function tokenize(s){
+  if(typeof s!=="string"||s.length>200000)return null;
+  const out=[];let q="",text="",pieces=[],active=false;
+  const part=()=>{if(text){pieces.push([text,q!=="'"]);text=""}};
+  const word=()=>{part();if(active){out.push({pieces});pieces=[];active=false}};
+  const op=v=>{word();out.push({op:v})};
+  for(let i=0;i<s.length;i++){
+    const c=s[i],n=s[i+1];
+    if(q){
+      if(c===q){part();q="";continue}
+      if(q==='"'&&c==="\\"){
+        if(n==="\n"){i++;continue}
+        if(n&&'$"\\\x60'.includes(n)){part();pieces.push([n,false]);active=true;i++;continue}
+      }
+      if(q==='"'&&(c==="\x60"||(c==="$"&&n==="(")))return null;
+      text+=c;active=true;continue
+    }
+    if(c==="'"||c==='"'){part();q=c;active=true;continue}
+    if(c==="\\"){if(!n)return null;if(n==="\n"){i++;continue}part();pieces.push([n,false]);active=true;i++;continue}
+    if(c==="$"&&n==="{"){const end=s.indexOf("}",i+2);if(end<0||!/^[A-Za-z_]\w*$/.test(s.slice(i+2,end)))return null;text+=s.slice(i,end+1);active=true;i=end;continue}
+    if(/[\x60(){}]/.test(c))return null;
+    if(c==="#"&&!active){while(i+1<s.length&&s[i+1]!=="\n")i++;continue}
+    if(c==="\n"||c==="\r"){op(";");continue}
+    if(/\s/.test(c)){word();continue}
+    if(c==="<"||c===">"){
+      const fd=active&&!pieces.length&&/^\d+$/.test(text)?text:"";
+      if(fd){text="";active=false}
+      if(c==="<"&&n==="<")return null;
+      const suffix=n==="&"||n===c?n:"";
+      op(fd+c+suffix);if(suffix)i++;continue
+    }
+    if(c==="&"&&n===">"){op("&>");i++;if(s[i+1]===">"){out[out.length-1].op="&>>";i++}continue}
+    if(c===";"||c==="|"||c==="&"){
+      const suffix=(c!==" ;"&&n===c&&c!==";")||(c==="|"&&n==="&")?n:"";
+      op(c+suffix);if(suffix)i++;continue
+    }
+    text+=c;active=true
+  }
+  if(q)return null;word();return out
+}
+function resolve(t,vars){
+  let missing=false;
+  const value=t.pieces.map(([s,e])=>e?s.replace(/\$(?:\{([A-Za-z_]\w*)\}|([A-Za-z_]\w*))/g,(_,a,b)=>{
+    const k=a??b;
+    if(!vars.has(k)||vars.get(k)===null){missing=true;return "$"+k}
+    return vars.get(k)
+  }):s).join("");
+  return {value,missing:missing||t.pieces.some(([s,e])=>e&&/\$(?![A-Za-z_{])/.test(s))}
+}
+function skill(p,exe){
+  p=slash(p);
+  if(/(?:^|\/)\.\.(?:\/|$)/.test(p))return false;
+  const m=/(?:^|\/)(?:\.claude\/(?:skills\/|plugins\/(?:cache|marketplaces)\/.+?\/skills\/)|\.agents\/skills\/)[a-z0-9_.-]+\/(.+)$/i.exec(p);
+  if(!m||/(?:^|\/)(?:\.[^/]+|control|memory|memories|learned|learning|knowledge|wiki|brands|playbooks)(?:\/|$)/i.test(m[1]))return false;
+  return /^python|^py$/.test(exe)?/\.py$/i.test(p):exe==="node"?/\.(?:js|cjs|mjs)$/i.test(p):["bash","sh"].includes(exe)?/\.sh$/i.test(p):/\.ps1$/i.test(p)
+}
+function inspectBash(s,checks,cwd="",environment={}){
+  const tokens=tokenize(s);if(!tokens)return unknown();
+  const vars=new Map(Object.entries(environment??{}).filter(([k,v])=>/^(?:HOME|USERPROFILE|LOCALAPPDATA|APPDATA|TEMP|TMP|PWD)$/i.test(k)&&typeof v==="string"));
+  let current=slash(cwd??"");
+  if(current)vars.set("PWD",current);
+  const full=p=>/^(?:[a-z]:\/|\/|~(?:\/|$))/i.test(slash(p))?slash(p):current?current+"/"+slash(p):slash(p);
+  const sensitive=p=>checks.protected(p)||checks.persistent(p)||checks.protected(full(p))||checks.persistent(full(p));
+  const dest=p=>sensitive(p)||/(?:^|\/)\.\.(?:\/|$)/.test(slash(p));
+  const unresolved=v=>v.missing||/[?*[\]]/.test(v.value);
+  function command(items){
+    let words=[];
+    for(let i=0;i<items.length;i++){
+      const t=items[i];
+      if(!t.op){words.push(t);continue}
+      if(!/^(?:\d*|&)(?:>>?|<|>&|<&)$/u.test(t.op)||!items[i+1]||items[i+1].op)return unknown();
+      const v=resolve(items[++i],vars);
+      if(t.op.endsWith(">&")||t.op.endsWith("<&")){if(!/^(?:\d+|-)$/.test(v.value))return unknown();continue}
+      if(t.op.includes(">")){if(dest(v.value))return special(v.value);if(unresolved(v))return unknown()}
+    }
+    const saved=new Map(vars);
+    while(words.length){
+      const v=resolve(words[0],vars),m=/^([A-Za-z_]\w*)=(.*)$/s.exec(v.value);
+      if(!m)break;
+      vars.set(m[1],v.missing?null:m[2]);words.shift()
+    }
+    if(!words.length)return normal();
+    const values=words.map(w=>resolve(w,vars));vars.clear();for(const [k,v] of saved)vars.set(k,v);
+    const exe=base(values[0].value),a=values.slice(1).map(v=>v.value);
+    if(values[0].missing)return unknown();
+    if(["nohup","disown","setsid","start-job","start-process","eval","exec"].includes(exe))return unknown();
+    if(["cd","chdir"].includes(exe)){const p=a[0]==="--"?a[1]:a[0];if(!p||values.slice(1).some(unresolved))return unknown();current=full(p);vars.set("PWD",current);return normal()}
+    if(READ.has(exe)&&!a.some(x=>UNSAFE.test(x)))return normal();
+    if(exe==="git"&&["status","diff","log","show","ls-files","rev-parse"].includes(a[0])&&!a.some(x=>UNSAFE.test(x)))return normal();
+    if(exe==="cp"||exe==="copy"){
+      if(a.some(x=>/^--target-directory|^-t$|^-T$/.test(x))||values.slice(1).some(unresolved))return unknown();
+      const pos=a.filter(x=>!x.startsWith("-")),p=pos[pos.length-1];
+      if(pos.length<2)return unknown();
+      return dest(p)?special(p):normal()
+    }
+    if(WRITE.has(exe)||(exe==="sed"&&a.some(x=>/^-i|^--in-place/.test(x)))){
+      for(const p of a)if(!p.startsWith("-")&&dest(p))return special(p);
+      if(values.slice(1).some(unresolved))return unknown();
+      return current&&sensitive(".")?special(current):normal()
+    }
+    if(/^(?:python(?:[23](?:\.\d+)?)?|py|node|bash|sh|pwsh|powershell)$/.test(exe)){
+      let i=0;while(i<a.length&&["-u","-B","-I","-s","-S","-NoProfile","-NonInteractive","-File"].includes(a[i]))i++;
+      const script=a[i++];
+      if(!script)return normal();
+      if(script.startsWith("-")||values[i].missing)return unknown();
+      if(sensitive(script)&&!skill(script,exe)&&!(exe==="node"&&/^(?:\.\/)?control\/(?:test|sync-rules)\.cjs$/i.test(slash(script))&&i===a.length))return special(script);
+      if(/(?:^|\/)wiki\.py$/i.test(slash(script))&&a[i]==="index")return special(script+" index");
+      if(current&&sensitive("."))return special(current);
+      let role="other";
+      for(;i<a.length;i++){
+        let v=a[i];const m=/^(-{1,2}[a-z][a-z0-9_-]*)(?:=(.*))?$/i.exec(v);
+        if(m){role=OUTPUT.has(m[1])?"write":INPUT.has(m[1])?"read":"other";if(m[2]===undefined)continue;v=m[2]}
+        if(role==="read")continue;
+        if((role==="write"&&dest(v))||sensitive(v))return special(v);
+        if(role==="write"&&unresolved(values[i+1]))return unknown()
+      }
+      return normal()
+    }
+    // Unknown executable: retain conservative review if a protected target
+    // is visible. Otherwise defer to the platform.
+    if(current&&sensitive("."))return special(current);
+    if(sensitive(values[0].value))return special(values[0].value);
+    for(const p of a)if(sensitive(p))return special(p);
+    return unknown()
+  }
+  let segment=[];
+  for(const t of [...tokens,{op:";"}]){
+    if(!t.op||![";","&&","||","|","|&","&"].includes(t.op)){segment.push(t);continue}
+    if(t.op==="&")return {handled:true,reason:"Oturum dışı arka plan işlemi için özel onay gerekli."};
+    if(segment.length){const r=command(segment);if(!r.handled||r.reason)return r}
+    segment=[]
+  }
+  return normal()
+}
+module.exports={inspectBash};

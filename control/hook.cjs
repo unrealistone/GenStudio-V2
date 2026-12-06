@@ -57,7 +57,7 @@ try {
   if(["codex","antigravity","kimi"].includes(platform) && norm(fs.readFileSync(path.join(root,"AGENTS.md"),"utf8"))!=="# GenStudio\n\nOturum başında aşağıdaki ortak kurallar otomatik olarak geçerlidir. Başlatma izni verilmeden araştırma veya üretim işlemi yapma. Kuralları okumak izin değildir. Yetki denetiminin çalışmadığı bir ortamı doğrulanmış sayma.\n\nVideo projelerinde, kullanıcının belirttiği Google Drive proje klasörünü doğrudan çalışma dizini olarak kullan. İşe başlama yetkisi verildikten sonra projects/README.md talimatlarını ve varsa proje klasöründeki PROJECT.md dosyasını oku. İş tamamlanınca proje durumunu aynı klasörde kaydet; yeni işe başlama izni taşınmaz. Klasör erişilemiyorsa başka yerde yeni kopya açıp eşitlendiğini iddia etme.\n\nHer yetkili işte önce GenStudio kökündeki `node tools/capabilities.cjs --query \"işin konusu\"` ile kurulu yetenekleri değerlendir; ilgili skill ve repo talimatını oku, gerçek aracı küçük bir denemeyle doğrula ve kullan. Yeni kurulan aracın konumunu mevcut görev planına ekle, envanteri `--path` ile tazele. Uygun kurulu çözümü sebepsiz yeniden yazma. Kullanılamıyorsa somut engeli bildir, kendi yöntemine sessizce geçme. Teslimden önce araç çağrısı, çıktı ve kaliteyi doğrula. Video yönlendiricisi bu genel keşfi değiştirmez. Kullanıcının belirttiği yerel proje klasörünü platformun çalışma alanına eklemesini iste yalnız gerekiyorsa; sandbox dışı yerel erişim web araştırması değildir. Platform onayını atlama. Alt ajan görevi ana görevle sınırlıdır; alt ajan kendisine -go üretemez.\n\n"+rules.trimEnd()+"\n")throw Error("AGENTS.md ortak kurallarla eşleşmiyor");
   const policyRaw=norm(fs.readFileSync(path.join(__dirname,"policy.json"),"utf8"));
   const policy=JSON.parse(policyRaw);
-  const fingerprint=hash(rules+"\0"+policyRaw+"\0"+norm(fs.readFileSync(path.join(__dirname,"core.cjs"),"utf8"))+"\0"+norm(fs.readFileSync(__filename,"utf8"))+"\0"+norm(fs.readFileSync(path.join(__dirname,"approval.cjs"),"utf8"))+"\0"+norm(fs.readFileSync(path.join(__dirname,"powershell-effects.cjs"),"utf8"))+"\0"+norm(fs.readFileSync(path.join(__dirname,"delegation.cjs"),"utf8"))+"\0"+norm(fs.readFileSync(path.join(root,"tools","capabilities.cjs"),"utf8")));
+  const fingerprint=hash(rules+"\0"+policyRaw+"\0"+norm(fs.readFileSync(path.join(__dirname,"core.cjs"),"utf8"))+"\0"+norm(fs.readFileSync(__filename,"utf8"))+"\0"+norm(fs.readFileSync(path.join(__dirname,"approval.cjs"),"utf8"))+"\0"+norm(fs.readFileSync(path.join(__dirname,"powershell-effects.cjs"),"utf8"))+"\0"+norm(fs.readFileSync(path.join(__dirname,"delegation.cjs"),"utf8"))+"\0"+norm(fs.readFileSync(path.join(root,"tools","capabilities.cjs"),"utf8"))+"\0"+norm(fs.readFileSync(path.join(__dirname,"bash-effects.cjs"),"utf8"))+"\0"+norm(fs.readFileSync(path.join(__dirname,"native-effects.cjs"),"utf8")));
   const sessionId=platform==="antigravity"?rawEvent.conversationId:rawEvent.session_id;
   if(typeof sessionId!=="string"||!sessionId.trim())throw Error("Oturum kimliği eksik");
   const dir=path.join(os.homedir(),".genstudio","sessions");
@@ -136,7 +136,7 @@ try {
     process.exitCode=2;
     return;
   }
-  if(["SessionStart","UserPromptSubmit","Stop","Interrupt","StopFailure","SessionEnd"].includes(type)){
+  if(["SessionStart","UserPromptSubmit","Stop","Interrupt","StopFailure","SessionEnd","SubagentStart","SubagentStop"].includes(type)){
     if(!verdict.state.active)grantId=null;
     save(verdict.state);
   }
@@ -174,8 +174,14 @@ try {
     }
     return;
   }
-  const normalDecision=platform==="claude"?claudeToolDecision(event,verdict,policy):null;
-  if(normalDecision){console.log(JSON.stringify(normalDecision));return;}
+  if(type==="SubagentStart"&&verdict.context==="child"){
+    const msg="GenStudio: ana görevin -go yetkisi yalnız devredilen işte geçerli. Yeni GO isteme. Özel onay, maliyet ve platform kuralları aynen geçerli.";
+    if(platform==="claude"||platform==="codex")console.log(JSON.stringify({hookSpecificOutput:{hookEventName:"SubagentStart",additionalContext:msg}}));
+    else console.log(msg);
+    return;
+  }
+  if(type==="SubagentStop"){console.log("{}");return;}
+  // Normal PreToolUse has no positive native permission override.
   if(!verdict.allow){process.stderr.write("GenStudio: "+verdict.reason);process.exitCode=2;}
   else if(verdict.context==="rules"){
     console.log(JSON.stringify({hookSpecificOutput:{hookEventName:"SessionStart",additionalContext:buildSessionContext(platform,event.source,rules,protocol)}}));

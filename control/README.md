@@ -61,3 +61,16 @@ Resmi açıklamalar: https://code.claude.com/docs/en/memory ve https://code.clau
 Resmi platform başvuruları:
 - https://code.claude.com/docs/en/hooks
 - https://learn.chatgpt.com/docs/hooks
+
+
+## Yetki mimarisi v3
+
+GO/-go görev yetkisini yönetir; normal çağrılar için GenStudio artık pozitif Claude izin kararı döndürmez. Antigravity varsayılan politikaya bırakılır; Codex/Kimi normal çıkış kullanır. Platformun kendi onay modu, sandbox ve kullanıcı/kurum ayarları korunur. Genel allow/bypass kuralı eklenmez.
+
+Bash ve PowerShell için okuma, script girdisi, değişken bağlama, boru ve çıktı hedefi ayrılır. Belirsiz korunan hedefler özel onayda kalır; keyfi programın gizli etkilerini analiz ettiğimiz iddia edilmez. Tarayıcı tıklama/tuş/yazma hareketleri platformun kendi bağlam incelemesine bırakılır; açık dosya aktarımı ve kod çalıştırma özel onayda kalır.
+
+Claude'un bildirdiği kullanıcı/yerel/kurumsal MCP kaynağı bulunan yeni araç veya platformun gerçek tool-use kimliği bulunan yerleşik yeni araç, sırf adı listede yok diye ikinci bir onay almaz. İletişim, ödeme, doğrulanmamış ücret, korunan/kalıcı hedefler ve gerçekten doğrulanamayan harici araçlar özel onaya tabidir. Diğer platformlar MCP kaynak bilgisi sağlamıyorsa tanınmayan harici araçlar için onay gerekebilir; bu durum otomatik güvenli kabul edilmez.
+
+Claude/Codex ortak üst oturum kimliği ve SubagentStart/Stop olayları ile alt görev yaşam döngüsü korunur. Kimi aynı olayları sağlayan sürümlerde kullanır; ayrı Antigravity oturumu mevcut devredilen görev bileti mekanizmasını kullanır. Alt görevin bitişi ana izni kapatmaz; ana görev bitince yeni alt çağrılar kilitlenir. Başka oturuma genel yetki verilmez. Platform hook kapsamı dışındaki işlemler ve hâlihazırda çalışan süreçler için OS düzeyinde durdurma garantisi yoktur. Canlı platform doğrulaması gerekir.
+
+Belgeler: https://code.claude.com/docs/en/hooks ; https://developers.openai.com/codex/hooks ; https://antigravity.google/docs/hooks ; https://moonshotai.github.io/kimi-code/en/customization/hooks

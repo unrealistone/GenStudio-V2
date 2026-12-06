@@ -56,13 +56,9 @@ function tests(evaluate,policy) {
   });
   run("claude_normal_decision",()=>{
     const s=grant("yerel çalışma");
-    const decision=(tool_name,tool_input)=>{const e=evt("PreToolUse",{tool_name,tool_input});return claudeToolDecision(e,evaluate(e,s,policy,"claude"),policy)};
-    return decision("Read",{}).hookSpecificOutput.permissionDecision==="allow"
-      &&decision("Bash",{command:"ffmpeg -version"}).hookSpecificOutput.permissionDecision==="allow"
-      &&decision("Agent",{}).hookSpecificOutput.permissionDecision==="allow"
-      &&decision("Bash",{command:"git push"})===null
-      &&decision("Bash",{command:"rm -rf project"})===null
-      &&decision("Write",{file_path:"RULES.md"})===null && decision("AskUserQuestion",{})===null;
+    return [["Read",{}],["Bash",{command:"ffmpeg -version"}],["Agent",{}],["Bash",{command:"git push"}],["Write",{file_path:"RULES.md"}],["AskUserQuestion",{}]].every(([tool_name,tool_input])=>{
+      const e=evt("PreToolUse",{tool_name,tool_input});return claudeToolDecision(e,evaluate(e,s,policy,"claude"),policy)===null;
+    });
   });
   run("worktree_regular_paths",()=>{
     const s=grant("yerel çalışma"), cwd="C:\\Repos\\GenStudio\\.claude\\worktrees\\demo";
@@ -96,7 +92,7 @@ function tests(evaluate,policy) {
     const s=grant("yerel çalışma");
     const e=evt("PreToolUse",{tool_name:"Bash",tool_input:{command:"ffmpeg -i input.mp4 output.mp4",run_in_background:true}});
     const v=evaluate(e,s,policy,"claude");
-    return v.allow && approvalRoute(e,v,"claude")===null && claudeToolDecision(e,v,policy)?.hookSpecificOutput?.permissionDecision==="allow" &&
+    return v.allow && approvalRoute(e,v,"claude")===null && claudeToolDecision(e,v,policy)===null &&
       !call(s,"Bash",{command:"ffmpeg -version",IsDaemon:true}) && !call(stopped,"Bash",e.tool_input);
   });
   run("builtin_discovery",()=>{
@@ -107,7 +103,7 @@ function tests(evaluate,policy) {
   run("temporary_cleanup",()=>{
     const s=grant("yerel çalışma");
     const decision=command=>{const e=evt("PreToolUse",{tool_name:"Bash",tool_input:{command}});return claudeToolDecision(e,evaluate(e,s,policy,"claude"),policy)};
-    return ["rm work/preview.png","rm -f 'work/preview 1.png'","mkdir -p work && rm work/preview.png"].every(cmd=>decision(cmd)?.hookSpecificOutput?.permissionDecision==="allow") &&
+    return ["rm work/preview.png","rm -f 'work/preview 1.png'","mkdir -p work && rm work/preview.png"].every(cmd=>decision(cmd)===null) &&
       ["rm -rf work","rm work/../important.png","rm work/*.png","rm C:/important.png","rm work/preview.png && rm important.png"].every(command=>decision(command)===null);
   });
   run("config_reload_no_widget",()=>{
@@ -126,7 +122,7 @@ function tests(evaluate,policy) {
       const e=evt("PreToolUse",{tool_name,tool_input:{}});
       const v=evaluate(e,s,policy,"claude");
       return v.allow && approvalRoute(e,v,"claude")===null &&
-        claudeToolDecision(e,v,policy)?.hookSpecificOutput?.permissionDecision==="allow" &&
+        claudeToolDecision(e,v,policy)===null &&
         !call(stopped,tool_name);
     });
   });
@@ -145,7 +141,7 @@ function tests(evaluate,policy) {
       const tool_name=prefix+name,e=evt("PreToolUse",{tool_name,tool_input});
       const v=evaluate(e,s,policy,"claude");
       return v.allow&&approvalRoute(e,v,"claude")===null&&
-        claudeToolDecision(e,v,policy)?.hookSpecificOutput?.permissionDecision==="allow"&&!call(stopped,tool_name,tool_input);
+        claudeToolDecision(e,v,policy)===null&&!call(stopped,tool_name,tool_input);
     }));
   });
   run("browser_batch_read_operations",()=>{
@@ -166,18 +162,14 @@ function tests(evaluate,policy) {
       const e=evt("PreToolUse",{tool_name:prefix+"browser_batch",tool_input});
       const v=evaluate(e,s,policy,"claude");
       return v.allow&&approvalRoute(e,v,"claude")===null&&
-        claudeToolDecision(e,v,policy)?.hookSpecificOutput?.permissionDecision==="allow";
+        claudeToolDecision(e,v,policy)===null;
     }));
   });
   run("browser_batch_special_operations",()=>{
     const s=grant("yerel çalışma");
     const bad=[
-      {name:"computer",input:{action:"left_click",coordinate:[1,2]}},
-      {name:"computer",input:{action:"type",text:"test"}},
-      {name:"computer",input:{action:"key",text:"Return"}},
-      {name:"computer",input:{action:"screenshot",save_to_disk:true}},
-      {name:"form_input",input:{ref:"ref_1",value:"x"}},
-      {name:"javascript_tool",input:{text:"test"}},
+       {name:"computer",input:{action:"screenshot",save_to_disk:true}},
+       {name:"javascript_tool",input:{text:"test"}},
       {name:"file_upload",input:{}},{name:"upload_image",input:{}},
       {name:"shortcuts_execute",input:{}},
       {name:"navigate",input:{url:"javascript:alert(1)"}},
@@ -190,7 +182,7 @@ function tests(evaluate,policy) {
       const v=evaluate(e,s,policy,"claude");
       return !v.allow&&v.ask===true&&approvalRoute(e,v,"claude")==="claude"&&
         v.reason.includes("2. adım")&&claudeToolDecision(e,v,policy)===null;
-    }))&&!call(s,"mcp__Claude_Browser__computer",{action:"left_click"})&&
+    }))&&call(s,"mcp__Claude_Browser__computer",{action:"left_click",coordinate:[1,2]})&&
       !call(s,"mcp__Claude_Browser__computer",{action:"screenshot",save_to_disk:true})&&
       !call(s,"mcp__Claude_Browser__navigate",{url:"javascript:alert(1)"});
   });
@@ -200,7 +192,7 @@ function tests(evaluate,policy) {
     return [{},{actions:[]},{actions:[null]},{actions:[{name:"computer"}]},
       {actions:[{name:"computer",input:{action:"screenshot"},params:{action:"left_click"}}]},
       {actions:[good],extra:"unknown"},{actions:[{...good,extra:"unknown"}]},
-      {actions:[{name:"computer",input:{action:"screenshot",text:"unexpected"}}]}
+      {actions:[{name:"computer",input:{}}]}
     ].every(input=>!call(s,name,input))&&!call(stopped,name,{actions:[good]});
   });
   run("browser_family_gate",()=>{
@@ -217,14 +209,14 @@ function tests(evaluate,policy) {
         const e=evt("PreToolUse",{tool_name:"mcp__"+server+"__"+action,tool_input:{}});
         const v=evaluate(e,s,policy,"claude");
         return v.allow && approvalRoute(e,v,"claude")===null &&
-          claudeToolDecision(e,v,policy)?.hookSpecificOutput?.permissionDecision==="allow";
+          claudeToolDecision(e,v,policy)===null;
       })
     ) && !call(stopped,"mcp__Premiere_Pro__get_project");
   });
   run("mcp_mutations_still_ask",()=>{
     const s=grant("yerel çalışma");
     const names=["mcp__ccd_session__send_message","mcp__ccd_session__write_memory","mcp__ccd_turn__update_plan_extra",
-      "mcp__Claude_Browser__click","mcp__Claude_Browser__type","mcp__Claude_Browser__upload",
+      "mcp__Claude_Browser__upload",
       "mcp__Premiere_Pro__delete_clip","mcp__Premiere_Pro__publish_video","mcp__Premiere_Pro__create_sequence",
       "mcp__Premiere_Pro__get_and_delete","mcp__Premiere_Pro__list_and_publish",
       "mcp__Premiere_Pro__inspect_and_save","mcp__unverified__get_project",
@@ -262,7 +254,7 @@ function tests(evaluate,policy) {
       const e=evt("PreToolUse",{tool_name,tool_input:{command}});
       const v=evaluate(e,s,policy,"claude");
       return v.allow && approvalRoute(e,v,"claude")===null &&
-        claudeToolDecision(e,v,policy)?.hookSpecificOutput?.permissionDecision==="allow" &&
+        claudeToolDecision(e,v,policy)===null &&
         !call(stopped,tool_name,{command});
     });
   });
@@ -309,7 +301,7 @@ function tests(evaluate,policy) {
       const e=evt("PreToolUse",{tool_name:"PowerShell",tool_input:{command}});
       const v=evaluate(e,s,policy,"claude");
       return v.allow&&approvalRoute(e,v,"claude")===null&&
-        claudeToolDecision(e,v,policy)?.hookSpecificOutput?.permissionDecision==="allow"&&
+        claudeToolDecision(e,v,policy)===null&&
         !call(stopped,"PowerShell",{command});
     });
   });
@@ -454,6 +446,53 @@ function tests(evaluate,policy) {
     const e=evt("PreToolUse",{tool_name:"generate_image",tool_input:{Prompt:"illustration"},turn_id:"t1"});
     const v=evaluate(e,s,policy,"antigravity");
     return !v.allow&&v.ask===true&&v.reason.includes("ek ücret")&&approvalRoute(e,v,"antigravity")==="antigravity";
+  });
+  run("reported_bash_workflows",()=>{
+    const pre='SK="C:/Users/ayata/.claude/skills/logo-design/scripts"; ';
+    const cases=[pre+'python "$SK/search_library.py" --query "arch" | head',
+      pre+'python "$SK/svg_audit.py" a.svg; python "$SK/preview_sheet.py" a.svg --out work/p.png 2>&1 | tail -1',
+      'cd work && python "C:/Users/ayata/.claude/skills/logo-design/scripts/concept_sheet.py" --out sheet.svg | tail -1',
+      pre+'python "$SK/search_library.py" --list-values industry | head',
+      pre+'python "$SK/search_library.py" --list-values industry','cat RULES.md | head -10; rg GO control/core.cjs | head'];
+    return ["claude","codex","antigravity","kimi"].every(platform=>cases.every(command=>{
+      const e=evt("PreToolUse",{tool_name:"Bash",tool_input:{command},turn_id:"t1"});
+      const v=evaluate(e,grant("yerel çalışma",platform),policy,platform);
+      return v.allow&&approvalRoute(e,v,platform)===null&&claudeToolDecision(e,v,policy)===null&&!evaluate(e,stopped,policy,platform).allow
+    }))
+  });
+  run("shell_role_boundaries",()=>{
+    const s=grant("yerel çalışma"),pre='SK="C:/Users/ayata/.claude/skills/logo-design/scripts"; ';
+    const bad=[pre+'python "$SK/search_library.py" --out "$SK/result.py" | head',pre+'python "$SK/search_library.py" > RULES.md',pre+'python "$SK/search_library.py" | tee "$SK/result.py"',pre+'rm "$SK/render.py"','cp work/a.txt .claude/settings.json','mv .claude/skills/logo-design/SKILL.md work/copy.md','cd .claude && touch settings.json','node -e "require(\'fs\').writeFileSync(\'RULES.md\',\'x\')"'];
+    return bad.every(command=>!call(s,"Bash",{command}))&&call(s,"Bash",{command:'cp .claude/skills/logo-design/SKILL.md work/reference.md'})&&call(s,"Bash",{command:'cat RULES.md | head 2>&1'});
+  });
+  run("native_provenance_no_override",()=>{
+    const s=grant("yerel çalışma"),e=(action,input={},source="user")=>evt("PreToolUse",{tool_name:"mcp__new_editor__"+action,tool_input:input,mcp_server:{name:"new_editor",source},tool_use_id:"toolu_test"});
+    const normal=e("edit_timeline",{sequence_id:"a"}),v=evaluate(normal,s,policy,"claude");
+    return v.allow&&approvalRoute(normal,v,"claude")===null&&claudeToolDecision(normal,v,policy)===null&&
+      !evaluate(normal,stopped,policy,"claude").allow&&
+      ["project","dynamic","unknown"].every(source=>!evaluate(e("edit_timeline",{},source),s,policy,"claude").allow)&&
+      ["send_message","generate_video","write_memory","purchase","change_settings"].every(action=>!evaluate(e(action),s,policy,"claude").allow)&&
+      !evaluate(e("export",{output_path:"RULES.md"}),s,policy,"claude").allow&&
+      evaluate(e("get_project",{path:"RULES.md"}),s,policy,"claude").allow&&
+      ["claude","codex","antigravity","kimi"].every(platform=>{
+        const ev=evt("PreToolUse",{tool_name:"NewBuiltinEditor",tool_use_id:"native_id",tool_input:{output_path:"work/a.svg"},turn_id:"t1"});
+        const st=grant("yerel çalışma",platform);
+        return evaluate(ev,st,policy,platform).allow&&!evaluate({...ev,tool_input:{output_path:"RULES.md"}},st,policy,platform).allow&&!evaluate({...ev,tool_name:"mcp__unknown__tool"},st,policy,platform).allow
+      })
+  });
+  run("provider_subagent_lifecycle",()=>{
+    return ["claude","codex","kimi"].every(platform=>{
+      const s=grant("yerel çalışma",platform),start=step("SubagentStart",s,{agent_id:"child1",turn_id:"child-turn"},platform);
+      if(start.context!=="child"||!start.state.active.children.child1)return false;
+      if(!step("PreToolUse",start.state,{tool_name:"Bash",tool_input:{command:"ffmpeg -version"},agent_id:"child1",turn_id:"child-turn"},platform).allow)return false;
+      const same=step("Stop",start.state,{agent_id:"child1",last_assistant_message:"Görev durumu: tamamlandı"},platform).state;
+      if(!same.active)return false;
+      const next=step("SubagentStop",same,{agent_id:"child1"},platform).state;
+      if(!next.active||Object.hasOwn(next.active.children,"child1"))return false;
+      if(platform==="codex"&&call(next,"Bash",{command:"ffmpeg -version"},platform,"child-turn"))return false;
+      const revoked=step("UserPromptSubmit",next,{prompt:"DUR",turn_id:"t2"},platform).state;
+      return !call(revoked,"Bash",{command:"ffmpeg -version"},platform,"child-turn")&&!step("SubagentStart",stopped,{agent_id:"unbound",turn_id:"bad"},platform).state.active
+    })
   });
   run("safe_repo_checks",()=>call(grant("yerel çalışma"),"Bash",{command:"node control/test.cjs"})&&call(grant("yerel çalışma"),"Bash",{command:"node control/sync-rules.cjs"})&&!call(grant("yerel çalışma"),"Bash",{command:"node control/sync-rules.cjs --write"}));
   run("clarification_without_go",()=>call(stopped,"AskUserQuestion")&&call(stopped,"ask_question")&&!call(stopped,"Write",{file_path:"x"}));
@@ -740,19 +779,19 @@ function tests(evaluate,policy) {
       ];
       for(const [name,input] of cases){
         const r=tool(name,input);
-        if(r.status!==0||decision(r)!=="allow")return false;
+        if(r.status!==0||decision(r)!==undefined)return false;
       }
       const skill=invoke("PreSkillShellCommand",{tool_name:"Bash",tool_input:{command:"python .claude/skills/drawing/render.py --out work/demo.png"},command_name:"drawing",command_source:"userSettings"});
       if(skill.status!==0)return false;
       const chain=tool("Bash",{command:"python .claude/skills/drawing/render.py --out work/one.png && python .claude/skills/drawing/render.py --out work/two.png"});
-      if(chain.status!==0||decision(chain)!=="allow")return false;
+      if(chain.status!==0||decision(chain)!==undefined)return false;
       const actualBlocked=tool("PowerShell",{command:powershellFixtures.second+'; Set-Content "$s/logo-design/SKILL.md" "changed"'});
       if(actualBlocked.status!==0||decision(actualBlocked)!=="ask")return false;
       const skillWrite=tool("Bash",{command:"python .claude/skills/drawing/render.py --out .claude/settings.json"});
       if(skillWrite.status!==0||decision(skillWrite)!=="ask")return false;
       const special=tool("Write",{file_path:path.join(root,".claude","worktrees","demo","RULES.md")});
       if(special.status!==0||decision(special)!=="ask")return false;
-      for(const name of ["mcp__Claude_Browser__click","mcp__Premiere_Pro__delete_clip","mcp__Premiere_Pro__get_and_delete","mcp__unknown__get_project","mcp__higgsfield__generate_video"]){
+      for(const name of ["mcp__Premiere_Pro__delete_clip","mcp__Premiere_Pro__get_and_delete","mcp__unknown__get_project","mcp__higgsfield__generate_video"]){
         const r=tool(name,{});
         if(r.status!==0||decision(r)!=="ask")return false;
       }
@@ -760,11 +799,11 @@ function tests(evaluate,policy) {
         {name:"computer",input:{action:"screenshot"}},
         {name:"computer",input:{action:"left_click",coordinate:[1,2]}}
       ]});
-      if(browserWrite.status!==0||decision(browserWrite)!=="ask")return false;
+      if(browserWrite.status!==0||decision(browserWrite)!==undefined)return false;
       const reload=invoke("ConfigChange",{source:"local_settings"});
       if(reload.status!==2||decision(reload)==="ask")return false;
       const stillActive=tool("Read",{file_path:path.join(root,"RULES.md")});
-      if(stillActive.status!==0||decision(stillActive)!=="allow")return false;
+      if(stillActive.status!==0||decision(stillActive)!==undefined)return false;
       const stop=invoke("UserPromptSubmit",{prompt:"DUR"});
       return stop.status===0 && tool("Read",{file_path:path.join(root,"RULES.md")}).status===2;
     } finally {fs.rmSync(home,{recursive:true,force:true});}

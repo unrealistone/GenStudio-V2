@@ -1,5 +1,5 @@
 {
-  "version": 2,
+  "version": 3,
   "scopes": {
     "dosya okuma": "read",
     "web araştırması": "web",
@@ -139,7 +139,7 @@
   ],
   "rules": {
     "1": {
-      "method": "task_grant",
+      "method": "task_grant_explicit_effects_native_review",
       "tests": [
         "no_go",
         "quoted_go",
@@ -201,7 +201,11 @@
         "delegation_ticket_lifecycle",
         "antigravity_drive_approval",
         "antigravity_idle_parent",
-        "antigravity_metered_image"
+        "antigravity_metered_image",
+        "reported_bash_workflows",
+        "shell_role_boundaries",
+        "native_provenance_no_override",
+        "provider_subagent_lifecycle"
       ]
     },
     "2": {
@@ -339,15 +343,33 @@
       "tabs_context_mcp",
       "tabs_create_mcp"
     ],
-    "computerReadActions": [
+    "batch": "browser_batch",
+    "computer": "computer",
+    "computerActions": [
       "wait",
       "screenshot",
       "scroll",
       "scroll_to",
       "zoom",
-      "hover"
+      "hover",
+      "left_click",
+      "right_click",
+      "double_click",
+      "triple_click",
+      "click",
+      "left_click_drag",
+      "drag",
+      "type",
+      "key",
+      "press_key",
+      "move",
+      "mouse_move"
     ],
-    "batch": "browser_batch",
-    "computer": "computer"
+    "interaction": [
+      "click",
+      "type",
+      "form_input",
+      "press_key"
+    ]
   }
 }

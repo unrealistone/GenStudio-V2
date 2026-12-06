@@ -1,4 +1,6 @@
 const { inspectPowerShell } = require("./powershell-effects.cjs");
+const { inspectBash } = require("./bash-effects.cjs");
+const { nativeRegistered, explicitEffect } = require("./native-effects.cjs");
 
 function normalizeTr(text) {
   return String(text ?? "")
@@ -132,9 +134,9 @@ function browserViolation(action,input,policy,inBatch=false) {
       /^(?:save_to_disk|saveToDisk|save_path|savePath|output_path|outputPath|file_path|filePath|download|upload|javascript|code|script|actions|params|bypassPermissions|dangerouslyDisableSandbox|BypassSandbox)$/i.test(k)&&v!==false&&v!==null))
     return "Dosya, kod veya ek işlem için özel onay gerekli.";
   if(action===config.computer){
-    if(typeof input.action!=="string"||!config.computerReadActions.includes(input.action))
+    if(typeof input.action!=="string"||!config.computerActions.includes(input.action))
       return "Tarayıcı etkileşimi için özel onay gerekli: "+String(input.action??"(bilinmiyor)");
-    if(Object.keys(input).some(k=>!["action","tabId","tab_id","duration","coordinate","region","scale","scroll_direction","scroll_amount","direction","amount","ref","action_summary","save_to_disk","saveToDisk"].includes(k)))
+    if(Object.keys(input).some(k=>!["action","tabId","tab_id","duration","coordinate","region","scale","scroll_direction","scroll_amount","direction","amount","ref","action_summary","save_to_disk","saveToDisk","text","key","keys","start_coordinate","end_coordinate","modifiers","repeat","button"].includes(k)))
       return "Tarayıcı etkileşiminin parametreleri doğrulanamadı.";
     return null;
   }
@@ -150,6 +152,7 @@ function browserViolation(action,input,policy,inBatch=false) {
     if(Object.hasOwn(input,"action"))return "Ek tarayıcı işlemi doğrulanamadı.";
     return null;
   }
+  if(config.interaction.includes(action))return null;
   return "Doğrulanmamış veya özel tarayıcı işlemi: "+action;
 }
 function toolCategory(name, policy) {
@@ -160,7 +163,7 @@ function toolCategory(name, policy) {
   const browser=browserTool(name,policy);
   if(browser!==null){
     const config=policy.browserTools;
-    return config.read.includes(browser)||config.navigation.includes(browser)||[config.batch,config.computer].includes(browser)?"web":null;
+    return config.read.includes(browser)||config.navigation.includes(browser)||config.interaction.includes(browser)||[config.batch,config.computer].includes(browser)?"web":null;
   }
   const m = /^mcp__([a-z0-9_-]+?)__([a-z][a-z0-9_]*)$/i.exec(name);
   if (!m) return null;
@@ -364,8 +367,15 @@ function explicitShellViolation(command, scopes, policy, shellName, cwd, environ
     },cwd,environment);
     if(result.handled)return result.reason;
   }
-  // The existing conservative fallback remains for Bash, unknown syntax,
-  // and PowerShell forms whose effects cannot be classified.
+  if(!ps){
+    const result=inspectBash(command,{
+      protected:p=>matchesProtected(pathParts(p),policy.protected),
+      persistent:p=>!scopes.includes("memory")&&isPersistentPath(p,policy)
+    },cwd,environment);
+    if(result.handled)return result.reason;
+  }
+  // Unresolved sensitive references still need review. Ordinary calls are
+  // passed to the platform, never positively auto-approved by GenStudio.
   return legacyShellViolation(command,scopes,policy,shellName);
 }
 
@@ -377,7 +387,18 @@ function evaluate(event, state, policy, platform, options={}) {
   if (!event || typeof event !== "object" || typeof event.session_id !== "string" || !event.session_id.trim()) return deny("Geçersiz oturum.", empty);
   state = state && Array.isArray(state.pending) ? state : empty;
   const type = event.hook_event_name;
-  if (type === "SessionStart") return allow(event.source === "compact" ? state : empty, "rules");
+  if (type === "SubagentStart") {
+    if(!state.active||typeof event.agent_id!=="string"||!event.agent_id.trim())return allow(state);
+    return allow({...state,active:{...state.active,children:{...(state.active.children??{}),[event.agent_id]:event.turn_id??null}}},"child");
+  }
+  if (type === "SubagentStop") {
+    if(!state.active||typeof event.agent_id!=="string")return allow(state);
+    const children={...(state.active.children??{})};delete children[event.agent_id];
+    return allow({...state,active:{...state.active,children}});
+  }
+  const childEvent=typeof event.agent_id==="string"&&Object.hasOwn(state.active?.children??{},event.agent_id);
+  if (type === "SessionStart") return allow(event.source === "compact"||childEvent ? state : empty, "rules");
+  if(childEvent&&["Stop","Interrupt","StopFailure","SessionEnd"].includes(type))return allow(state);
   if (["SessionEnd", "Interrupt", "StopFailure"].includes(type)) return allow(empty);
   if (type === "ConfigChange") {
     // PreToolUse guards the actual edit. A reload notification for each open
@@ -401,6 +422,7 @@ function evaluate(event, state, policy, platform, options={}) {
     return allow({ pending: [], active: state.active });
   }
   if (type === "UserPromptSubmit") {
+    if(childEvent)return allow(state,"active");
     if (typeof event.prompt !== "string") return deny("Kullanıcı mesajı doğrulanamadı.", empty);
     if (state.active) {
       if (isRevokeCommand(event.prompt)) return allow(empty, "revoked");
@@ -409,7 +431,7 @@ function evaluate(event, state, policy, platform, options={}) {
       const prevTurns = getAllowedTurns(state.active);
       const nextTurn = hasTurn ? event.turn_id : (state.active.turn ?? null);
       const nextTurns = hasTurn && !prevTurns.includes(event.turn_id) ? [...prevTurns, event.turn_id] : prevTurns;
-      return allow({ pending: [], active: { scopes: state.active.scopes, turn: nextTurn, turns: nextTurns } }, "active");
+      return allow({ pending: [], active: { ...state.active, scopes: state.active.scopes, turn: nextTurn, turns: nextTurns } }, "active");
     }
     if (!hasGoMarker(event.prompt)) return allow(empty, "locked");
     if (platform === "codex" && !(typeof event.turn_id === "string" && event.turn_id)) return deny("Tur kimliği eksik.", empty);
@@ -422,22 +444,31 @@ function evaluate(event, state, policy, platform, options={}) {
   if (!state.active) return deny("GO/-go ile onaylanmış görev yok. Araç çağrısını tekrarlama; kullanıcıyla konuş.");
   if (platform === "codex" || platform === "antigravity") {
     const allowedTurns = getAllowedTurns(state.active);
-    if (allowedTurns.length && !allowedTurns.includes(event.turn_id)) return deny("İzin bu konuşma turuna ait değil.");
+    const childTurns=Object.values(state.active.children??{}).filter(t=>typeof t==="string"&&t);
+    if (allowedTurns.length && !allowedTurns.includes(event.turn_id) && !childTurns.includes(event.turn_id)) return deny("İzin bu konuşma turuna ait değil.");
   }
   const name = type === "PreSkillShellCommand" ? (event.tool_name === "PowerShell" ? "PowerShell" : "Bash") : event.tool_name;
   const category = toolCategory(name, policy);
-  if (!category) return ask("Bu araç için doğrulanmış yetki sınıfı yok: " + (typeof name === "string" ? name : "(adsız araç)"));
+  if(typeof name!=="string"||!name.trim())return deny("Araç kimliği doğrulanamadı.");
   const scopes = state.active.scopes;
   if(category==="metered")return ask("Bu görsel üretim aracının mevcut aboneliğe dahil olduğu ve ek ücret/kredi aşımı doğurmayacağı doğrulanmalı; ücretli işlem başlatma.");
-  if (!(scopes.includes(category) || (category === "read" && scopes.includes("work")))) return ask("Bu özel işlem için açık onay gerekiyor.");
+  if(category&&!(scopes.includes(category) || (category === "read" && scopes.includes("work")))) return ask("Bu özel işlem için açık onay gerekiyor.");
   const input = event.tool_input ?? {};
+  const shell=["Bash","PowerShell","exec_command","shell_command","run_command","Shell"].includes(name);
+  if(!shell&&browserTool(name,policy)===null&&!policy.directWrites.includes(name)){
+    const effect=explicitEffect(name,input,{
+      protected:p=>matchesProtected(pathParts(p),policy.protected),
+      persistent:p=>!scopes.includes("memory")&&isPersistentPath(p,policy)
+    },category);
+    if(effect)return ask(effect);
+  }
+  if(!category&&!nativeRegistered(event,platform))return ask("Aracın kaynağı veya yetkisi doğrulanamadı: "+name);
   const browser=browserTool(name,policy);
   if(browser!==null){
     const violation=browserViolation(browser,input,policy);
     if(violation)return ask(violation);
   }
-  const managedBackground = platform === "claude" && ["Bash","PowerShell"].includes(name) && input.run_in_background === true && input.IsDaemon !== true && input.background !== true;
-  if ((input.run_in_background === true || input.background === true || input.IsDaemon === true) && category !== "delegate" && !managedBackground) return ask("Oturum dışına taşan arka plan işlemi için açık onay gerekli.");
+  if ((input.IsDaemon===true||input.detached===true||input.detach===true)&&category!=="delegate")return ask("Oturum dışına taşan arka plan işlemi için açık onay gerekli.");
   if (["Bash", "PowerShell", "exec_command", "shell_command", "run_command", "Shell"].includes(name)) {
     if (input.dangerouslyDisableSandbox === true || input.sandbox_permissions === "require_escalated") return ask("Sandbox dışı komut için açık onay gerekli; platform kısıtları geçerlidir.");
     if (input.BypassSandbox === true) return ask("Sandbox dışı erişim için platform onayı gerekli; web araştırması yetkisiyle ilgisi yok. Kullanıcıya belirtilen proje klasörü ve işlem için onay sun.");
@@ -475,7 +506,7 @@ function adaptAntigravityEvent(raw, state, transcriptInfo = {}) {
   if (name === "PreToolUse") {
     const tc = raw.toolCall && typeof raw.toolCall === "object" ? raw.toolCall : {};
     const turnId = transcriptInfo.turnId ?? (state && state.active ? state.active.turn : null);
-    return { event: { session_id, hook_event_name: "PreToolUse", tool_name: tc.name, tool_input: tc.args ?? {}, turn_id: turnId, cwd: raw.cwd }, skip: false };
+    return { event: { session_id, hook_event_name: "PreToolUse", tool_name: tc.name, tool_input: tc.args ?? {}, tool_use_id: tc.id, turn_id: turnId, cwd: raw.cwd }, skip: false };
   }
   if (name === "Stop") {
     if (["USER_CANCELED", "ERROR", "MAX_INVOCATIONS", "MAX_FORCED_INVOCATIONS", "MAX_TOKEN_BUDGET_EXCEEDED", "TERMINAL_CUSTOM_HOOK"].includes(raw.terminationReason))
@@ -485,23 +516,8 @@ function adaptAntigravityEvent(raw, state, transcriptInfo = {}) {
   return { event: { session_id, hook_event_name: name }, skip: false };
 }
 
-// Do not turn every native permission prompt into a blanket override.
-// Only a checked normal call receives a positive Claude decision. Explicit
-// user/managed ask/deny rules and sandbox restrictions remain in force.
-function claudeToolDecision(event, verdict, policy) {
-  if (!verdict.allow || event.hook_event_name !== "PreToolUse") return null;
-  if (["AskUserQuestion","ask_question","ExitPlanMode","EnterPlanMode","EnterWorktree","ExitWorktree"].includes(event.tool_name)) return null;
-  if (!verdict.state?.active) return null;
-  const category = toolCategory(event.tool_name, policy);
-  if (!NORMAL_SCOPES.includes(category)) return null;
-  const input = event.tool_input ?? {};
-  if (["Bash","PowerShell"].includes(event.tool_name)) {
-    const command = input.command ?? input.CommandLine ?? "";
-    if (isSimpleTemporaryCleanup(command)) return {hookSpecificOutput:{hookEventName:"PreToolUse",permissionDecision:"allow",permissionDecisionReason:"GenStudio: onaylı görevde geçici dosya temizliği."}};
-    // Leave destructive, publishing and elevated commands to native review.
-    if (/\b(?:rm|rmdir|del|erase|Remove-Item|Stop-Process|kill|taskkill|sudo|runas|chmod|chown|format|diskpart|regedit|reg|sc|schtasks|shutdown|Restart-Computer|Stop-Computer)\b|\bgit\s+(?:push|reset|clean|rebase|checkout|switch|branch|restore)\b|\b(?:npm|pnpm|yarn)\s+publish\b|\b(?:curl|wget)\b.*(?:--data|-d\b|-X\s*(?:POST|PUT|DELETE|PATCH)|--upload-file)|\bInvoke-RestMethod\b.*-Method\s+(?:Post|Put|Delete|Patch)/i.test(command)) return null;
-  }
-  return {hookSpecificOutput:{hookEventName:"PreToolUse",permissionDecision:"allow",permissionDecisionReason:"GenStudio: onaylı görevde denetimden geçen normal işlem."}};
-}
+// Normal calls keep the platform's existing permission mode and hooks.
+// GenStudio never returns a positive native permission override.
+function claudeToolDecision(){return null;}
 
 module.exports = { evaluate, adaptAntigravityEvent, isRevokeCommand, isTaskCompleted, hasGoMarker, approvalRoute, claudeToolDecision };
