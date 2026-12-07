@@ -8,6 +8,7 @@ import argparse
 import json
 import os
 import sys
+import unicodedata
 from datetime import datetime
 
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
@@ -219,6 +220,37 @@ ROUTES = {
             "Keep place labels legible at target resolution with soft halo/backing; animate camera ease-in-out smoothly.",
         ],
     },
+    "motion-showreel": {
+        "label": "Motion Design Showreel / Ürün Showreel’i / Kinetik Marka Filmi",
+        "primary_engines": [
+            "HyperFrames + GSAP + SVG (frame-seekable browser scenes) or Motionsmith (if installed locally; pure-function-of-time scenes, deterministic parallel render)",
+            "FFmpeg local master",
+        ],
+        "optional_engines": ["earshot (if installed; real/foley sounds and measured listening to audio)"],
+        "playbooks": [
+            "playbooks/motion-design/motion-showreel.md",
+            "playbooks/motion-design/motion-art-direction.md",
+            "playbooks/motion-design/shot-composition.md",
+            "playbooks/design-craft/better-typography.md",
+            "playbooks/motion-design/beat-sync-editing.md",
+        ],
+        "tools_sequence": [
+            "python tools/setup_env.py --with-showreel --skip-pip",
+            "python tools/asset_gate.py <visual_assets> --min-width <output_short_edge>",
+            "python tools/chroma_key.py <flat_background_photo> <cutout.png> (only for a flat-colour background)",
+            "node tools/showreel_check.cjs <composition/index.html> <checks.json> (HyperFrames/GSAP scenes)",
+            "Measure picture-versus-sound offset on the rendered file and lead the hits by the measured frames.",
+            "python tools/critic_pack.py <review.mp4> <critic_dir>",
+            "Compare the real-speed audiovisual review and adjacent transition frames with the locked creative brief.",
+        ],
+        "risks": [
+            "Choose an action and transforming motif from the subject before choosing scene layouts.",
+            "Keep a common scene-space carrier through transitions; check the rendered handoff at frame level.",
+            "Measure actual glyph marks alongside the optical balance of the full canvas.",
+            "A successful render or geometry report does not pass the creative review.",
+            "Record source URL, licence and author of every found sound/photo; personal-test material is not cleared for publishing.",
+        ],
+    },
     "shorts-kinetic": {
         "label": "Vertical Short-Form / Shorts / Reels / TikTok (9:16 Editorial, Explainer & Kinetic)",
         "primary_engines": [
@@ -350,7 +382,12 @@ def scaffold_project(project_dir: str, title: str, genre: str, brand: str, aspec
 def resolve_route(genre: str, aspect: str) -> dict:
     base = ROUTES[genre]
     addon = ASPECT_ADDONS.get(aspect, {})
-    playbooks = list(dict.fromkeys(base["playbooks"] + addon.get("playbooks", [])))
+    aspect_playbooks = addon.get("playbooks", [])
+    if genre == "motion-showreel":
+        aspect_playbooks = [
+            item for item in aspect_playbooks if not item.endswith("/caption-animation.md")
+        ]
+    playbooks = list(dict.fromkeys(base["playbooks"] + aspect_playbooks))
     risks = list(dict.fromkeys(base["risks"] + addon.get("risks", []) + UNIVERSAL_RISKS))
     return {
         **base,
@@ -359,16 +396,29 @@ def resolve_route(genre: str, aspect: str) -> dict:
     }
 
 
+def parse_genre(value: str) -> str:
+    if value in ROUTES:
+        return value
+    form = unicodedata.normalize("NFKD", value.casefold().replace("ı", "i"))
+    plain = "".join(c if c.isalnum() else " " for c in form if not unicodedata.combining(c))
+    words = set(plain.split())
+    if "showreel" in words or words in ({"kinetik", "marka", "filmi"}, {"motion", "design", "marka", "filmi"}):
+        return "motion-showreel"
+    raise argparse.ArgumentTypeError(f"Unknown category {value!r}. Use --list for supported categories.")
+
+
 def main() -> None:
     p = argparse.ArgumentParser(description="Route a GenStudio video project to the right engines, playbooks, and tools.")
     p.add_argument("--list", action="store_true", help="List all supported video genres.")
-    p.add_argument("--genre", choices=list(ROUTES.keys()), default="hybrid", help="Video genre.")
+    p.add_argument("--genre", type=parse_genre, choices=list(ROUTES.keys()), default="hybrid",
+                   help="Video genre or showreel category label.")
     p.add_argument("--brand", default="_template", help="Brand profile folder under brands/.")
-    p.add_argument("--aspect", choices=["16:9", "9:16", "1:1", "4:5"], default="16:9")
+    p.add_argument("--aspect", choices=["16:9", "9:16", "1:1", "4:5"])
     p.add_argument("--title", default="Yeni Video Projesi")
     p.add_argument("--scaffold-dir", default="", help="Optional Google Drive or local project folder to scaffold.")
     p.add_argument("--json", action="store_true", help="Print JSON output.")
     args = p.parse_args()
+    args.aspect = args.aspect or ("9:16" if args.genre == "motion-showreel" else "16:9")
 
     if args.list:
         for k, v in ROUTES.items():

@@ -22,14 +22,14 @@ Bir videonun render almış olması veya 1080p çıkması **kalite kanıtı değ
 
 ## 2. Gözle İnceleme ve 8 Sert Kriter
 Çıkarılan kareleri gerçekten görsel olarak incele ve her başlığı 1–5 arası puanla:
-1. **İlk Kare ve Kompozisyon:** İlk 1 saniyede güçlü görsel hiyerarşi var mı? Ucuz kart/slayt görünümü var mı?
+1. **İlk Kare ve Kompozisyon:** İlk 1 saniyede güçlü görsel hiyerarşi ve tek ana odak var mı? Ucuz kart/slayt görünümü veya birbiriyle yarışan metin yığını var mı?
 2. **Çözünürlük ve Netlik:** Piksellenme, bulanıklık, bozuk kenar veya şeffaflık artığı var mı?
-3. **Okunabilirlik ve Bilgi Doğruluğu:** Taşan/üst üste binen yazı, yanlış rakam/tarih veya Türkçe karakter hatası var mı?
-4. **Bağlam ve Marka Uyumu:** Her görsel/efekt bu videonun konusuna ve `BRAND.md` profiline uyuyor mu?
-5. **Hareket ve Ritim:** Mekanik tekrar eden aynı slayt girişleri var mı, yoksa anlatıma hizmet eden gerçek hareket mi?
-6. **Hassas Senkron:** Konuşmada söylenen eylem/kavram ekrandaki görüntüyle tam oturuyor mu?
+3. **Okunabilirlik ve Bilgi Doğruluğu:** Taşan/üst üste binen yazı, bozuk harf aralığı, yanlış rakam/tarih veya Türkçe karakter hatası var mı?
+4. **Bağlam ve Marka Uyumu:** Her görsel/efekt bu videonun konusuna ve `BRAND.md` profiline uyuyor mu? Başka bir videonun şablonu kopyalanmış mı?
+5. **Hareket, Geçiş ve Ritim:** Mekanik tekrar eden aynı slayt girişleri veya kopuk kesmeler mi var, yoksa anlatıma hizmet eden ağırlıklı hareket, yön sürekliliği ve bilinçli kadraj çeşitliliği mi?
+6. **Hassas Senkron ve Anlatım–Görsel Eşleşmesi:** Konuşmada söylenen her cümle/kavram (zaman, mekân, ışık, nesne) ekrandaki görüntüyle birebir örtüşüyor mu? Kliplerin baş/son kısımlarında anlatımla çelişen kareler kalmış mı?
 7. **Ses Sağlığı:** `report.json` içinde `audio_sample_rate == 48000`, hedef `-14 LUFS` civarı ve kırpılma (`TP > -0.5`) yok mu?
-8. **İlkel Çizim, Bağlam Hatası ve Önizleme Kapısı:** Gerçek varlık yerine ilkel şekil/kaba harita çizimi, konuya veya döneme aykırı yabancı görsel unsur ya da temizlenmemiş kesim artığı varsa çıktı doğrudan **KALDI** sayılır; uzun tam render başlatılmadan önce tüm sahneleri kapsayan hızlı bir önizleme tablosu mutlaka gözle kontrol edilir.
+8. **İlkel Çizim, AI Slayt Şablonu ve Önizleme Kapısı:** Gerçek varlık yerine ilkel şekil/kaba harita çizimi, tekrar eden AI slayt kalıbı, konuya/cümleye aykırı yabancı görsel unsur ya da temizlenmemiş kesim artığı varsa çıktı doğrudan **KALDI** sayılır; uzun tam render başlatılmadan önce tüm sahneleri kapsayan hızlı bir önizleme tablosu mutlaka gözle kontrol edilir.
 
 ## 3. Karar ve Dürüstlük Kuralı
 - Herhangi bir kriter **3 veya altındaysa** ya da `report.json` içinde teknik uyarı (`warnings`) varsa çıktı **KALDI** sayılır; sorunlar maddelenip kökünden düzeltilir.

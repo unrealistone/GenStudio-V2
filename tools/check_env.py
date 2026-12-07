@@ -50,6 +50,27 @@ def check_py_module(name: str) -> bool:
         return False
 
 
+def check_whisper_file_read() -> bool | None:
+    """Import is not enough: some av versions fail when faster-whisper reads a file. None = not installed."""
+    if not check_py_module("faster_whisper"):
+        return None
+    import tempfile
+    import wave
+    try:
+        from faster_whisper.audio import decode_audio
+        with tempfile.TemporaryDirectory() as d:
+            path = os.path.join(d, "probe.wav")
+            with wave.open(path, "wb") as w:
+                w.setnchannels(1)
+                w.setsampwidth(2)
+                w.setframerate(16000)
+                w.writeframes(bytes(3200))
+            decode_audio(path)
+        return True
+    except Exception:
+        return False
+
+
 def check_js_pkg(name: str) -> bool:
     return os.path.isdir(os.path.join(ROOT, "node_modules", name))
 
@@ -74,6 +95,7 @@ def main() -> None:
         "binaries": {b: shutil.which(b) for b in BINARIES},
         "python_modules": {m: check_py_module(m) for m in PY_MODULES},
         "js_packages": {p: check_js_pkg(p) for p in JS_PACKAGES},
+        "faster_whisper_file_read": check_whisper_file_read(),
         "playbooks_installed": count_playbooks(),
     }
     if "--json" in sys.argv:
@@ -95,6 +117,10 @@ def main() -> None:
     miss_m = [k for k, v in report["python_modules"].items() if not v]
     print("  [OK] " + (", ".join(have_m) if have_m else "yok"))
     print("  [YOK / OPSIYONEL] " + (", ".join(miss_m) if miss_m else "yok"))
+
+    if report["faster_whisper_file_read"] is False:
+        print("  [UYARI] faster_whisper yuklenebiliyor ama dosyadan ses okuyamiyor (av surumu?). "
+              "Sesi ffmpeg ile cozup numpy dizisi vererek deneyin.")
 
     print("\nMotion-kit JS kutuphaneleri:")
     have_j = [k for k, v in report["js_packages"].items() if v]

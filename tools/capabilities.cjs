@@ -32,7 +32,7 @@ function scan({root=ROOT,home=os.homedir(),cwd=root,extraPaths=[],query="",env=p
   }
   const skillRoots=new Map();
   for(const r of new Set([root,cwd,...extraPaths].filter(Boolean).map(p=>path.resolve(p)))){
-    for(const rel of [".agents/skills",".agent/skills",".claude/skills","skills"]){
+    for(const rel of [".agents/skills",".agent/skills",".claude/skills","skills","tools/.runtime/motion-tools"]){
       skillRoots.set(path.join(r,rel),"workspace");
     }
   }
@@ -54,9 +54,11 @@ function scan({root=ROOT,home=os.homedir(),cwd=root,extraPaths=[],query="",env=p
     for(const e of entries(path.join(r,"tools")))if(e.isFile()&&/\.(?:py|mjs|cjs|js|ps1|sh)$/i.test(e.name)&&!["capabilities.cjs"].includes(e.name))add("script",e.name,path.join(r,"tools",e.name),"Existing project tool","workspace");
     for(const d of dirs(path.join(r,"engine")))add("engine",path.basename(d),d,"Existing project engine","workspace");
     for(const d of dirs(path.join(r,"playbooks")))for(const e of entries(d))if(e.isFile()&&/\.md$/i.test(e.name))add("playbook",e.name,path.join(d,e.name),"Existing specialist guide","workspace");
-    try{const pkg=JSON.parse(read(path.join(r,"package.json")));for(const name of Object.keys({...pkg.dependencies,...pkg.devDependencies})){
-      const entry=path.join(r,"node_modules",name,"package.json");if(exists(entry))add("package",name,entry,"Local Node dependency","workspace");
-    }}catch{}
+    for(const pkgRoot of [r,...dirs(path.join(r,"tools",".runtime"))]){
+      try{const pkg=JSON.parse(read(path.join(pkgRoot,"package.json")));for(const name of Object.keys({...pkg.dependencies,...pkg.devDependencies})){
+        const entry=path.join(pkgRoot,"node_modules",name,"package.json");if(exists(entry))add("package",name,entry,"Local Node dependency","workspace");
+      }}catch{}
+    }
   }
   // Configured MCP names only: do not connect, launch servers, print
   // commands, credentials, environment values, URLs or other config content.
@@ -86,14 +88,19 @@ function scan({root=ROOT,home=os.homedir(),cwd=root,extraPaths=[],query="",env=p
   }
   // Repositories beside GenStudio or explicitly supplied by the user.
   // Do not crawl the user's drives, unrelated projects or cloud accounts.
-  const candidates=new Set([...dirs(path.dirname(root)),...dirs(path.join(root,"vendor")),...dirs(path.join(root,"external")),...dirs(path.join(cwd,"vendor")),...dirs(path.join(cwd,"external")),...dirs(path.join(cwd,"tools")),...extraPaths.map(p=>path.resolve(p))]);
-  for(const d of candidates){if(d!==root&&exists(path.join(d,".git"))){add("repo",path.basename(d),d,"Local Git checkout","local-repo");skills(path.join(d,".agents","skills"),"local-repo");skills(path.join(d,".claude","skills"),"local-repo");skills(path.join(d,"skills"),"local-repo");}}
+  const candidates=new Set([...dirs(path.dirname(root)),...dirs(path.join(root,"vendor")),...dirs(path.join(root,"external")),...dirs(path.join(root,".genstudio","upstream")),...dirs(path.join(cwd,"vendor")),...dirs(path.join(cwd,"external")),...dirs(path.join(cwd,"tools")),...extraPaths.map(p=>path.resolve(p))]);
+  for(const d of candidates){if(d!==root&&exists(path.join(d,".git"))){add("repo",path.basename(d),d,"Local Git checkout","local-repo");skills(path.join(d,".agents","skills"),"local-repo");skills(path.join(d,".claude","skills"),"local-repo");skills(path.join(d,"skills"),"local-repo");if(exists(path.join(d,"SKILL.md")))skills(d,"local-repo");}}
   const pathValue=env.PATH??env.Path??env.path??"";
   const executableNames=["ffmpeg","ffprobe","python","python3","node","npm","npx","git","blender","manim","auto-editor","yt-dlp","scenedetect","magick","inkscape","rsvg-convert","claude","codex","agy","kimi","pandoc","sox","obs","krita","gimp","audacity","openscad","freecad","rhino","fusion","premiere","afterfx"];
   const windows=process.platform==="win32";
   const extensions=windows?[".exe",".cmd",".bat",""]:[""];
   const pathDirs=[...new Set(pathValue.split(path.delimiter).map(d=>d.replace(/^"|"$/g,"")).filter(d=>d&&path.isAbsolute(d)&&!/^(?:\\\\|\/\/)/.test(d)))].slice(0,150);
   for(const n of executableNames){let found=false;for(const d of pathDirs){for(const ext of extensions){const p=path.join(d,n+ext);if(exists(p)){add("binary",n,p,"On PATH; not executed","PATH");found=true;break}}if(found)break}}
+  if(windows){
+    for(const bdir of dirs("C:\\Program Files\\Blender Foundation")){
+      const bp=path.join(bdir,"blender.exe");if(exists(bp))add("binary","blender",bp,"Standard Windows Blender installation","system");
+    }
+  }
   // A newly installed executable need not be added to the common binary
   // list. Search actual PATH entries by task/name, without executing them.
   // Skip network PATH roots and do not read executable contents.

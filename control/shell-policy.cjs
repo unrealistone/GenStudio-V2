@@ -165,7 +165,7 @@ function legacyShellViolation(command, scopes, policy, shellName) {
     if (ch === "'" || ch === '"') { quote = ch; continue; }
     if (ch === "&" && command[i + 1] === "&") { i++; continue; }
     if (ch === "&" && command[i - 1] !== ">" && command[i + 1] !== ">") {
-      if (shellName === "PowerShell" && isLiteralPowerShellInvocation(command, i)) continue;
+      if ((shellName === "PowerShell" || shellName === "run_command") && isLiteralPowerShellInvocation(command, i)) continue;
       return "Arka plan veya dolaylı kabuk işlemi yetkilendirilmedi.";
     }
   }
@@ -176,7 +176,8 @@ function legacyShellViolation(command, scopes, policy, shellName) {
 function explicitShellViolation(command, scopes, policy, shellName, cwd, environment, targets) {
   if (typeof command !== "string" || !command.trim()) return "Komut doğrulanamadı.";
   const ps = shellName === "PowerShell" ||
-    /(?:^|[;\r\n])\s*(?:Set-Location|Get-ChildItem|Get-Content|Copy-Item|Set-Content|Test-Path|Where-Object|ForEach-Object)\b/i.test(command) ||
+    /(?:^|[;\r\n])\s*(?:Set-Location|Get-ChildItem|Get-Content|Copy-Item|Set-Content|Add-Content|Out-File|New-Item|Remove-Item|Move-Item|Rename-Item|Test-Path|Select-String|Where-Object|ForEach-Object|Expand-Archive|Compress-Archive|Measure-Object|Resolve-Path)\b/i.test(command) ||
+    /(?:^|[;\r\n])\s*&\s+['"][^'"\r\n$()]+\.exe['"]/i.test(command) ||
     /\$env:[a-z_]/i.test(command);
   const checks={
     rooted:!!targets,

@@ -1,5 +1,11 @@
 # Ortak video projeleri
 
+## Kategori ile başlatma
+
+Yetkilendirilmiş bir istek ürün showreel’i, tasarım portfolyosu showreel’i veya kinetik marka filmi ise konuya göre [Motion Design Showreel](../playbooks/motion-design/motion-showreel.md) rotasını aç. Örnek video ve teknik tarif isteğe bağlıdır. Motor ve kalite kontrollerini `python tools/route_project.py --genre motion-showreel` komutuyla al. Diğer türleri `python tools/route_project.py --list` listeler.
+
+Yeni bir showreel için kullanıcı bir proje yolu vermediyse önce bu cihazdaki mevcut ortak GenStudio Drive alanını doğrula. Açıkça ilgili mevcut proje varsa onu kullan. Yoksa tek ve doğrulanmış `GenStudio/Projects` veya `GenStudio Projects` kökünde konuya göre proje aç ve özetine yolu ekle. Birden fazla eşleşen proje veya erişilemeyen bir kök varsa yalnız bu konumu netleştir.
+
 Genel kurallar her zaman geçerlidir. Google Drive dosya senkronizasyonu için kullanılır; GitHub yalnızca GenStudio'nun ortak kurallarını ve araçlarını taşır. Ayrı senkronizasyon yazılımı veya ücretli hizmet gerekmez.
 
 ## Çalışma klasörü

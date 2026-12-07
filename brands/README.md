@@ -8,6 +8,8 @@ brands/
 ├── unrealistone/            # Ana kanal (UNREALISTONE) profili ve CSS tokenları
 │   ├── BRAND.md
 │   └── tokens.css
+├── sahi/                    # Sahi marka profili ve stil-bağımsız görsel kalite tabanı
+│   └── BRAND.md
 └── <kanal-veya-musteri>/
     ├── BRAND.md             # Kilitli görsel kimlik, anlatım dili ve yasaklar
     └── references/          # Onaylı stil/karakter referans görselleri (isteğe bağlı)

@@ -23,10 +23,10 @@ function adaptAntigravityEvent(raw, state, transcriptInfo = {}) {
   if (name === "SessionStart") return { event: { session_id, hook_event_name: "SessionStart" }, skip: false };
   if (name === "PreInvocation") {
     const turnId = transcriptInfo.turnId ?? (raw.invocationNum != null ? "inv:" + raw.invocationNum : null);
-    if (state && state.active && !isRevokeCommand(raw.lastUserInput) && turnId && state.active.turn === turnId) {
+    if (state && state.active && !isRevokeCommand(raw.lastUserInput) && turnId && state.active.turn === turnId && !(Array.isArray(state.active.unmet) && state.active.unmet.length)) {
       return { event: null, skip: true };
     }
-    return { event: { session_id, hook_event_name: "UserPromptSubmit", prompt: raw.lastUserInput, turn_id: turnId }, skip: false };
+    return { event: { session_id, hook_event_name: "UserPromptSubmit", prompt: raw.lastUserInput, turn_id: turnId, uploaded_files: transcriptInfo.uploadedFiles ?? [] }, skip: false };
   }
   if (name === "PreToolUse") {
     const tc = raw.toolCall && typeof raw.toolCall === "object" ? raw.toolCall : {};

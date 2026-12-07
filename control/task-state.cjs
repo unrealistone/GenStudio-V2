@@ -76,6 +76,66 @@ function getAllowedTurns(active) {
   return typeof active.turn === "string" && active.turn ? [active.turn] : [];
 }
 
+function normEvidencePath(p) {
+  return typeof p === "string" ? p.trim().replace(/\\/g, "/").toLowerCase() : "";
+}
+function mergeUploadedEvidence(existing, uploadedFiles) {
+  if (!Array.isArray(uploadedFiles) || !uploadedFiles.length) return existing;
+  const ev = existing && typeof existing === "object"
+    ? {
+        uploaded: Array.isArray(existing.uploaded) ? [...existing.uploaded] : [],
+        read: Array.isArray(existing.read) ? [...existing.read] : [],
+        videoProduced: !!existing.videoProduced,
+        videoVerified: !!existing.videoVerified,
+      }
+    : { uploaded: [], read: [], videoProduced: false, videoVerified: false };
+  for (const f of uploadedFiles) {
+    const p = normEvidencePath(f);
+    if (p && !ev.uploaded.includes(p)) ev.uploaded.push(p);
+  }
+  return ev;
+}
+function recordToolEvidence(active, name, input) {
+  if (!active || typeof active !== "object") return active;
+  const ev = active.evidence && typeof active.evidence === "object"
+    ? {
+        uploaded: Array.isArray(active.evidence.uploaded) ? [...active.evidence.uploaded] : [],
+        read: Array.isArray(active.evidence.read) ? [...active.evidence.read] : [],
+        videoProduced: !!active.evidence.videoProduced,
+        videoVerified: !!active.evidence.videoVerified,
+      }
+    : { uploaded: [], read: [], videoProduced: false, videoVerified: false };
+  let changed = false;
+  if (["read_file", "Read", "view_file"].includes(name)) {
+    const p = normEvidencePath(input.Path ?? input.path ?? input.file_path);
+    if (p && !ev.read.includes(p)) { ev.read.push(p); changed = true; }
+    if (/\.(?:png|jpg|jpeg|webp)$/i.test(p) && /(?:contact_sheet|critic|keyframe|preview|onizleme)/i.test(p) && ev.videoProduced && !ev.videoVerified) {
+      ev.videoVerified = true; changed = true;
+    }
+  }
+  const cmd = String(input.CommandLine ?? input.command ?? "");
+  if (["Bash", "PowerShell", "exec_command", "shell_command", "run_command", "Shell"].includes(name) && cmd) {
+    if (/\b(?:render_webcodecs|render_webgl|hyperframes)\b/i.test(cmd) || /\bffmpeg\b[\s\S]*\.mp4\b/i.test(cmd)) {
+      if (!ev.videoProduced || ev.videoVerified) { ev.videoProduced = true; ev.videoVerified = false; changed = true; }
+    }
+    if (/\b(?:critic_pack\.py|preview_frames\.py|ffprobe)\b/i.test(cmd) && ev.videoProduced && !ev.videoVerified) {
+      ev.videoVerified = true; changed = true;
+    }
+  }
+  return changed ? { ...active, evidence: ev, unmet: undefined } : active;
+}
+function unmetCompletionChecks(active) {
+  const ev = active?.evidence;
+  if (!ev || typeof ev !== "object") return [];
+  const unmet = [];
+  const uploaded = Array.isArray(ev.uploaded) ? ev.uploaded : [];
+  const read = Array.isArray(ev.read) ? ev.read : [];
+  const unread = uploaded.filter(p => !read.includes(p));
+  if (unread.length) unmet.push("Yüklenen dosya/medya doğrudan okunmadan tamamlandı denemez (" + unread.length + " okunmamış dosya).");
+  if (ev.videoProduced && !ev.videoVerified) unmet.push("Üretilen video çıktı doğrulaması (critic_pack.py / ffprobe / kare inceleme) yapılmadan tamamlandı denemez.");
+  return unmet;
+}
+
 function authorizeEvent(event, state, policy, platform) {
   const empty = { pending: [], active: null };
   const deny = (reason, next = state) => ({ allow: false, reason, state: next });
@@ -109,6 +169,8 @@ function authorizeEvent(event, state, policy, platform) {
       return allow({ pending: directive.scopes, active: null });
     }
     if (completed) {
+      const unmet = unmetCompletionChecks(state.active);
+      if (unmet.length) return allow({ pending: [], active: { ...state.active, unmet } }, "unverified");
       return allow({ pending: directive.scopes, active: null });
     }
     if (directive.scopes.length && directive.explicitNew) {
@@ -126,12 +188,14 @@ function authorizeEvent(event, state, policy, platform) {
       const prevTurns = getAllowedTurns(state.active);
       const nextTurn = hasTurn ? event.turn_id : (state.active.turn ?? null);
       const nextTurns = hasTurn && !prevTurns.includes(event.turn_id) ? [...prevTurns, event.turn_id] : prevTurns;
-      return allow({ pending: [], active: { ...state.active, scopes: state.active.scopes, turn: nextTurn, turns: nextTurns } }, "active");
+      const evidence = mergeUploadedEvidence(state.active.evidence, event.uploaded_files);
+      return allow({ pending: [], active: { ...state.active, scopes: state.active.scopes, turn: nextTurn, turns: nextTurns, ...(evidence ? { evidence } : {}) } }, "active");
     }
     if (!hasGoMarker(event.prompt)) return allow(empty, "locked");
     if (platform === "codex" && !(typeof event.turn_id === "string" && event.turn_id)) return deny("Tur kimliği eksik.", empty);
     const turn = (platform === "codex" || platform === "antigravity") && (typeof event.turn_id === "string" && event.turn_id) ? event.turn_id : null;
-    return allow({ pending: [], active: { scopes: [...NORMAL_SCOPES], turn, turns: turn ? [turn] : [] } }, "granted");
+    const evidence = mergeUploadedEvidence(null, event.uploaded_files);
+    return allow({ pending: [], active: { scopes: [...NORMAL_SCOPES], turn, turns: turn ? [turn] : [], ...(evidence ? { evidence } : {}) } }, "granted");
   }
   if (type !== "PreToolUse" && type !== "PreSkillShellCommand") return deny("Tanımsız denetim olayı.");
   // Asking the user a clarification is conversation, not an authorized production operation.
@@ -145,4 +209,4 @@ function authorizeEvent(event, state, policy, platform) {
   return { ...allow(), checkTool: true };
 }
 
-module.exports = { authorizeEvent, isRevokeCommand, isTaskCompleted, hasGoMarker };
+module.exports = { authorizeEvent, isRevokeCommand, isTaskCompleted, hasGoMarker, recordToolEvidence };

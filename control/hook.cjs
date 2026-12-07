@@ -15,11 +15,21 @@ const hash = s=>crypto.createHash("sha256").update(s).digest("hex");
 const protocol = "\n\n# Yetki akışı\nGörevi kullanıcıyla doğal dilde netleştir. Tek başına GO veya tek başına/cümle içinde -go, sadece anlaşılan görevi yetkilendirir; teknik kapsam etiketi gerekmez. Normal okuma, web araştırması, yerel uygulama ve alt ajan araçları bu görevde tekrar onay istemez. Başka sohbete iletişim, kalıcı kayıt, kural/denetim değişikliği ve doğrulanmamış/özel çağrılar ayrıca açık onay ister. Her yeni yanıt öncesi tüm kuralları kontrol et. Görev sürerken ara soru veya normal araç değişimi izni kapatmaz. DUR/STOP/İPTAL/KİLİTLE veya yetkiyi geri çek komutu izni kapatır. Bitince son satır: Görev durumu: tamamlandı. Yeni işte önce anlaş ve yeni GO/-go bekle; gerekirse Yeni yetki kapsamı: yerel çalışma satırıyla önceki görevi kapat. Yetki başka göreve taşınmaz. Ek ücret çıkarma; platform kısıtlarını aşma. Kapsamı aşmadan çalış, tamamlanmamış işi tamamlandı gösterme. Gerektiğinde kurulu skill/repo/araç keşfi yap; node tools/capabilities.cjs isteğe bağlı yardımcıdır. Aracın ismi, motoru, üretim biçimi veya platformu ek izin sebebi değildir. Uzun işin başında proje klasörü ve gerekli araç erişimlerini küçük bir normal çalışma alanı denemesiyle kontrol et; zorunlu platform onayı gerekirse erken iste. Engellenen adımdan bağımsız, yetkili işleri sürdür. Kullanmadan önce gerçek kaynak, maliyet ve göreve uygunluğu doğrula; doğrulanamayan özel işlemde onay iste. Uygun aracı gerçekten kullan, çalışmasını ve çıktısını doğrula; başarısızlığı gizleyerek başka yöntemle ikame etme.";
 
 
+function extractDelegatedPrompt(text) {
+  if(typeof text!=="string"||!text.includes("[GenStudio alt görev bileti:"))return "";
+  const m=/\[Message\][^\r\n]*?\bcontent=([\s\S]*?)(?:\r?\n<\/SYSTEM_MESSAGE>|$)/.exec(text);
+  return m?m[1].trim():"";
+}
+
 function readAntigravityTranscript(transcriptPath) {
   if(typeof transcriptPath!=="string"||!transcriptPath.trim())return {};
   try {
     const lines=fs.readFileSync(transcriptPath,"utf8").split(/\r?\n/).filter(Boolean);
-    let turnId=null, lastAssistantMessage="", truncatedIdx=-1;
+    let turnId=null, lastAssistantMessage="", truncatedIdx=-1, delegatedPrompt="", delegatedTruncIdx=-1, uploadedFiles=[];
+    const extractUploads=text=>{
+      if(typeof text!=="string"||!text.includes("[file \""))return [];
+      return [...text.matchAll(/\[file "([^"]+)"/g)].map(m=>m[1]).filter(Boolean);
+    };
     for(let i=0;i<lines.length;i++){
       let row;
       try{row=JSON.parse(lines[i]);}catch{continue;}
@@ -27,22 +37,37 @@ function readAntigravityTranscript(transcriptPath) {
         turnId=String(row.step_index??i);
         lastAssistantMessage="";
         truncatedIdx=-1;
+        const found=extractUploads(row.content);
+        if(found.length)uploadedFiles=found;
       } else if(row.type==="PLANNER_RESPONSE"&&typeof row.content==="string"&&row.content.trim()){
         lastAssistantMessage=row.content;
+        if(/Görev durumu:\s*tamamlandı/i.test(row.content))uploadedFiles=[];
         truncatedIdx=Array.isArray(row.truncated_fields)&&row.truncated_fields.includes("content")?i:-1;
+      } else if(row.type==="SYSTEM_MESSAGE"&&row.source==="SYSTEM"&&typeof row.content==="string"){
+        if(Array.isArray(row.truncated_fields)&&row.truncated_fields.includes("content")){
+          delegatedTruncIdx=i;
+        } else {
+          const extracted=extractDelegatedPrompt(row.content);
+          if(extracted){delegatedPrompt=extracted;delegatedTruncIdx=-1;}
+        }
       }
     }
-    if(truncatedIdx>=0){
+    if(truncatedIdx>=0||delegatedTruncIdx>=0){
       const fullPath=path.join(path.dirname(transcriptPath),"transcript_full.jsonl");
       try {
         const fullLines=fs.readFileSync(fullPath,"utf8").split(/\r?\n/).filter(Boolean);
-        if(fullLines[truncatedIdx]){
+        if(truncatedIdx>=0&&fullLines[truncatedIdx]){
           const fullRow=JSON.parse(fullLines[truncatedIdx]);
           if(typeof fullRow.content==="string")lastAssistantMessage=fullRow.content;
         }
+        if(delegatedTruncIdx>=0&&fullLines[delegatedTruncIdx]){
+          const fullRow=JSON.parse(fullLines[delegatedTruncIdx]);
+          const extracted=extractDelegatedPrompt(fullRow.content);
+          if(extracted)delegatedPrompt=extracted;
+        }
       } catch {}
     }
-    return {turnId,lastAssistantMessage};
+    return {turnId,lastAssistantMessage,delegatedPrompt,uploadedFiles};
   } catch {
     return {};
   }
@@ -90,7 +115,7 @@ try {
   } catch(e) { if(e.code!=="ENOENT" && rawType==="PreToolUse")throw e; }
   if(platform==="antigravity"){
     const tInfo=readAntigravityTranscript(rawEvent.transcriptPath);
-    const prompt=rawEvent.lastUserInput;
+    const prompt=delegationControl.hasTicket(rawEvent.lastUserInput)?rawEvent.lastUserInput:(tInfo.delegatedPrompt||rawEvent.lastUserInput);
     const stopChild=reason=>{
       if(rawType==="PreToolUse")console.log(JSON.stringify({decision:"deny",reason:"GenStudio: "+reason}));
       else console.log(JSON.stringify({injectSteps:[{errorMessage:{userMessage:"GenStudio: "+reason}}],terminationBehavior:"terminate"}));
@@ -161,7 +186,7 @@ try {
     process.exitCode=2;
     return;
   }
-  if(["SessionStart","UserPromptSubmit","Stop","Interrupt","StopFailure","SessionEnd","SubagentStart","SubagentStop"].includes(type)){
+  if(["SessionStart","UserPromptSubmit","Stop","Interrupt","StopFailure","SessionEnd","SubagentStart","SubagentStop"].includes(type)||(type==="PreToolUse"&&verdict.allow&&verdict.state&&verdict.state!==state)){
     if(!verdict.state.active)grantId=null;
     save(verdict.state);
   }
@@ -189,6 +214,9 @@ try {
       if(!verdict.allow)console.log(JSON.stringify({injectSteps:[{errorMessage:{userMessage:"GenStudio: "+verdict.reason}}],terminationBehavior:"terminate"}));
       else if(newChild){
         console.log(JSON.stringify({injectSteps:[{systemMessage:{systemMessage:rules+"\n\nAna görevin yetkisi yalnız devredilen iş için geçerli. Her yanıt ve işlem öncesi tüm 10 kuralı kontrol et; yeni GO isteme. Ek yetki yok."}}]}));
+      } else if(verdict.state?.active?.unmet?.length){
+        const warn="[GenStudio DOĞRULAMA KİLİDİ] Önceki tamamlanma reddedildi; eksik adımları gerçekten tamamlayıp doğrulamadan 'Görev durumu: tamamlandı' yazma:\n- "+verdict.state.active.unmet.join("\n- ");
+        console.log(JSON.stringify({injectSteps:[{systemMessage:{systemMessage:warn}}]}));
       } else if(verdict.context)console.log(JSON.stringify(buildPromptOutput(platform,verdict.context,policy,rules,summaryText,inventory)));
       else console.log("{}");
     } else {

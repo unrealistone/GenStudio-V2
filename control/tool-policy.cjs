@@ -1,6 +1,7 @@
 "use strict";
 // Evaluate visible effects only after the task gate accepts the event.
 const { nativeRegistered, explicitEffect } = require("./native-effects.cjs");
+const { recordToolEvidence } = require("./task-state.cjs");
 const { makeTargets } = require("./targets.cjs");
 const { explicitShellViolation, writePaths, pathParts, matchesProtected, isPersistentPath } = require("./shell-policy.cjs");
 
@@ -128,7 +129,8 @@ function evaluateTool(event, state, policy, platform, options={}) {
       }
     }
   }
-  return allow();
+  const nextActive = recordToolEvidence(state.active, name, input);
+  return nextActive === state.active ? allow() : { ...allow(), state: { ...state, active: nextActive } };
 }
 
 module.exports = { evaluateTool };
