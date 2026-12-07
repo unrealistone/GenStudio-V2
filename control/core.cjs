@@ -329,7 +329,7 @@ function legacyShellViolation(command, scopes, policy, shellName) {
     if (ch === "'" || ch === '"') { quote = ch; continue; }
     if (ch === "&" && command[i + 1] === "&") { i++; continue; }
     if (ch === "&" && command[i - 1] !== ">" && command[i + 1] !== ">") {
-      if (shellName === "PowerShell" && isLiteralPowerShellInvocation(command, i)) continue;
+      if ((shellName === "PowerShell" || shellName === "run_command") && isLiteralPowerShellInvocation(command, i)) continue;
       return "Arka plan veya dolaylı kabuk işlemi yetkilendirilmedi.";
     }
   }
@@ -340,7 +340,8 @@ function legacyShellViolation(command, scopes, policy, shellName) {
 function explicitShellViolation(command, scopes, policy, shellName, cwd, environment, targets) {
   if (typeof command !== "string" || !command.trim()) return "Komut doğrulanamadı.";
   const ps = shellName === "PowerShell" ||
-    /(?:^|[;\r\n])\s*(?:Set-Location|Get-ChildItem|Get-Content|Copy-Item|Set-Content|Test-Path|Where-Object|ForEach-Object)\b/i.test(command) ||
+    /(?:^|[;\r\n])\s*(?:Set-Location|Get-ChildItem|Get-Content|Copy-Item|Set-Content|Add-Content|Out-File|New-Item|Remove-Item|Move-Item|Rename-Item|Test-Path|Select-String|Where-Object|ForEach-Object|Expand-Archive|Compress-Archive|Measure-Object|Resolve-Path)\b/i.test(command) ||
+    /(?:^|[;\r\n])\s*&\s+['"][^'"\r\n$()]+\.exe['"]/i.test(command) ||
     /\$env:[a-z_]/i.test(command);
   const checks={
     rooted:!!targets,
@@ -363,6 +364,66 @@ function explicitShellViolation(command, scopes, policy, shellName, cwd, environ
   // Unresolved sensitive references still need review. Ordinary calls are
   // passed to the platform, never positively auto-approved by GenStudio.
   return legacyShellViolation(command,scopes,policy,shellName);
+}
+
+function normEvidencePath(p) {
+  return typeof p === "string" ? p.trim().replace(/\\/g, "/").toLowerCase() : "";
+}
+function mergeUploadedEvidence(existing, uploadedFiles) {
+  if (!Array.isArray(uploadedFiles) || !uploadedFiles.length) return existing;
+  const ev = existing && typeof existing === "object"
+    ? {
+        uploaded: Array.isArray(existing.uploaded) ? [...existing.uploaded] : [],
+        read: Array.isArray(existing.read) ? [...existing.read] : [],
+        videoProduced: !!existing.videoProduced,
+        videoVerified: !!existing.videoVerified,
+      }
+    : { uploaded: [], read: [], videoProduced: false, videoVerified: false };
+  for (const f of uploadedFiles) {
+    const p = normEvidencePath(f);
+    if (p && !ev.uploaded.includes(p)) ev.uploaded.push(p);
+  }
+  return ev;
+}
+function recordToolEvidence(active, name, input) {
+  if (!active || typeof active !== "object") return active;
+  const ev = active.evidence && typeof active.evidence === "object"
+    ? {
+        uploaded: Array.isArray(active.evidence.uploaded) ? [...active.evidence.uploaded] : [],
+        read: Array.isArray(active.evidence.read) ? [...active.evidence.read] : [],
+        videoProduced: !!active.evidence.videoProduced,
+        videoVerified: !!active.evidence.videoVerified,
+      }
+    : { uploaded: [], read: [], videoProduced: false, videoVerified: false };
+  let changed = false;
+  if (["read_file", "Read", "view_file"].includes(name)) {
+    const p = normEvidencePath(input.Path ?? input.path ?? input.file_path);
+    if (p && !ev.read.includes(p)) { ev.read.push(p); changed = true; }
+    if (/\.(?:png|jpg|jpeg|webp)$/i.test(p) && /(?:contact_sheet|critic|keyframe|preview|onizleme)/i.test(p) && ev.videoProduced && !ev.videoVerified) {
+      ev.videoVerified = true; changed = true;
+    }
+  }
+  const cmd = String(input.CommandLine ?? input.command ?? "");
+  if (["Bash", "PowerShell", "exec_command", "shell_command", "run_command", "Shell"].includes(name) && cmd) {
+    if (/\b(?:render_webcodecs|render_webgl|hyperframes)\b/i.test(cmd) || /\bffmpeg\b[\s\S]*\.mp4\b/i.test(cmd)) {
+      if (!ev.videoProduced || ev.videoVerified) { ev.videoProduced = true; ev.videoVerified = false; changed = true; }
+    }
+    if (/\b(?:critic_pack\.py|preview_frames\.py|ffprobe)\b/i.test(cmd) && ev.videoProduced && !ev.videoVerified) {
+      ev.videoVerified = true; changed = true;
+    }
+  }
+  return changed ? { ...active, evidence: ev, unmet: undefined } : active;
+}
+function unmetCompletionChecks(active) {
+  const ev = active?.evidence;
+  if (!ev || typeof ev !== "object") return [];
+  const unmet = [];
+  const uploaded = Array.isArray(ev.uploaded) ? ev.uploaded : [];
+  const read = Array.isArray(ev.read) ? ev.read : [];
+  const unread = uploaded.filter(p => !read.includes(p));
+  if (unread.length) unmet.push("Yüklenen dosya/medya doğrudan okunmadan tamamlandı denemez (" + unread.length + " okunmamış dosya).");
+  if (ev.videoProduced && !ev.videoVerified) unmet.push("Üretilen video çıktı doğrulaması (critic_pack.py / ffprobe / kare inceleme) yapılmadan tamamlandı denemez.");
+  return unmet;
 }
 
 function evaluate(event, state, policy, platform, options={}) {
@@ -399,6 +460,8 @@ function evaluate(event, state, policy, platform, options={}) {
       return allow({ pending: directive.scopes, active: null });
     }
     if (completed) {
+      const unmet = unmetCompletionChecks(state.active);
+      if (unmet.length) return allow({ pending: [], active: { ...state.active, unmet } }, "unverified");
       return allow({ pending: directive.scopes, active: null });
     }
     if (directive.scopes.length && directive.explicitNew) {
@@ -416,12 +479,14 @@ function evaluate(event, state, policy, platform, options={}) {
       const prevTurns = getAllowedTurns(state.active);
       const nextTurn = hasTurn ? event.turn_id : (state.active.turn ?? null);
       const nextTurns = hasTurn && !prevTurns.includes(event.turn_id) ? [...prevTurns, event.turn_id] : prevTurns;
-      return allow({ pending: [], active: { ...state.active, scopes: state.active.scopes, turn: nextTurn, turns: nextTurns } }, "active");
+      const evidence = mergeUploadedEvidence(state.active.evidence, event.uploaded_files);
+      return allow({ pending: [], active: { ...state.active, scopes: state.active.scopes, turn: nextTurn, turns: nextTurns, ...(evidence ? { evidence } : {}) } }, "active");
     }
     if (!hasGoMarker(event.prompt)) return allow(empty, "locked");
     if (platform === "codex" && !(typeof event.turn_id === "string" && event.turn_id)) return deny("Tur kimliği eksik.", empty);
     const turn = (platform === "codex" || platform === "antigravity") && (typeof event.turn_id === "string" && event.turn_id) ? event.turn_id : null;
-    return allow({ pending: [], active: { scopes: [...NORMAL_SCOPES], turn, turns: turn ? [turn] : [] } }, "granted");
+    const evidence = mergeUploadedEvidence(null, event.uploaded_files);
+    return allow({ pending: [], active: { scopes: [...NORMAL_SCOPES], turn, turns: turn ? [turn] : [], ...(evidence ? { evidence } : {}) } }, "granted");
   }
   if (type !== "PreToolUse" && type !== "PreSkillShellCommand") return deny("Tanımsız denetim olayı.");
   // Asking the user a clarification is conversation, not an authorized production operation.
@@ -489,7 +554,8 @@ function evaluate(event, state, policy, platform, options={}) {
       }
     }
   }
-  return allow();
+  const nextActive = recordToolEvidence(state.active, name, input);
+  return nextActive === state.active ? allow() : allow({ ...state, active: nextActive });
 }
 
 function adaptAntigravityEvent(raw, state, transcriptInfo = {}) {
@@ -499,10 +565,10 @@ function adaptAntigravityEvent(raw, state, transcriptInfo = {}) {
   if (name === "SessionStart") return { event: { session_id, hook_event_name: "SessionStart" }, skip: false };
   if (name === "PreInvocation") {
     const turnId = transcriptInfo.turnId ?? (raw.invocationNum != null ? "inv:" + raw.invocationNum : null);
-    if (state && state.active && !isRevokeCommand(raw.lastUserInput) && turnId && state.active.turn === turnId) {
+    if (state && state.active && !isRevokeCommand(raw.lastUserInput) && turnId && state.active.turn === turnId && !(Array.isArray(state.active.unmet) && state.active.unmet.length)) {
       return { event: null, skip: true };
     }
-    return { event: { session_id, hook_event_name: "UserPromptSubmit", prompt: raw.lastUserInput, turn_id: turnId }, skip: false };
+    return { event: { session_id, hook_event_name: "UserPromptSubmit", prompt: raw.lastUserInput, turn_id: turnId, uploaded_files: transcriptInfo.uploadedFiles ?? [] }, skip: false };
   }
   if (name === "PreToolUse") {
     const tc = raw.toolCall && typeof raw.toolCall === "object" ? raw.toolCall : {};
