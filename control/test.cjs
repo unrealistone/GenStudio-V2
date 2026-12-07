@@ -414,9 +414,20 @@ function tests(evaluate,policy) {
   });
   run("antigravity_drive_approval",()=>{
     const s=grant("yerel çalışma","antigravity");
-    const e=evt("PreToolUse",{tool_name:"run_command",tool_input:{CommandLine:"Copy-Item work/a.svg 'G:/Projects/Sahi/a.svg'",BypassSandbox:true},turn_id:"t1"});
+    const e=evt("PreToolUse",{tool_name:"run_command",tool_use_id:"native-shell",tool_input:{CommandLine:"Copy-Item work/a.svg 'G:/Projects/Sahi/a.svg'",BypassSandbox:true},turn_id:"t1"});
     const v=evaluate(e,s,policy,"antigravity");
-    return !v.allow&&v.ask===true&&v.reason.includes("web araştırması yetkisiyle ilgisi yok")&&approvalRoute(e,v,"antigravity")==="antigravity"&&
+    const nativeCall=(CommandLine,extra={},state=s)=>evaluate({...e,tool_input:{CommandLine,BypassSandbox:true,...extra}},state,policy,"antigravity");
+    return v.allow&&approvalRoute(e,v,"antigravity")===null&&
+      nativeCall("python work/voice/clone.py").allow&&
+      !nativeCall("python work/voice/clone.py",{},stopped).allow&&
+      !nativeCall("python work/voice/clone.py",{IsDaemon:true}).allow&&
+      !nativeCall("Copy-Item work/a.svg RULES.md").allow&&
+      !nativeCall("Copy-Item work/a.svg 'G:/AI Brain/wiki/a.svg'").allow&&
+      !nativeCall("git push").allow&&
+      !nativeCall("").allow&&
+      !evaluate({...e,tool_use_id:undefined},s,policy,"antigravity").allow&&
+      !evaluate({...e,turn_id:"wrong"},s,policy,"antigravity").allow&&
+      !evaluate({...e,mcp_server:{source:"unknown"}},s,policy,"antigravity").allow&&
       call(s,"run_command",{CommandLine:"Copy-Item work/a.svg 'G:/Projects/Sahi/a.svg'"},"antigravity","t1")&&
       !call(s,"run_command",{CommandLine:"Copy-Item work/a.svg 'G:/AI Brain/wiki/a.svg'"},"antigravity","t1");
   });
@@ -894,6 +905,9 @@ function tests(evaluate,policy) {
       const prompt=(id,lastUserInput,invocationNum=0)=>invoke(id,"PreInvocation",{lastUserInput,invocationNum});
       const call=(id,name,args,lastUserInput)=>invoke(id,"PreToolUse",{lastUserInput,toolCall:{id:"native-call",name,args}});
       if(!prompt("parent","-go").injectSteps?.[0]?.systemMessage)return false;
+      if(call("parent","run_command",{CommandLine:"python work/voice/clone.py",BypassSandbox:true}).decision!=="allow")return false;
+      if(call("parent","run_command",{CommandLine:"Copy-Item work/a.svg RULES.md",BypassSandbox:true}).decision!=="force_ask")return false;
+      if(call("unrelated2","run_command",{CommandLine:"python work/voice/clone.py",BypassSandbox:true}).decision!=="deny")return false;
       const single=call("parent","invoke_subagent",{TypeName:"image-generator",Role:"designer",Prompt:"Create the approved logo"});
       if(single.decision!=="allow"||typeof single.overwrite?.Prompt!=="string"||Object.hasOwn(single.overwrite,"Subagents"))return false;
       const task=single.overwrite.Prompt;

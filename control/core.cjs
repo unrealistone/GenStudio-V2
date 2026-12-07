@@ -468,9 +468,15 @@ function evaluate(event, state, policy, platform, options={}) {
   if ((input.IsDaemon===true||input.detached===true||input.detach===true)&&category!=="delegate")return ask("Oturum dışına taşan arka plan işlemi için açık onay gerekli.");
   if (["Bash", "PowerShell", "exec_command", "shell_command", "run_command", "Shell"].includes(name)) {
     if (input.dangerouslyDisableSandbox === true || input.sandbox_permissions === "require_escalated") return ask("Sandbox dışı komut için açık onay gerekli; platform kısıtları geçerlidir.");
-    if (input.BypassSandbox === true) return ask("Sandbox dışı erişim için platform onayı gerekli; web araştırması yetkisiyle ilgisi yok. Kullanıcıya belirtilen proje klasörü ve işlem için onay sun.");
-    const violation = explicitShellViolation(input.command ?? input.CommandLine ?? event.command, scopes, policy, name, cwd, options.environment,targets);
+    const nativeSandbox = platform === "antigravity" && name === "run_command" && native && input.BypassSandbox === true;
+    if (input.BypassSandbox === true && !nativeSandbox) return ask("Sandbox dışı erişim için platform onayı gerekli; web araştırması yetkisiyle ilgisi yok. Kullanıcıya belirtilen proje klasörü ve işlem için onay sun.");
+    const command = input.command ?? input.CommandLine ?? event.command;
+    const violation = explicitShellViolation(command, scopes, policy, name, cwd, options.environment,targets);
     if (violation) return violation === "Komut doğrulanamadı." ? deny(violation) : ask(violation);
+    // A native Antigravity request is still evaluated by its permission engine.
+    // Do not force a second review for ordinary, already authorized task work.
+    // Remote publication remains a special operation, not a local task step.
+    if (nativeSandbox && /\bgit(?:\.exe)?\b[^\r\n;&|]*\bpush\b/i.test(command)) return ask("Uzak depoya gönderim için açık onay gerekli.");
   }
   if (policy.directWrites.includes(name)) {
     const paths = writePaths(name, input);
