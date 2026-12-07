@@ -29,7 +29,15 @@ Profesyonel bir videoyu amatör "yapay zekâ slaytı"ndan ayıran şey teknoloji
 - **Anlatı-hareket uyumu:** Ekrandaki hareket yalnızca süs olmasın; anlatıcının o anda aktardığı eylemi veya mekanizmayı görsel olarak desteklesin.
 - **Taşıyıcı geçişler ve seçici hareket bulanıklığı:** Sahneleri kopuk kesmeler yerine konuya uygun akıcı geçişlerle bağla; hareket bulanıklığını yalnızca hızlı geçiş anlarında uygulayıp sakin sahnelerde gereksiz render yükü oluşturma.
 
-## 4. İlgili Uzmanlık Kılavuzları (`playbooks/`)
+## 4. Anlatım–Görsel Eşleşmesi, Süreklilik ve Anti-Şablon Disiplini
+- **Birebir anlatım örtüşmesi:** Her cümle veya anlam birimi, o anda söylenenin zaman, mekân, ışık ve nesne karşılığıyla doğrudan örtüşmeli. Eldeki bir arşiv fotoğrafı veya klip sırf hazır diye ilgisiz bir cümleye yerleştirilmez; kliplerin başındaki/sonundaki anlatımla çelişen kareler kırpılır.
+- **Cutscene ve motion dengesi:** Gerçek görüntünün tek başına güçlü olduğu anlarda ekran grafikle boğulmaz; soyut, sayısal veya mekanik kavramlarda ise anlamı ilk bakışta veren yalın görsel karşılaştırmalar kurulur.
+- **AI slayt şablonunu kırmak:** Tam ekran sabit fotoğraf + dev sayı + küçük teknik üst etiket + altta altyazı kalıbı kullanılmaz; aynı anda birbiriyle yarışan çoklu metin katmanları yerine her anda tek bir baskın odak noktası seçilir.
+- **Referans ve atmosfer disiplini:** Referans videolardan renk, font veya görsel motif kopyalanmaz; yalnızca yapısal hareket ilkeleri (ağırlıklı eğri, geçiş yönü, ritim, boşluk) alınır. Kültürel veya sinematik atmosfer klişe motiflerle değil; ışık-gölge, negatif alan, tempo ve kompozisyonla hissettirilir.
+- **Hareket ortası geçiş ve gerçek derinlik:** Sahneler kopuk slaytlar gibi değil; çıkış ve giriş hareketleri aynı eksen/yönde, hareket ortasında (ve gerektiğinde hız-bağlı motion blur ile) bağlanır. Tipografi uygun yerlerde 3B nesneler, ön-plan kesimleri veya bölünmüş kadrajlarla gerçek derinlik ilişkisi kurar; tekdüze tam ekran yerine açık–koyu yüzey ve kadraj çeşitliliği bilinçli kullanılır.
+- **Sesle birlikte görsel doğrulama:** Görsel ritim ve geçiş hızı sessiz izlendiğinde yanıltıcı olur; tasarım kontrolleri anlatım/efekt ritmiyle birlikte oynatılarak harf aralığı, nesne çakışması ve cümle–görsel uyumu üzerinden yapılır.
+
+## 5. İlgili Uzmanlık Kılavuzları (`playbooks/`)
 Projeye göre `route_project.py` yönlendirmesiyle şu kurulu kılavuzları aç:
 - `playbooks/motion-design/animation-principles.md`
 - `playbooks/motion-design/motion-art-direction.md`
