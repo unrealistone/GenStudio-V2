@@ -281,7 +281,8 @@
         "shell_state_denied",
         "config_write_requires_approval",
         "shell_escalation_denied",
-        "dynamic_rule_reminder"
+        "dynamic_rule_reminder",
+        "publication_effect_consistent"
       ],
       "limit": "Explicit visible effects and native permission boundaries; semantic compliance and opaque side effects cannot be fully guaranteed."
     },

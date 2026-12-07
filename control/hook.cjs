@@ -2,7 +2,8 @@ const fs = require("node:fs");
 const os = require("node:os");
 const path = require("node:path");
 const crypto = require("node:crypto");
-const { evaluate, adaptAntigravityEvent, approvalRoute, claudeToolDecision } = require("./core.cjs");
+const { evaluate } = require("./core.cjs");
+const { adaptAntigravityEvent, approvalRoute } = require("./platform-protocol.cjs");
 const { buildPromptOutput, buildSessionContext } = require("./reminder.cjs");
 const { requestLocalApproval } = require("./approval.cjs");
 const delegationControl=require("./delegation.cjs");
@@ -56,7 +57,9 @@ try {
   if(["codex","antigravity","kimi"].includes(platform) && !norm(fs.readFileSync(path.join(root,"AGENTS.md"),"utf8")).trimEnd().endsWith(rules.trimEnd()))throw Error("AGENTS.md ortak kurallarla eşleşmiyor; node control/sync-rules.cjs --write ile güncelle.");
   const policyRaw=norm(fs.readFileSync(path.join(__dirname,"policy.json"),"utf8"));
   const policy=JSON.parse(policyRaw);
-  const fingerprint=hash(rules+"\0"+policyRaw+"\0"+norm(fs.readFileSync(path.join(__dirname,"core.cjs"),"utf8"))+"\0"+norm(fs.readFileSync(__filename,"utf8"))+"\0"+norm(fs.readFileSync(path.join(__dirname,"approval.cjs"),"utf8"))+"\0"+norm(fs.readFileSync(path.join(__dirname,"powershell-effects.cjs"),"utf8"))+"\0"+norm(fs.readFileSync(path.join(__dirname,"delegation.cjs"),"utf8")) +"\0"+norm(fs.readFileSync(path.join(__dirname,"bash-effects.cjs"),"utf8"))+"\0"+norm(fs.readFileSync(path.join(__dirname,"native-effects.cjs"),"utf8"))+"\0"+norm(fs.readFileSync(path.join(__dirname,"targets.cjs"),"utf8"))+"\0"+norm(fs.readFileSync(path.join(__dirname,"repo-root.cjs"),"utf8")));
+  // A change to any runtime decision module invalidates old task grants.
+  const runtimeFiles=["core.cjs","task-state.cjs","tool-policy.cjs","shell-policy.cjs","platform-protocol.cjs","hook.cjs","approval.cjs","powershell-effects.cjs","delegation.cjs","bash-effects.cjs","native-effects.cjs","targets.cjs","repo-root.cjs","reminder.cjs"];
+  const fingerprint=hash([rules,policyRaw,...runtimeFiles.map(name=>name+"\0"+norm(fs.readFileSync(path.join(__dirname,name),"utf8")))].join("\0"));
   const sessionId=platform==="antigravity"?rawEvent.conversationId:rawEvent.session_id;
   if(typeof sessionId!=="string"||!sessionId.trim())throw Error("Oturum kimliği eksik");
   const dir=path.join(os.homedir(),".genstudio","sessions");

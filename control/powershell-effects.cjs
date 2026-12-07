@@ -348,6 +348,7 @@ function inspectPowerShell(source,checks,cwd="",environment={}){
     if(a.some(x=>/^-(?:out|pipeline|error|warning|information)variable(?::|$)/i.test(x)||/^--%$/.test(x)))return unknown();
     if(DANGEROUS_COMMANDS.has(exe))return approval("Dolaylı, oturum dışı veya dinamik komut için özel onay gerekli: "+exe);
     if(literalCommand&&READ_COMMANDS.has(exe))return normal();
+    if(exe==="git"&&checks.gitPush(a))return approval("Uzak depoya gönderim için açık onay gerekli.");
     if(exe==="git"&&typeof checks.gitRead==="function"&&checks.gitRead(a))return normal();
     if(literalCommand&&["set-location","cd","chdir","sl","push-location","pushd","pop-location","popd"].includes(exe)){
       if(["pop-location","popd"].includes(exe)){if(!ctx.stack.length)return unknown();ctx.cwd=ctx.stack.pop();return normal();}

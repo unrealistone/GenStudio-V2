@@ -7,6 +7,12 @@ venv/
 .pytest_cache/
 
 # Local runtime state & temporary renders (never push video media to GitHub; use Google Drive)
+.claude/worktrees/
+.claude/settings.local.json
+tools/.runtime/
+.env
+.env.*
+!.env.example
 .genstudio/
 _scratch/
 tmp/

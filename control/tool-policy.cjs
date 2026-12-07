@@ -1,0 +1,134 @@
+"use strict";
+// Evaluate visible effects only after the task gate accepts the event.
+const { nativeRegistered, explicitEffect } = require("./native-effects.cjs");
+const { makeTargets } = require("./targets.cjs");
+const { explicitShellViolation, writePaths, pathParts, matchesProtected, isPersistentPath } = require("./shell-policy.cjs");
+
+// Browser wrappers are not permissions in their own right. Classify the
+// actual operation, using exact server names and inspecting every batch item.
+function browserTool(name, policy) {
+  if(typeof name!=="string"||!policy.browserTools)return null;
+  const prefix=policy.browserTools.serverPrefixes.find(p=>name.startsWith(p));
+  return prefix?name.slice(prefix.length):null;
+}
+function browserViolation(action,input,policy,inBatch=false,checks) {
+  const config=policy.browserTools;
+  const object=v=>v!==null&&typeof v==="object"&&!Array.isArray(v);
+  if(!object(input))return "Tarayıcı girdisi doğrulanamadı.";
+  if(action===config.batch){
+    if(inBatch)return "İç içe tarayıcı paketi doğrulanamadı.";
+    const actions=input.actions;
+    if(!Array.isArray(actions)||!actions.length)
+      return "Tarayıcı paketi doğrulanamadı.";
+    for(let i=0;i<actions.length;i++){
+      const item=actions[i];
+      if(!object(item)||typeof item.name!=="string"||
+         (Object.hasOwn(item,"input")===Object.hasOwn(item,"params")))
+        return "Tarayıcı paketi "+(i+1)+". adım doğrulanamadı.";
+      const problem=browserViolation(item.name,item.input??item.params,policy,true,checks);
+      if(problem)return "Tarayıcı paketi "+(i+1)+". adım ("+item.name+"): "+problem;
+    }
+    return null;
+  }
+  if(/^(?:javascript_tool|shortcuts_execute|file_upload|upload_image|upload)$/.test(action))return "Dışa dosya aktarımı veya dolaylı kod çalıştırma için özel onay gerekli.";
+  if(action===config.computer&&typeof input.action!=="string")return "Tarayıcı işlemi doğrulanamadı.";
+  if(config.navigation.includes(action)&&typeof input.url==="string"&&/^javascript:/i.test(input.url))return "Tarayıcı kod çalıştırması için özel onay gerekli.";
+  if(checks){
+    const problem=explicitEffect(action,input,checks,"web");
+    if(problem)return problem;
+  }
+  return null;
+}
+
+function toolCategory(name, policy) {
+  if (typeof name !== "string") return null;
+  const matches = Object.entries(policy.tools).filter(([, names]) => names.includes(name));
+  // Ambiguous exact entries fail closed. An explicit entry always wins.
+  if (matches.length) return matches.length === 1 ? matches[0][0] : null;
+  const browser=browserTool(name,policy);
+  if(browser!==null){
+    const config=policy.browserTools;
+    return config.read.includes(browser)||config.navigation.includes(browser)||config.interaction.includes(browser)||[config.batch,config.computer].includes(browser)?"web":null;
+  }
+  const m = /^mcp__([a-z0-9_-]+?)__([a-z][a-z0-9_]*)$/i.exec(name);
+  if (!m) return null;
+  const server = m[1].toLowerCase(), action = m[2].toLowerCase();
+  // Read-only family matching is restricted to named Premiere servers.
+  // Do not infer safety from get/list/inspect on other MCP servers, or
+  // auto-approve combined read-and-mutate operations.
+  const mutating = /(?:^|_)(?:delete|remove|erase|destroy|publish|upload|send|purchase|buy|pay|charge|write|save|create|update|set|modify|execute|run|reset|overwrite|commit|push|install|remember|forget)(?:_|$)/;
+  if (mutating.test(action)) return null;
+  for (const family of policy.readOnlyToolFamilies ?? []) {
+    if (family.serverNames.includes(server) && family.toolPrefixes.some(p=>action.startsWith(p) && action.length>p.length)) return "read";
+  }
+  return null;
+}
+
+function evaluateTool(event, state, policy, platform, options={}) {
+  const type=event.hook_event_name;
+  const deny=reason=>({allow:false,reason,state});
+  const ask=reason=>({allow:false,ask:true,reason,state});
+  const allow=()=>({allow:true,state,context:""});
+  const name = type === "PreSkillShellCommand" ? (event.tool_name === "PowerShell" ? "PowerShell" : "Bash") : event.tool_name;
+  let category = toolCategory(name, policy);
+  if(typeof name!=="string"||!name.trim())return deny("Araç kimliği doğrulanamadı.");
+  const scopes = state.active.scopes;
+  const input = event.tool_input ?? {};
+  const cwd=input.cwd??input.workdir??input.WorkingDirectory??event.cwd??options.repoRoot;
+  const targets=options.repoRoot?makeTargets({root:options.repoRoot,cwd,home:options.home,brain:options.brain,canonical:options.canonical}):null;
+  const protectedTarget=p=>targets?targets.protected(p):matchesProtected(pathParts(p),policy.protected);
+  const persistentTarget=p=>targets?targets.persistent(p):isPersistentPath(p,policy);
+  // Only a provider-recorded child of this active task can receive
+  // internal task messages. External targets still require user approval.
+  if(category==="message"){
+    const to=input.to??input.recipient??input.Recipient??input.agent_id??input.id??input.target;
+    if(typeof to==="string"&&(Object.hasOwn(state.active.children??{},to)||options.internalRecipient===to))category="delegate";
+  }
+  const native=nativeRegistered(event,platform);
+  if(category==="message"||category==="memory")return ask("Bu özel işlem için açık onay gerekiyor.");
+  // Keep old category names only as compatibility metadata. Native
+  // dispatch is independent of a GenStudio catalog.
+  const source=event.mcp_server?.source;
+  if(typeof source==="string"&&["unknown","untrusted","unverified"].includes(source.toLowerCase()))
+    return ask("Platform aracı doğrulanmamış kaynak olarak bildirdi: "+name);
+  if(!category&&!native)return ask("Araç çağrısının platform kimliği eksik: "+name);
+  const shell=["Bash","PowerShell","exec_command","shell_command","run_command","Shell"].includes(name);
+  const browser=browserTool(name,policy);
+  const effectChecks={protected:protectedTarget,persistent:p=>!scopes.includes("memory")&&persistentTarget(p)};
+  if(browser!==null){
+    const violation=browserViolation(browser,input,policy,false,effectChecks);
+    if(violation)return ask(violation);
+  }else if(!shell&&!policy.directWrites.includes(name)){
+    const effect=explicitEffect(name,input,effectChecks,category,category==="delegate"&&policy.tools.message.includes(name));
+    if(effect)return ask(effect);
+  }
+  if ((input.IsDaemon===true||input.detached===true||input.detach===true)&&category!=="delegate")return ask("Oturum dışına taşan arka plan işlemi için açık onay gerekli.");
+  if (shell) {
+    if (input.dangerouslyDisableSandbox === true || input.sandbox_permissions === "require_escalated") return ask("Sandbox dışı komut için açık onay gerekli; platform kısıtları geçerlidir.");
+    const nativeSandbox = platform === "antigravity" && name === "run_command" && native && input.BypassSandbox === true;
+    if (input.BypassSandbox === true && !nativeSandbox) return ask("Sandbox dışı erişim için platform onayı gerekli; web araştırması yetkisiyle ilgisi yok. Kullanıcıya belirtilen proje klasörü ve işlem için onay sun.");
+    const command = input.command ?? input.CommandLine ?? event.command;
+    const violation = explicitShellViolation(command, scopes, policy, name, cwd, options.environment,targets);
+    if (violation) return violation === "Komut doğrulanamadı." ? deny(violation) : ask(violation);
+  }
+  if (policy.directWrites.includes(name)) {
+    const paths = writePaths(name, input);
+    if (!paths.length) return deny("Yazılacak dosya doğrulanamadı.");
+    for (const p of paths) {
+      if(targets){
+        if(!targets.paths(p).length)return ask("Yazma hedefi doğrulanamadı.");
+        if(protectedTarget(p)||targets.isRoot(p))return ask("Kural ve denetim dosyası değişikliği için açık onay gerekli.");
+        if(persistentTarget(p)&&!scopes.includes("memory"))return ask("Kalıcı bilgi veya yetenek değişikliği için açık onay gerekli.");
+      }else{
+        const parts=pathParts(p);
+        const relative=!/^(?:[a-z]:[\\/]|[\\/])/i.test(p);
+        const scopedPath=relative&&typeof cwd==="string"?cwd+"/"+p:p;
+        if(parts.includes("..")||matchesProtected(pathParts(scopedPath),policy.protected)||matchesProtected(parts,policy.protected))return ask("Kural ve denetim dosyası değişikliği için açık onay gerekli.");
+        if(isPersistentPath(scopedPath,policy)&&!scopes.includes("memory"))return ask("Kalıcı bilgi veya yetenek değişikliği için açık onay gerekli.");
+      }
+    }
+  }
+  return allow();
+}
+
+module.exports = { evaluateTool };

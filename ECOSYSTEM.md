@@ -36,7 +36,7 @@ Her bilgisayarı gereksiz 2–4 GB bağımlılıkla doldurmamak için bu motorla
 - **BBC Sound Effects ücretsiz sitesi:** Ticari/gelirli YouTube videolarına izin vermeyen RemArc lisansı nedeniyle hariç tutuldu.
 
 ## 4. Çoklu Cihaz ve Bulut Çalışma Modeli
-- **GitHub (`GenStudio`):** Yalnızca kurallar, 7 çekirdek beceri, 35 uzmanlık kılavuzu, `tools/`, `engine/`, `brands/` ve `.devcontainer/` bulunur (hafif ve temiz).
+- **GitHub (`GenStudio`):** Yalnızca kurallar, 8 çekirdek beceri, 35 uzmanlık kılavuzu, `tools/`, `engine/`, `brands/` ve `.devcontainer/` bulunur (hafif ve temiz).
 - **Google Drive (Resmi Drive for Desktop):** Tüm video projeleri (`PROJECT.md`, ham kayıtlar, sesler, onaylı görseller, çıktılar) ve ortak `SFX / Music / Fonts / LUTs` kütüphanesi.
 - **Ev PC / İş PC kurulumu:** `git pull` + `python tools/setup_env.py` (tek komut).
 - **PC kapalıyken / iPad'den devam:** GitHub Codespaces (`.devcontainer/devcontainer.json` hazır — Node 22, Python 3.12, FFmpeg, Cairo/Pango otomatik kurulur).

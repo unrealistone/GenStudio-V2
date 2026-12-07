@@ -47,7 +47,7 @@ def main() -> None:
         if not npm_bin:
             print("[WARN] npm not found on PATH. Install Node.js 22+ to use HyperFrames & Motion-Kit.")
         else:
-            if run([npm_bin, "install", "--no-audit", "--no-fund"]) != 0:
+            if run([npm_bin, "ci", "--no-audit", "--no-fund"]) != 0:
                 sys.exit(1)
 
     if args.browser_render:
@@ -55,10 +55,14 @@ def main() -> None:
         if not npm_bin or run([npm_bin, "install", "--no-save", "--package-lock=false", "--no-audit", "--no-fund", "playwright"]) != 0:
             sys.exit("Playwright install failed")
     print("\n--- Verifying environment & control tests ---")
-    run([sys.executable, os.path.join(ROOT, "tools", "check_env.py")])
+    rc = run([sys.executable, os.path.join(ROOT, "tools", "check_env.py")])
+    if rc != 0:
+        sys.exit(rc)
     node_bin = shutil.which("node")
-    if node_bin:
-        rc = run([node_bin, os.path.join(ROOT, "control", "test.cjs")])
+    if not node_bin:
+        sys.exit("Node.js bulunamadı; GenStudio izin denetimi doğrulanamadı.")
+    for script in ("sync-rules.cjs", "test.cjs"):
+        rc = run([node_bin, os.path.join(ROOT, "control", script)])
         if rc != 0:
             sys.exit(rc)
 

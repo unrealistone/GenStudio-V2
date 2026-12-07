@@ -6,10 +6,20 @@ Tek genel kural kaynağı `RULES.md` dosyasıdır. 10 maddenin tam metni değiş
 
 - Kullanıcıyla görev netleşmeden ve GO/-go gelmeden işlem yapılmaz. GO/-go anlaşılan görevi, normal araştırmayı, araç kullanımını ve alt görevleri yetkilendirir. Teknik araç etiketi gerekmez. Normal araç, skill, MCP, üretim motoru, kodlama yöntemi veya model değişimi yeni izin değildir.
 - Görev sürerken ara mesajlar ve alt görev içi koordinasyon aynı yetkiyi kullanır. Yeni görev için yeni GO/-go gerekir. Ana görev tamamlandığında, açıkça iptal edildiğinde veya oturum kapandığında ona bağlı yetkiler sona erer.
-- Açık kalıcı kayıt, korunan kural/denetim dosyası değişikliği, başka sohbete iletişim, sandbox dışı erişim veya doğrulanmamış özel çağrılar tek çağrılık açık onay ister. Onay yeni bir genel yetki oluşturmaz. Eksik GO ve geçersiz çağrılar yürütülmez.
+- Açık kalıcı kayıt, korunan kural/denetim dosyası değişikliği, başka sohbete iletişim, uzak depoya gönderim veya doğrulanmamış özel çağrılar tek çağrılık açık onay ister. Normal, doğrulanmış Antigravity yerel çağrısında sandbox erişimini native platform denetler; GenStudio aynı işlem için ikinci onay üretmez. Diğer platformların mevcut denetimleri korunur. Onay yeni bir genel yetki oluşturmaz. Eksik GO ve geçersiz çağrılar yürütülmez.
 - Ek ücret yasağı aynen geçerlidir. Mevcut aboneliğe dahil üretim aracı için GenStudio ayrıca abonelik sertifikası, araç kaydı veya şema önbelleği istemez. Ajan gerçek maliyeti doğrular; ek ücretli yöntemi kullanmaz. Doğrudan API betiklerinin maliyet korumaları ve platform limitleri değiştirilmemiştir.
 - GenStudio normal çağrılar için platform izinlerini atlamaz; Claude'un kendi izin ve yönetilen güvenlik ayarları, Codex sandbox/izinleri, Antigravity yerel erişim ve Kimi izinleri ayrıca geçerlidir. Platformun sunduğu araç kimliği maliyet, güvenilirlik veya gizli yan etki garantisi değildir. Kaynağı açıkça doğrulanmamış araçlarda özel onay korunur.
 - Açık yazma hedefleri ve açık özel etkiler denetlenir; yalnız bir dosya adını okumak yazma sayılmaz. Kabuk analizi OS sandbox değildir ve keyfi kodun gizli yan etkilerini garanti etmez. Kurulu araç envanteri isteğe bağlı yardımcıdır, hook otomatik taramaz.
+
+## Sorumluluklar
+
+- `task-state.cjs`: GO, görev yaşam döngüsü, alt görev ve tur bağı; araç isimlerini veya platform onay çıktısını değerlendirmez.
+- `tool-policy.cjs`: yetkili çağrının görünür etkileri; özel onay veya normal çalışma kararı.
+- `shell-policy.cjs`, `bash-effects.cjs`, `powershell-effects.cjs`, `targets.cjs`, `native-effects.cjs`: etki ve hedef analizi. Kabuk çözümleyicileri sınırlı statik analizdir, gerçek sandbox değildir.
+- `platform-protocol.cjs`: native olay biçimi ve kararın hangi onay mekanizmasına iletileceği.
+- `core.cjs`: tek karar giriş noktası. `hook.cjs`: oturum kaydı, aktarım ve platforma yanıt.
+- `RULES.md` bağlayıcı kaynak, `control/entry-context.md` ortak başlangıç bağlamı; `AGENTS.md` ve `CLAUDE.md` bunlardan üretilir. Özetin ayrı onaylı metni/hash kontrolü korunur.
+- Üç platformun aktif hook yapılandırması kendi proje kökündedir; ikinci şablon kopyası tutulmaz. Kimi cihaz kurulumu için ayrı şablon gerekir.
 
 ## Platform adaptörleri
 
@@ -24,7 +34,7 @@ Windows'ta mevcut `C:\Repos\GenStudio` klasörünü Claude, Codex, Antigravity v
 ## Kurulum ve doğrulama
 
 - `.claude/settings.json`, `.codex/hooks.json`, `.agents/hooks.json` proje kökündeki adaptör bağlantılarıdır. Kimi'nin bağlantı şablonu `control/adapters/kimi.config.toml` dosyasındadır; cihazdaki yapılandırma kullanıcı tarafından doğrulanır. Native güven onayı gerekebilir.
-- `node control/sync-rules.cjs` tam metin ve özet eşleşmesini; `node control/test.cjs` model veya ağ çağrısı olmadan karar mantığını ve örnek hook olaylarını sınar. İkinci komut gerçek Node alt süreçleri ve geçici oturum dosyaları kullanır. Bunlar gerçek uygulama oturumu veya üretim kalitesi testi değildir.
+- `node control/sync-rules.cjs` iki giriş dosyasının ortak kaynakla ve özetin kurallarla eşleşmesini; `node control/test.cjs` model veya ağ çağrısı olmadan karar mantığını ve örnek hook olaylarını sınar. İkinci komut gerçek Node alt süreçleri ve geçici oturum dosyaları kullanır. Bunlar gerçek uygulama oturumu veya üretim kalitesi testi değildir.
 - Canlı uygulamada GO olmadan normal işlem engeli, GO sonrası normal çalışma, tekli/toplu/izole alt görev, aynı görev içi mesajlaşma, onay gereken özel işlem ve ana görevin iptalinden sonra yetkinin kapanması ayrı doğrulanmalıdır. Gerçek hesap ayarları ve abonelik maliyeti bu testlerden çıkarılamaz.
 - Kurallar/denetim değiştiğinde eski oturum yetkisi yeniden kullanılamaz; güncel kökten yeni oturum açılır. Kural metnini otomatik değiştirme yoktur. Kural özetinin hash ve 2000 UTF-8 bayt sınırı kontrolü korunur.
 

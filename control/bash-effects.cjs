@@ -11,6 +11,19 @@ const WRITE=new Set(["rm","rmdir","mkdir","touch","chmod","chown","unlink","tee"
 const INPUT=new Set(["--ref","--refs","--reference","--references","--input","--input-file","--input-dir","--source","--source-file","--source-dir","--font","--fonts","--asset","--assets","--template","--template-file"]);
 const OUTPUT=new Set(["--out","--output","--output-file","--output-dir","--out-dir","--dest","--destination","--save","--save-to","--target","--target-dir","--export","--export-dir","-o"]);
 const UNSAFE=/^(?:--exec|--output|--ext-diff|--textconv|--open-files-in-pager|--pre|--pre-glob|--glob-file|--pager|--no-index|--files0-from|-O|-o|-L)(?:=|$)/i;
+// Recognize explicit Git publication using the executable and subcommand,
+// not incidental words in a text argument. No execution or alias expansion.
+function gitPush(args){
+  let i=0;
+  while(i<args.length){
+    const a=args[i];
+    if(["--no-pager","--paginate","-p","-P","--no-optional-locks","--literal-pathspecs","--no-replace-objects","--no-lazy-fetch"].includes(a)){i++;continue}
+    if(["-C","-c","--git-dir","--work-tree","--namespace","--config-env"].includes(a)){if(i+1>=args.length)return false;i+=2;continue}
+    if(/^(?:--git-dir|--work-tree|--namespace|--config-env)=.+/.test(a)||/^-c[^=]+=/.test(a)){i++;continue}
+    break;
+  }
+  return args[i]==="push";
+}
 function gitRead(args){
   let i=0;
   while(i<args.length){
@@ -121,6 +134,7 @@ function inspectBash(s,checks,cwd="",environment={}){
     if(["nohup","disown","setsid","start-job","start-process","eval","exec"].includes(exe))return unknown();
     if(["cd","chdir"].includes(exe)){const p=a[0]==="--"?a[1]:a[0];if(!p||values.slice(1).some(unresolved))return unknown();current=full(p);vars.set("PWD",current);return normal()}
     if(READ.has(exe)&&!a.some(x=>UNSAFE.test(x)))return normal();
+    if(exe==="git"&&gitPush(a))return {handled:true,reason:"Uzak depoya gönderim için açık onay gerekli."};
     if(exe==="git"&&gitRead(a)&&!values.some(v=>v.missing))return normal();
     if(exe==="find"&&findRead(a))return normal();
     if(exe==="sed"&&sedRead(a))return normal();
@@ -202,4 +216,4 @@ function inspectBash(s,checks,cwd="",environment={}){
   }
   return uncertain?unknown():normal()
 }
-module.exports={inspectBash,gitRead};
+module.exports={inspectBash,gitRead,gitPush};

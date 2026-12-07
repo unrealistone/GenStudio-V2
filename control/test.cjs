@@ -655,6 +655,17 @@ function tests(evaluate,policy) {
   run("shell_regular_allowed",()=>call(grant("yerel çalışma"),"Bash",{command:"ffmpeg -version && node --version"}));
   run("shell_quoted_ampersand",()=>call(grant("yerel çalışma"),"Bash",{command:"ffmpeg -metadata title='A & B' output.mp4"}));
   run("shell_state_denied",()=>!call(grant("yerel çalışma"),"Bash",{command:"rm ~/.genstudio/sessions/state.json"}));
+  run("publication_effect_consistent",()=>{
+    const shellNames={claude:"Bash",codex:"exec_command",antigravity:"run_command",kimi:"Shell"};
+    return Object.entries(shellNames).every(([platform,tool_name])=>{
+      const s=grant("yerel çalışma",platform);
+      const verdict=(command,extra={},name=tool_name)=>evaluate(evt("PreToolUse",{tool_name:name,tool_use_id:"native",turn_id:"t1",tool_input:platform==="antigravity"?{CommandLine:command,...extra}:{command,...extra}}),s,policy,platform);
+      return ["git push","git -C work push origin main","git -c core.quotePath=false push origin main","git status && git push"].every(cmd=>!verdict(cmd).allow&&verdict(cmd).ask===true)
+        && verdict("echo 'git push'").allow && verdict("git log --oneline").allow
+        && !verdict("git push",{BypassSandbox:true}).allow
+        && (platform!=="antigravity"||verdict("echo 'git push'",{BypassSandbox:true}).allow);
+    }) && !call(grant("yerel çalışma"),"PowerShell",{command:"& 'C:/Program Files/Git/bin/git.exe' push origin main"});
+  });
   run("shell_escalation_denied",()=>!call(grant("yerel çalışma"),"Bash",{command:"ffmpeg -version",dangerouslyDisableSandbox:true}));
   run("shell_missing_denied",()=>!call(grant("yerel çalışma"),"Bash",{}));
   run("config_write_requires_approval",()=>{

@@ -7,6 +7,7 @@ Modelden, platformdan, cihazdan ve NLE ve MCP'ye zorunlu olarak bağımlı olmay
 python tools/setup_env.py          # Python + Node + ortam ve kural testlerini kurar/doğrular
 python tools/check_env.py          # Kurulu araçları ve kılavuzları raporlar
 python tools/route_project.py --list  # Video türüne göre motor/araç/kılavuz seçiciyi gör
+npm test                            # Kural eşleşmesi ve izin testleri (model/ağ çağrısı yok)
 ```
 PC kapalıyken tarayıcıdan/iPad'den çalışmak için repoyu **GitHub Codespaces** ile açman yeterli (`.devcontainer/devcontainer.json` FFmpeg + Python + Node + kütüphaneleri otomatik kurar).
 
@@ -15,7 +16,7 @@ PC kapalıyken tarayıcıdan/iPad'den çalışmak için repoyu **GitHub Codespac
 - [Claude Code giriş dosyası](CLAUDE.md)
 - [Ortak ajan giriş dosyası (Codex, Antigravity, Kimi)](AGENTS.md)
 - [Ekosistem, motorlar ve risk/fayda matrisi](ECOSYSTEM.md)
-- [Ortak ajan yetenekleri (7 Çekirdek Skill)](.agents/skills/README.md)
+- [Ortak ajan yetenekleri (8 Çekirdek Skill)](.agents/skills/README.md)
 - [İhtiyaca göre yüklenen uzmanlık kılavuzları (35 MIT/Apache Playbook)](playbooks/THIRD_PARTY_LICENSES.md)
 - [Marka, kanal ve müşteri profilleri](brands/README.md)
 - [Denetim ve platform bağlantıları](control/README.md)
