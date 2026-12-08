@@ -48,8 +48,13 @@ function sedRead(args){
 function tokenize(s){
   if(typeof s!=="string"||s.length>200000)return null;
   const out=[];let q="",text="",pieces=[],active=false;
+  const hereDocs=[],pending=[];let delimiter=null;
   const part=()=>{if(text){pieces.push([text,q!=="'"]);text=""}};
-  const word=()=>{part();if(active){out.push({pieces});pieces=[];active=false}};
+  const word=()=>{part();if(active){
+    const token={pieces};out.push(token);
+    if(delimiter){delimiter.word=token;delimiter.value=pieces.map(([v])=>v).join("");pending.push(delimiter);delimiter=null}
+    pieces=[];active=false
+  }};
   let i=0;
   const op=v=>{word();out.push({op:v,at:i})};
   for(;i<s.length;i++){
@@ -68,12 +73,33 @@ function tokenize(s){
     if(c==="$"&&n==="{"){const end=s.indexOf("}",i+2);if(end<0||!/^[A-Za-z_]\w*$/.test(s.slice(i+2,end)))return null;text+=s.slice(i,end+1);active=true;i=end;continue}
     if(/[\x60(){}]/.test(c))return null;
     if(c==="#"&&!active){while(i+1<s.length&&s[i+1]!=="\n")i++;continue}
-    if(c==="\n"||c==="\r"){op(";");continue}
+    if(c==="\n"||c==="\r"){
+      op(";");
+      if(delimiter)return null;
+      if(c==="\r"&&n==="\n")i++;
+      for(const doc of pending.splice(0)){
+        let start=i+1,body=[],found=false;doc.bodyStart=start;
+        while(start<=s.length){
+          let end=s.indexOf("\n",start);if(end<0)end=s.length;
+          const raw=s.slice(start,end).replace(/\r$/,""),line=doc.tabs?raw.replace(/^\t+/,""):raw;
+          if(line===doc.value){i=end;doc.bodyEnd=Math.min(end+1,s.length);found=true;break}
+          body.push(line);if(end===s.length)break;start=end+1;
+        }
+        if(!found)return null;
+        doc.body=body.join("\n");hereDocs.push(doc);
+      }
+      continue
+    }
     if(/\s/.test(c)){word();continue}
     if(c==="<"||c===">"){
       const fd=active&&!pieces.length&&/^\d+$/.test(text)?text:"";
       if(fd){text="";active=false}
-      if(c==="<"&&n==="<")return null;
+      if(c==="<"&&n==="<"){
+        if(delimiter)return null;
+        if(s[i+2]==="<"){op(fd+"<<<");i+=2;continue}
+        const tabs=s[i+2]==="-";op(fd+(tabs?"<<-":"<<"));
+        delimiter={operator:out[out.length-1],tabs};i+=tabs?2:1;continue
+      }
       const suffix=n==="&"||n===c?n:"";
       op(fd+c+suffix);if(suffix)i++;continue
     }
@@ -84,8 +110,84 @@ function tokenize(s){
     }
     text+=c;active=true
   }
-  if(q)return null;word();return out
+  if(q)return null;word();if(delimiter||pending.length)return null;
+  out.hereDocs=hereDocs;return out
 }
+
+// Analyze shell job lifetime once, using actual shell tokens. Heredoc data
+// is not shell syntax. Shell-script bodies remain subject to job checks.
+// This is an explicit-effect check, not an OS sandbox or arbitrary-code proof.
+const SEP=new Set([";","&&","||","|","|&","&"]);
+const rawWord=t=>t?.pieces?.map(([v])=>v).join("")??"";
+const expands=(t,pattern)=>t?.pieces?.some(([v,e])=>e&&pattern.test(v))??false;
+const detached=()=>({handled:true,reason:"Oturum dışı arka plan işlemi için özel onay gerekli."});
+const publication=()=>({handled:true,reason:"Uzak depoya gönderim için açık onay gerekli."});
+function inspectBashJobs(s,tokens=tokenize(s),depth=0){
+  if(!tokens||depth>8)return unknown();
+  let segment=[],previous=";",blocks=0,lastJob=0;
+  const pending=new Set(),pids=new Map(),shellBodies=new Set(),nested=[];
+  for(const t of [...tokens,{op:";"}]){
+    if(!t.op||!SEP.has(t.op)){segment.push(t);continue}
+    // Redirection targets and heredoc delimiters cannot be command names.
+    const words=[];
+    for(let i=0;i<segment.length;i++){
+      if(segment[i].op){if(segment[i+1]&&!segment[i+1].op)i++;continue}
+      words.push(segment[i]);
+    }
+    const head=words.findIndex(v=>!/^[A-Za-z_]\w*=/.test(rawWord(v)));
+    const first=rawWord(words[head]),firstBase=base(first),args=words.slice(head+1);
+    // Only recognized executable shell bodies are interpreted as shell.
+    for(const doc of tokens.hereDocs??[]){
+      if(!segment.includes(doc.operator))continue;
+      const shell=/^(?:ba|da|z|k)?sh$/.test(firstBase)||
+        segment.some((v,j)=>v.op&&/^(?:\d*|&)>>?$/.test(v.op)&&/\.(?:sh|bash)$/i.test(rawWord(segment[j+1])))||
+        /^#![^\n]*(?:\/|\s)(?:ba|da|z|k)?sh(?:\s|$)/i.test(doc.body);
+      if(shell)shellBodies.add(doc);
+    }
+    if(/^(?:fi|done|esac)$/.test(first)&&blocks>0)blocks--;
+    if(/^(?:if|for|while|until|case|select)$/.test(first)){blocks++;pids.clear()}
+    // Remember only a plainly assigned $! from a known job. A later
+    // assignment invalidates the earlier association.
+    for(const word of words){
+      const m=/^([A-Za-z_]\w*)=(.*)$/s.exec(rawWord(word));
+      if(!m)continue;
+      pids.delete(m[1]);
+      if(head===-1&&words.length===1&&m[2]==="$!"&&expands(word,/\$!/)&&lastJob&&blocks===0)
+        pids.set(m[1],lastJob);
+    }
+    const join=first==="wait"&&head===0&&segment.length===words.length&&blocks===0&&
+      (previous===";"||previous==="&")&&!["&","|","|&"].includes(t.op);
+    if(join){
+      if(!args.length)pending.clear();
+      else {
+        const ids=args.map(v=>{
+          const name=/^\$(?:\{([A-Za-z_]\w*)\}|([A-Za-z_]\w*))$/.exec(rawWord(v));
+          return name&&expands(v,/\$/)?pids.get(name[1]??name[2]):undefined;
+        });
+        if(ids.every(id=>id!==undefined))for(const id of ids)pending.delete(id);
+      }
+    }
+    if(t.op==="&"){lastJob++;pending.add(lastJob)}
+    if(["nohup","disown","setsid","start-job","start-process"].includes(firstBase))return detached();
+    if(firstBase==="git"&&gitPush(args.map(rawWord)))return publication();
+    if(/^(?:ba|da|z|k)?sh$/.test(firstBase)){
+      const i=args.findIndex(v=>/^-[a-zA-Z]*c[a-zA-Z]*$/.test(rawWord(v)));
+      if(i>=0&&args[i+1])nested.push(rawWord(args[i+1]));
+    }
+    previous=t.op;segment=[];
+  }
+  if(pending.size)return detached();
+  let syntax=s,parts=[];
+  for(const doc of [...(tokens.hereDocs??[])].reverse())syntax=syntax.slice(0,doc.bodyStart)+syntax.slice(doc.bodyEnd);
+  for(const code of [...nested,...[...shellBodies].map(doc=>doc.body)]){
+    const result=inspectBashJobs(code,tokenize(code),depth+1);
+    if(result.reason)return result;
+    if(!result.handled)return unknown();
+    parts.push(result.syntax);
+  }
+  return {...normal(),syntax:[syntax,...parts].join("\n")};
+}
+
 function resolve(t,vars){
   let missing=false;
   const value=t.pieces.map(([s,e])=>e?s.replace(/\$(?:\{([A-Za-z_]\w*)\}|([A-Za-z_]\w*))/g,(_,a,b)=>{
@@ -104,6 +206,9 @@ function skill(p,exe){
 }
 function inspectBash(s,checks,cwd="",environment={}){
   const tokens=tokenize(s);if(!tokens)return unknown();
+  const jobs=inspectBashJobs(s,tokens);
+  if(jobs.reason)return jobs;
+  if(!jobs.handled||tokens.hereDocs.length)return unknown();
   const vars=new Map(Object.entries(environment??{}).filter(([k,v])=>/^(?:HOME|USERPROFILE|LOCALAPPDATA|APPDATA|TEMP|TMP|PWD)$/i.test(k)&&typeof v==="string"));
   let current=slash(cwd??"");
   if(current)vars.set("PWD",current);
@@ -189,7 +294,7 @@ function inspectBash(s,checks,cwd="",environment={}){
   let segment=[],start=0,uncertain=false;
   for(const t of [...tokens,{op:";",at:s.length}]){
     if(!t.op||![";","&&","||","|","|&","&"].includes(t.op)){segment.push(t);continue}
-    if(t.op==="&")return {handled:true,reason:"Oturum dışı arka plan işlemi için özel onay gerekli."};
+    // Background operators were classified once by inspectBashJobs.
     if(segment.length){
       const r=command(segment);
       if(r.reason)return r;
@@ -216,4 +321,4 @@ function inspectBash(s,checks,cwd="",environment={}){
   }
   return uncertain?unknown():normal()
 }
-module.exports={inspectBash,gitRead,gitPush};
+module.exports={inspectBash,inspectBashJobs,gitRead,gitPush};
