@@ -19,12 +19,14 @@ Ses kalitesi, videonun profesyonellik algısının yarısıdır. **Python sinüs
 - **Telif güvenli müzik:** YouTube Audio Library, Uppbeat (ücretsiz katman + kredi), Incompetech (`CC-BY`).
 - **Seslendirme (ek ücretsız & cihaz bağımsız):**
   - Kullanıcının kendi sesi varsa doğrudan onu kullan.
+  - Aktif marka profilinde (`brands/<marka>/BRAND.md`) geçici veya özel bir ses klonu / ön işleme profili tanımlıysa (ücretli API gerektiriyorsa açık maliyet onayı alarak) önce o profili uygula.
   - Hazır ses yoksa mevcut kullanıcı tercihi (ör. mevcut ElevenLabs aboneliği) ve işe uygun yerel/yerleşik/ücretsiz TTS seçeneklerini değerlendir. Aşağıdaki bulut yöntemi yalnız ek ücret olmaması doğrulanırsa kullanılır:
     ```bash
     python tools/tts_natural.py --file <metin.txt> --voice Charon --out <audio/vo.wav>
     ```
     *(Anahtar `tools/env_loader.py` ile ortam değişkeninden veya Google Drive `GenStudio/.env` dosyasından otomatik okunur; ek ücretli ElevenLabs/bulut API varsayma, kurulu yerel TTS daha uygun ve ücretsiz ise değerlendir.)*
-  - **Zorunlu telaffuz kontrolü:** Üretilen Türkçe sesi teslim etmeden veya videoya gömmeden önce mutlaka dinleyip/inceleyip yabancı aksan, harf yutma veya son saniye tıklaması olmadığını doğrula (gerekirse son tıkı kırp). Robotik `edge-tts` nihai videolarda KULLANILMAZ.
+  - **Düşük seviyeli ham ses / klon ön işlemesi:** Ham ses `input_i` seviyesi çok düşükse (ör. kısık referans mikrofonlu klon), doğrudan mikse sokma; önce `input_i` LUFS ölçüp sabit ön kazançla `-18 LUFS` civarına getir, gerektiğinde gürültü temizleme (`highpass`/`lowpass`/`afftdn`/yumuşak `agate`) ve vokal EQ/kompresör uygula. Miks öncesi vokal `-15 LUFS`, müzik `-33 LUFS`, SFX `-31 LUFS` dengesini kurup `tools/audio_master.py` ile `-14 LUFS / 48 kHz` master al.
+  - **Zorunlu telaffuz kontrolü:** Üretilen Türkçe sesi teslim etmeden veya videoya gömmeden önce mutlaka dinleyip/inceleyip yabancı aksan, harf yutma, dip gürültüsü veya son saniye tıklaması olmadığını doğrula (gerekirse son tıkı kırp). Robotik `edge-tts` nihai videolarda KULLANILMAZ.
 
 ## 2. Tek Komutla Yayın Standardı Miksaj (`tools/audio_master.py`)
 Tüm ses miksajları `tools/audio_master.py` üzerinden yapılır:

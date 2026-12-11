@@ -23,12 +23,21 @@ Hangi model veya araç kullanılırsa kullanılsın (Claude, Codex, Antigravity 
 6. **Kültürel ve sinematik atmosfer:** Konuya özgü atmosfer klişe süsleme veya yapay motiflerle değil; ışık-gölge, negatif alan, tempo ve kadraj disipliniyle hissettirilir.
 7. **Ses ritmiyle görsel doğrulama:** Tasarım ve hareket hızı yalnız sessiz karelerden değil, aktif ses/anlatım ritmiyle birlikte oynatılarak harf aralığı, nesne çakışması, geçiş zamanlaması ve cümle–görsel uyumu üzerinden doğrulanır.
 
-## 4. Referans ve Bilgi Kaynakları
-- **GenStudio üretim kuralları:** `.agents/skills/genstudio-motion-craft/SKILL.md`, `.agents/skills/genstudio-visuals/SKILL.md` ve `.agents/skills/genstudio-critic/SKILL.md`
-- **Uzmanlık notları (AI Brain):** `wiki/Video Üretimi/Motion Graphics/Dikey editoryal video tasarımı ve görsel-anlatım eşleşmesi.md` (karar desteği; proje bazlı kararlar ilgili Drive proje klasöründeki `PROJECT.md` içinde tutulur)
+## 4. Geçici Seslendirme Profili (Yeni Temiz Ses Kaydı Alınana Kadar)
+> **Durum: GEÇİCİ.** Bu bölüm kalıcı marka kuralı değildir. Kullanıcı daha kaliteli bir mikrofonla yeni ses kaydı / klon alana kadar Sahi videolarında geçici varsayılan olarak uygulanır; yeni kayıt alındığında bu bölüm güncellenir veya kaldırılır.
+
+- **Ses klonu ve API:** Gemini `gemini-3.8-flash-tts` + `voice_gemv7je3ywc2`, `POST https://generativelanguage.googleapis.com/v1beta/interactions` (`input[]` içinde `type: "user_input"` `step_list` şeması, `max_output_tokens: 4096`, `response_format: {"type": "audio"}`, `store: false`; anahtar `tools/env_loader.py` ile Drive `GenStudio/.env` dosyasından okunur). Paid Tier gerektirdiği için üretim öncesi ücretli çağrı onayı alınır.
+- **Metin sarımı ve kesim:** Baş ve sona kısa yardımcı cümle + `<short pause>` eklenip tamamı tek çağrıda okutulur; stil yönergesi metne değil yalnızca `speech_metadata.style` alanına yazılır. Yardımcı cümleler `-100 dB` RMS sessizlik tabanından kesilir (`15–25 ms` fade); ses hızlandırılmaz, video klonun doğal temposuna oturtulur.
+- **Geçici düşük-mikrofon ön işleme (48 kHz stereo `pcm_s24le`):** Mevcut klon referans kaydı kısık olduğundan ham sesin `input_i` LUFS değeri ölçülüp `-18,0 LUFS` hedefine sabit ön kazanç (`pre_gain = -18.0 - input_i`) uygulanır; ardından tek FFmpeg zinciri çalışır:
+  `highpass=f=85, lowpass=f=11200, afftdn=nr=15:nf=-40:tn=1, agate=threshold=-42dB:ratio=2.8:attack=6:release=160:range=0.12, equalizer=f=240:t=q:w=1.2:g=-1.5, equalizer=f=3000:t=q:w=1.4:g=1.4, acompressor=threshold=-20dB:ratio=2.4:attack=12:release=140:makeup=1.5, alimiter=limit=-1.5dB:attack=5:release=50` (tiz boost/`highshelf` uygulanmaz).
+- **Miksaj ve teslim:** Temizlenen vokal `-15,0 LUFS`, müzik `-33,0 LUFS`, SFX `-31,0 LUFS` seviyesine sabitlenir; ardından `tools/audio_master.py` (`--music-db -3`, `--target-lufs -14.0`, `48 kHz` stereo) ile master alınır. Teslim öncesi hem ses kanalı hem son video dinlenerek dip gürültüsü ve telaffuz doğrulanır.
+
+## 5. Referans ve Bilgi Kaynakları
+- **GenStudio üretim kuralları:** `.agents/skills/genstudio-motion-craft/SKILL.md`, `.agents/skills/genstudio-visuals/SKILL.md`, `.agents/skills/genstudio-audio-edit/SKILL.md` ve `.agents/skills/genstudio-critic/SKILL.md`
+- **Uzmanlık notları (AI Brain):** `wiki/Video Üretimi/Motion Graphics/Dikey editoryal video tasarımı ve görsel-anlatım eşleşmesi.md` ve `wiki/Video Üretimi/Ses Tasarımı/Doğal Türkçe bulut seslendirme ve telaffuz doğrulaması.md` (karar desteği; proje bazlı kararlar ilgili Drive proje klasöründeki `PROJECT.md` içinde tutulur)
 - **Referans kullanımı:** Dış referans videolardan renk, font veya görsel motif kopyalanmaz; yalnızca ağırlıklı hareket eğrileri, geçiş mantığı, ritim ve boşluk disiplini alınır.
 
-## 5. Kesin Yasaklar ("Asla Yapma" Listesi)
+## 6. Kesin Yasaklar ("Asla Yapma" Listesi)
 - Aynı slayt iskeletini (fotoğraf + büyük rakam + küçük üst etiket) tüm videoya tekrarlamak
 - Konuşulan cümleyle çelişen veya sırf dolgu olsun diye konmuş ilgisiz stok/arşiv görüntüsü
 - Gerçek varlık yerine ilkel geometrik çizimler veya düşük çözünürlüklü büyütülmüş görseller
