@@ -130,6 +130,10 @@ function evaluateTool(event, state, policy, platform, options={}) {
       }
     }
   }
+  // Stage-entry gate (rules 3-7): deny BEFORE paid calls, renders and delivery
+  // when the project's plan/claims/gate records are missing. Never asks the user.
+  const stageDeny = require("./stage-gate.cjs").check({ name, input, cwd });
+  if (stageDeny) return deny(stageDeny);
   const nextActive = recordToolEvidence(state.active, name, input);
   return nextActive === state.active ? allow() : { ...allow(), state: { ...state, active: nextActive } };
 }

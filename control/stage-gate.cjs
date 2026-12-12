@@ -1,0 +1,217 @@
+"use strict";
+// Stage-entry gate for GenStudio video projects.
+// Pure decision module: it never asks the user. A violation is returned as a
+// plain "deny" text so the agent prepares the missing record and continues the
+// same task. It runs BEFORE money/time is spent (paid API call, render,
+// delivery), not after.
+//
+// Rules covered mechanically:
+//   3 scope        -> plan.json: scope + go_basis
+//   4 method       -> plan.json: tools[] with part/tool/why/alternatives
+//   5 cost/limit   -> plan.json: paid_calls[] declared + max_calls enforced by ledger
+//   6 research     -> claims.json: every claim has >=2 independent source hosts
+//   7 honesty      -> delivery_report.json: unverified[] must exist
+//   delivery       -> production gate pass bound to the video's sha256
+const fs = require("node:fs");
+const path = require("node:path");
+const crypto = require("node:crypto");
+
+const SHELLS = ["Bash", "PowerShell", "exec_command", "shell_command", "run_command", "Shell"];
+const PAID = [
+  [/generativelanguage\.googleapis\.com\/[^\s"']*interactions/i, "gemini-interactions"],
+  [/api\.elevenlabs\.io/i, "elevenlabs"],
+  [/api\.openai\.com/i, "openai"],
+  [/api\.replicate\.com/i, "replicate"],
+  [/(?:^|[^a-z])fal\.run/i, "fal"],
+];
+const RENDER = /(render_scene|render_webgl|render_webcodecs|hyperframes\s+render|remotion\s+render|manim\s)/i;
+const FFMPEG_EXPORT = /ffmpeg[^\n]*[\\/]exports[\\/][^\s"']+\.(?:mp4|mov|mkv|webm)/i;
+const VIDEO_EXT = /\.(?:mp4|mov|mkv|webm)$/i;
+const PROJECT_RE = /((?:[A-Za-z]:|\/[a-z])[\\/](?:[^\\/\n]+[\\/])*?Projects[\\/][^\\/\s"'`;|&]+)/;
+
+function toFsPath(p) {
+  const m = /^\/([a-z])[\\/]/i.exec(p);
+  return m ? m[1].toUpperCase() + ":/" + p.slice(3) : p;
+}
+function readJson(file) {
+  try { return JSON.parse(fs.readFileSync(file, "utf8").replace(/^﻿/, "")); } catch { return null; }
+}
+function sha256(file) {
+  const h = crypto.createHash("sha256");
+  h.update(fs.readFileSync(file));
+  return h.digest("hex");
+}
+function projectOf(...texts) {
+  for (const t of texts) {
+    if (typeof t !== "string") continue;
+    const m = PROJECT_RE.exec(t);
+    if (m) return path.resolve(toFsPath(m[1]));
+  }
+  return null;
+}
+function scriptPaths(command, cwd, root) {
+  const out = [];
+  const re = /(?:python3?|py|node)(?:\.exe)?\s+(?:-[A-Za-z-]+\s+)*"?([^\s"|;&]+\.(?:py|mjs|cjs|js))/gi;
+  let m;
+  while ((m = re.exec(command))) {
+    for (const base of [cwd, root, ""]) {
+      if (base === undefined || base === null) continue;
+      const p = path.resolve(toFsPath(base || "."), toFsPath(m[1]));
+      if (fs.existsSync(p)) { out.push(p); break; }
+    }
+  }
+  return out;
+}
+function paidProvider(command, cwd, root) {
+  for (const [re, name] of PAID) if (re.test(command)) return name;
+  for (const p of scriptPaths(command, cwd, root)) {
+    let src = "";
+    try { if (fs.statSync(p).size < 400000) src = fs.readFileSync(p, "utf8"); } catch { continue; }
+    if (/require_no_extra_cost|cost_guard/.test(src)) continue; // script carries its own cost guard
+    for (const [re, name] of PAID) if (re.test(src)) return name;
+  }
+  return null;
+}
+
+function planProblems(root) {
+  const plan = readJson(path.join(root, "plan.json"));
+  if (!plan) return ["plan.json yok"];
+  const p = [];
+  if (typeof plan.scope !== "string" || plan.scope.trim().length < 20) p.push("scope (kullanıcının istediği işin tek cümlelik kapsamı)");
+  if (typeof plan.go_basis !== "string" || !plan.go_basis.trim()) p.push("go_basis (görevi yetkilendiren kullanıcı isteği/-go)");
+  const tools = Array.isArray(plan.tools) ? plan.tools : [];
+  if (!tools.length) p.push("tools[] (iş parçası başına seçilen repo aracı/skill)");
+  tools.forEach((t, i) => {
+    if (!t || !t.part || !t.tool || typeof t.why !== "string" || t.why.trim().length < 10 ||
+        !Array.isArray(t.alternatives_considered) || !t.alternatives_considered.length)
+      p.push(`tools[${i}] (part, tool, why>=10 karakter, alternatives_considered>=1)`);
+  });
+  return p.length ? ["plan.json eksik: " + p.join("; ")] : [];
+}
+function claimsProblems(root, plan) {
+  if (!plan || plan.needs_claims !== true) return [];
+  const claims = readJson(path.join(root, "claims.json"));
+  if (!Array.isArray(claims) || !claims.length) return ["claims.json yok/boş (plan.needs_claims=true)"];
+  const bad = [];
+  claims.forEach((c, i) => {
+    if (c && c.status === "excluded") return;
+    const hosts = new Set((c?.sources ?? []).map(s => { try { return new URL(s.url).hostname.replace(/^www\./, ""); } catch { return null; } }).filter(Boolean));
+    if (!c?.text || hosts.size < 2) bad.push(`claims[${i}]`);
+  });
+  return bad.length ? ["claims.json: en az 2 bağımsız kaynak sitesi yok veya excluded değil: " + bad.join(", ")] : [];
+}
+function ledgerCount(root, provider) {
+  try {
+    return fs.readFileSync(path.join(root, "cost_ledger.jsonl"), "utf8").split("\n")
+      .filter(Boolean).map(l => JSON.parse(l)).filter(r => r.provider === provider).length;
+  } catch { return 0; }
+}
+function paidProblems(root, plan, provider) {
+  const calls = Array.isArray(plan?.paid_calls) ? plan.paid_calls : [];
+  const entry = calls.find(c => c && c.provider === provider);
+  if (!entry || !entry.operation || !entry.basis || !entry.estimated_cost || !(entry.max_calls >= 1))
+    return [`plan.json paid_calls[] içinde '${provider}' için {provider, operation, basis, estimated_cost, max_calls} yok (kural 5: maliyet doğrulanmadan ücretli çağrı yok)`];
+  const used = ledgerCount(root, provider);
+  if (used >= entry.max_calls) return [`'${provider}' için bildirilen max_calls=${entry.max_calls} doldu (${used}); yeni çağrı için plan.json'da gerekçeyle güncelle`];
+  return [];
+}
+function renderProblems(root) {
+  const p = [];
+  const master = path.join(root, "audio", "master_48k.wav");
+  if (fs.existsSync(master)) {
+    const rep = readJson(path.join(root, "audio", "voice_report.json"));
+    if (!rep || rep.noise_gate_passed !== true) p.push("audio/voice_report.json noise_gate_passed:true değil");
+  }
+  return p;
+}
+function deliveryProblems(file) {
+  const m = PROJECT_RE.exec(file.replace(/\\/g, "/").replace(/^([A-Za-z]):/, "$1:"));
+  const root = projectOf(file);
+  if (!root || !fs.existsSync(file)) return [];
+  const p = [];
+  const pass = readJson(path.join(root, "critic", "production_gate_pass.json"));
+  if (!pass || pass.passed !== true) p.push("critic/production_gate_pass.json yok/geçmedi (production_gate.py çalıştır)");
+  else if (pass.video_sha256 !== sha256(file)) p.push("production_gate_pass.json bu video sürümüne ait değil (video değişti; kapıyı yeniden çalıştır)");
+  const rep = readJson(path.join(root, "delivery_report.json"));
+  if (!rep || !Array.isArray(rep.unverified)) p.push("delivery_report.json içinde unverified[] yok (kural 7: doğrulanamayanlar yazılmalı, boşsa [])");
+  return p.map(x => x + (m ? "" : ""));
+}
+
+function fmt(stage, root, problems) {
+  return `GenStudio aşama kapısı (${stage}): ${problems.join(" | ")}. Onay sorma; eksik kaydı `
+    + `${root} içinde hazırla ve aynı çağrıyı tekrarla. Gerçek, kaynaklı bilgi yaz; uydurma kayıt kapıyı geçmez.`;
+}
+
+// Returns null (allow) or a deny reason string.
+function check({ name, input = {}, cwd }) {
+  try {
+    if (name === "SendUserFile") {
+      for (const f of Array.isArray(input.files) ? input.files : []) {
+        if (typeof f !== "string" || !VIDEO_EXT.test(f)) continue;
+        const abs = path.resolve(toFsPath(cwd || "."), toFsPath(f));
+        const p = deliveryProblems(abs);
+        if (p.length) return fmt("teslim", projectOf(abs) || abs, p);
+      }
+      return null;
+    }
+    // Rule 3/4/6: writing the story/script needs the scope, method and sourced claims first.
+    if (["Write", "Edit", "MultiEdit"].includes(name)) {
+      const target = input.file_path ?? input.path ?? "";
+      const base = path.basename(String(target));
+      const proj = typeof target === "string" ? projectOf(target) : null;
+      if (proj && /^(?:01_story|.*(?:script|senaryo|narration|voiceover)).*\.(?:json|md|txt)$/i.test(base) && !/^(?:plan|claims)\.json$/i.test(base)) {
+        const plan = readJson(path.join(proj, "plan.json"));
+        const p = [...planProblems(proj), ...claimsProblems(proj, plan)];
+        if (p.length) return fmt("metin/senaryo", proj, p);
+      }
+      return null;
+    }
+    // Rule 5: sub-agent count is declared up front and enforced.
+    if (name === "Agent" || name === "Task") {
+      const proj = projectOf(String(input.prompt ?? ""), cwd);
+      if (!proj || !fs.existsSync(proj)) return null;
+      const plan = readJson(path.join(proj, "plan.json"));
+      if (!plan) return fmt("alt ajan", proj, ["plan.json yok"]);
+      if (!(plan.max_subagents >= 0)) return fmt("alt ajan", proj, ["plan.json içinde max_subagents (sayı) yok"]);
+      if (ledgerCount(proj, "subagent") >= plan.max_subagents) return fmt("alt ajan", proj, [`max_subagents=${plan.max_subagents} doldu; gerekçeyle plan.json'da artır`]);
+      try { fs.appendFileSync(path.join(proj, "cost_ledger.jsonl"), JSON.stringify({ ts: new Date().toISOString(), provider: "subagent" }) + "\n"); } catch {}
+      return null;
+    }
+    if (!SHELLS.includes(name)) return null;
+    const command = input.command ?? input.CommandLine ?? "";
+    if (typeof command !== "string" || !command) return null;
+    const root = projectOf(command, cwd);
+    if (!root || !fs.existsSync(root)) {
+      // Rule 5 in every task, not only video projects: a paid call needs a project plan.json budget.
+      // The gate's own test files mention paid URLs as fixtures; they are not calls.
+      const isControl = p => /[\\/]control[\\/][^\\/]+\.cjs$/i.test(p);
+      let paidAny = null;
+      for (const [re, name] of PAID) if (re.test(command)) { paidAny = name; break; }
+      if (!paidAny) for (const p of scriptPaths(command, cwd, cwd)) {
+        if (isControl(p)) continue;
+        let src = "";
+        try { if (fs.statSync(p).size < 400000) src = fs.readFileSync(p, "utf8"); } catch { continue; }
+        if (/require_no_extra_cost|cost_guard/.test(src)) continue;
+        for (const [re, name] of PAID) if (re.test(src)) { paidAny = name; break; }
+        if (paidAny) break;
+      }
+      return paidAny ? "GenStudio kapı (kural 5): ücretli çağrı (" + paidAny + ") yalnız bir proje klasöründe, plan.json paid_calls bütçesiyle yapılır. Proje klasöründe plan.json'a maliyeti yaz, sonra çağır." : null;
+    }
+    const paid = paidProvider(command, cwd, root);
+    const render = (RENDER.test(command) && !/\bstills\b/.test(command)) || FFMPEG_EXPORT.test(command);
+    if (!paid && !render) return null;
+    const plan = readJson(path.join(root, "plan.json"));
+    const problems = [...planProblems(root), ...claimsProblems(root, plan)];
+    if (paid) problems.push(...paidProblems(root, plan, paid));
+    if (render) problems.push(...renderProblems(root));
+    if (problems.length) return fmt(paid ? "ücretli çağrı" : "üretim", root, problems);
+    if (paid) {
+      try { fs.appendFileSync(path.join(root, "cost_ledger.jsonl"), JSON.stringify({ ts: new Date().toISOString(), provider: paid }) + "\n"); } catch {}
+    }
+    return null;
+  } catch {
+    return null; // a bug in the gate must never block normal work
+  }
+}
+
+module.exports = { check, projectOf, paidProvider, planProblems, claimsProblems };

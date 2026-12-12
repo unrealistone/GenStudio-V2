@@ -131,7 +131,7 @@ def check_html_overflow(html_path: str) -> list[str]:
         "  const bad=[];"
         "  for(const el of document.querySelectorAll('*')){"
         "    const st=getComputedStyle(el);"
-        "    if(st.overflow==='hidden'||st.overflowY==='hidden'){"
+        "    if((st.overflow==='hidden'||st.overflowY==='hidden')&&[...el.childNodes].some(n=>n.nodeType===3&&n.textContent.trim())){"
         "      if(el.scrollHeight>el.clientHeight+2||el.scrollWidth>el.clientWidth+2){"
         "        bad.push({tag:el.tagName,id:el.id,cls:el.className,sh:el.scrollHeight,ch:el.clientHeight,sw:el.scrollWidth,cw:el.clientWidth});"
         "      }"
@@ -155,7 +155,16 @@ def check_html_overflow(html_path: str) -> list[str]:
     return []
 
 
-def check_independent_critic(proj: str) -> list[str]:
+def file_sha256(path: str) -> str:
+    import hashlib
+    h = hashlib.sha256()
+    with open(path, "rb") as f:
+        for chunk in iter(lambda: f.read(1 << 20), b""):
+            h.update(chunk)
+    return h.hexdigest()
+
+
+def check_independent_critic(proj: str, video: str = "") -> list[str]:
     errs = []
     data, err = load_json(os.path.join(proj, "04_independent_critic.json"))
     if err:
@@ -164,6 +173,9 @@ def check_independent_critic(proj: str) -> list[str]:
         errs.append(f"INDEPENDENT_CRITIC_NOT_PASS: verdict={data.get('verdict')} issues={data.get('issues')}")
     if not data.get("reviewer_agent") or data.get("reviewer_agent") == data.get("author_agent"):
         errs.append("INDEPENDENT_CRITIC_RULE: reviewer_agent must be separate from author_agent.")
+    if video and os.path.isfile(video):
+        if data.get("video_sha256") != file_sha256(video):
+            errs.append("INDEPENDENT_CRITIC_STALE: 04_independent_critic.json video_sha256 bu video surumune ait degil; videoyu yeniden denetle ve hash'i yaz.")
     return errs
 
 
@@ -181,11 +193,18 @@ def main() -> None:
         "audio_noise": check_audio_report(proj),
         "video_critic_pack": check_video_critic(proj, args.video),
         "html_glyph_overflow": check_html_overflow(args.html),
-        "independent_critic": check_independent_critic(proj),
+        "independent_critic": check_independent_critic(proj, args.video),
     }
     all_errs = [f"[{k}] {e}" for k, lst in failures.items() for e in lst]
     passed = len(all_errs) == 0
     result = {"project": proj, "passed": passed, "error_count": len(all_errs), "failures": failures}
+    if args.video and os.path.isfile(args.video):
+        result["video"] = os.path.abspath(args.video)
+        result["video_sha256"] = file_sha256(args.video)
+    elif passed:
+        result["passed"] = False
+        result["failures"]["video"] = ["--video verilmedi; teslim kapisi video hash'i olmadan gecemez"]
+        passed = False
 
     out_dir = os.path.join(proj, "critic")
     os.makedirs(out_dir, exist_ok=True)

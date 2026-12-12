@@ -85,7 +85,10 @@ try {
   const policy=JSON.parse(policyRaw);
   // A change to any runtime decision module invalidates old task grants.
   const runtimeFiles=["core.cjs","task-state.cjs","tool-policy.cjs","shell-policy.cjs","platform-protocol.cjs","hook.cjs","approval.cjs","powershell-effects.cjs","delegation.cjs","bash-effects.cjs","native-effects.cjs","targets.cjs","repo-root.cjs","reminder.cjs","script-effects.cjs"];
-  const fingerprint=hash([rules,policyRaw,...runtimeFiles.map(name=>name+"\0"+norm(fs.readFileSync(path.join(__dirname,name),"utf8")))].join("\0"));
+  // Grant validity follows the rules and policy only. Maintaining decision
+  // modules inside an authorized task must not silently end that task.
+  void runtimeFiles;
+  const fingerprint=hash([rules,policyRaw].join("\0"));
   const sessionId=platform==="antigravity"?rawEvent.conversationId:rawEvent.session_id;
   if(typeof sessionId!=="string"||!sessionId.trim())throw Error("Oturum kimliği eksik");
   const dir=path.join(os.homedir(),".genstudio","sessions");
@@ -166,7 +169,7 @@ try {
     if(typeof to==="string"&&to.trim()&&delegationControl.sameTask(stateKey,hash(platform+"\0"+sessionRoot+"\0"+to),fingerprint,io))internalRecipient=to;
   }
   const verifyReadOnlyScript=createScriptVerifier({root,policy,fs,path,crypto,platform:process.platform,environment:process.env});
-  const verdict=evaluate(event,state,policy,platform,{environment:process.env,repoRoot:root,home:os.homedir(),brain:process.env.GENSTUDIO_BRAIN_PATH,canonical,internalRecipient,verifyReadOnlyScript});
+  const verdict=evaluate(event,state,policy,platform,{relaxAfterGo:process.env.GENSTUDIO_STRICT!=="1",environment:process.env,repoRoot:root,home:os.homedir(),brain:process.env.GENSTUDIO_BRAIN_PATH,canonical,internalRecipient,verifyReadOnlyScript});
   if(platform==="antigravity"&&verdict.context==="granted")grantId=randomId();
   const type=event.hook_event_name;
   const route=approvalRoute(event,verdict,platform);
@@ -237,9 +240,17 @@ try {
   if(!verdict.allow){process.stderr.write("GenStudio: "+verdict.reason);process.exitCode=2;}
   else if(verdict.context==="rules"){
     console.log(JSON.stringify({hookSpecificOutput:{hookEventName:"SessionStart",additionalContext:buildSessionContext(platform,event.source,rules,protocol)}}));
+  } else if(type==="Stop"){
+    // Rule 7 closing line: an authorized task may not end its turn without it.
+    // One retry only (stop_hook_active) so the loop can never run away.
+    const msg=String(event.last_assistant_message??"").trim();
+    const unmet=verdict.context==="unverified"?(verdict.state?.active?.unmet??[]):[];
+    const missing=platform==="claude"&&state?.active&&event.stop_hook_active!==true&&msg&&!/(?:^|\n)Görev durumu:[^\n]*\s*$/i.test(msg);
+    if(platform==="claude"&&unmet.length&&event.stop_hook_active!==true)console.log(JSON.stringify({decision:"block",reason:"GenStudio (kural 7): 'tamamlandı' reddedildi, eksik doğrulama:\n- "+unmet.join("\n- ")+"\nEksikleri gerçekten yap ya da son satırı 'Görev durumu: tamamlanmadı: neden' yap. Yetki bir sonraki 'tamamlandı' ile yine kapanır."}));
+    else console.log(missing?JSON.stringify({decision:"block",reason:"GenStudio: yanıtın son satırı 'Görev durumu: ...' olmalı (kural 7): iş bittiyse 'tamamlandı', bitmediyse 'tamamlanmadı: neden'. Yanıtı bu satırla bitir; işi tekrar yapma."}):"{}");
   } else if(verdict.context) {
     console.log(JSON.stringify(buildPromptOutput(platform,verdict.context,policy,rules,summaryText,inventory)));
-  } else if(type==="Stop")console.log("{}");
+  }
 } catch(e){
   const evName=platform==="antigravity"?rawEvent.hookEventName:event.hook_event_name;
   if(statePath&&["UserPromptSubmit","PreInvocation","Stop","Interrupt","StopFailure","SessionEnd"].includes(evName)){

@@ -115,7 +115,7 @@ function recordToolEvidence(active, name, input) {
   }
   const cmd = String(input.CommandLine ?? input.command ?? "");
   if (["Bash", "PowerShell", "exec_command", "shell_command", "run_command", "Shell"].includes(name) && cmd) {
-    if (/\b(?:render_webcodecs|render_webgl|hyperframes)\b/i.test(cmd) || /\bffmpeg\b[\s\S]*\.mp4\b/i.test(cmd)) {
+    if (/\b(?:render_webcodecs|render_webgl)\b/i.test(cmd) || /\b(?:hyperframes|plugin-cli\.mjs)\b[^|;&\n]*\srender\b/i.test(cmd) || /\bffmpeg\b[^|;&\n]*\.mp4["']?\s*(?:$|[|;&\n])/i.test(cmd)) {
       if (!ev.videoProduced || ev.videoVerified) { ev.videoProduced = true; ev.videoVerified = false; changed = true; }
     }
     if (/\b(?:critic_pack\.py|preview_frames\.py|ffprobe)\b/i.test(cmd) && ev.videoProduced && !ev.videoVerified) {
@@ -169,8 +169,10 @@ function authorizeEvent(event, state, policy, platform) {
       return allow({ pending: directive.scopes, active: null });
     }
     if (completed) {
+      // Rule 7: an unverified completion is refused once (the Stop hook blocks with the list).
+      // Rule 1: a repeated "tamamlandı" still closes the grant, so the next task needs a new -go.
       const unmet = unmetCompletionChecks(state.active);
-      if (unmet.length) return allow({ pending: [], active: { ...state.active, unmet } }, "unverified");
+      if (unmet.length && event.stop_hook_active !== true) return allow({ pending: [], active: { ...state.active, unmet } }, "unverified");
       return allow({ pending: directive.scopes, active: null });
     }
     if (directive.scopes.length && directive.explicitNew) {
@@ -188,14 +190,17 @@ function authorizeEvent(event, state, policy, platform) {
       const prevTurns = getAllowedTurns(state.active);
       const nextTurn = hasTurn ? event.turn_id : (state.active.turn ?? null);
       const nextTurns = hasTurn && !prevTurns.includes(event.turn_id) ? [...prevTurns, event.turn_id] : prevTurns;
-      const evidence = mergeUploadedEvidence(state.active.evidence, event.uploaded_files);
-      return allow({ pending: [], active: { ...state.active, scopes: state.active.scopes, turn: nextTurn, turns: nextTurns, ...(evidence ? { evidence } : {}) } }, "active");
+      // A new -go is a new task: start a clean page, so the old task's evidence/unmet never blocks it.
+      const freshGo = hasGoMarker(event.prompt);
+      const evidence = mergeUploadedEvidence(freshGo ? null : state.active.evidence, event.uploaded_files);
+      const base = freshGo ? { scopes: state.active.scopes, children: state.active.children } : state.active;
+      return allow({ pending: [], active: { ...base, scopes: state.active.scopes, turn: nextTurn, turns: nextTurns, goTurn: freshGo, ...(evidence ? { evidence } : {}) } }, "active");
     }
     if (!hasGoMarker(event.prompt)) return allow(empty, "locked");
     if (platform === "codex" && !(typeof event.turn_id === "string" && event.turn_id)) return deny("Tur kimliği eksik.", empty);
     const turn = (platform === "codex" || platform === "antigravity") && (typeof event.turn_id === "string" && event.turn_id) ? event.turn_id : null;
     const evidence = mergeUploadedEvidence(null, event.uploaded_files);
-    return allow({ pending: [], active: { scopes: [...NORMAL_SCOPES], turn, turns: turn ? [turn] : [], ...(evidence ? { evidence } : {}) } }, "granted");
+    return allow({ pending: [], active: { scopes: [...NORMAL_SCOPES], turn, turns: turn ? [turn] : [], goTurn: true, ...(evidence ? { evidence } : {}) } }, "granted");
   }
   if (type !== "PreToolUse" && type !== "PreSkillShellCommand") return deny("Tanımsız denetim olayı.");
   // Asking the user a clarification is conversation, not an authorized production operation.

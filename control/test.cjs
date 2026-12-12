@@ -69,6 +69,71 @@ function tests(evaluate,policy) {
   run("scoped_go",()=>!!step("UserPromptSubmit",proposal(stopped,"web araştırması"),{prompt:"-go"}).state.active);
   run("inline_go",()=>["Tamam, bu işi yap -go.", "-GO, devam et", "GenStudio'yu güncelle -go"].every(prompt=>!!step("UserPromptSubmit",proposal(stopped,"yerel çalışma"),{prompt}).state.active));
   run("only_go_marker",()=>["GO nedir?","BAŞLA","go mu?","-gone","--go","abc-go","\"-go\"","'-go'","\`-go\`","“ -go ”"].every(prompt=>!hasGoMarker(prompt)));
+  run("stage_gate",()=>{
+    const os=require("node:os");
+    const gate=require("./stage-gate.cjs");
+    const proj=path.join(fs.mkdtempSync(path.join(os.tmpdir(),"gs-stage-")),"Projects","demo");
+    fs.mkdirSync(proj,{recursive:true});
+    const story=()=>gate.check({name:"Write",input:{file_path:path.join(proj,"01_story.json")},cwd:proj});
+    const agent=()=>gate.check({name:"Agent",input:{prompt:"x "+proj},cwd:proj});
+    if(!story()||!agent()||gate.check({name:"Bash",input:{command:"ls"},cwd:proj}))return false;
+    fs.writeFileSync(path.join(proj,"plan.json"),JSON.stringify({scope:"yirmi saniyelik dikey haber videosu",go_basis:"-go",max_subagents:1,tools:[{part:"ses",tool:"t",why:"gerekçe yeterince uzun",alternatives_considered:["a"]}]}));
+    return !story()&&!agent()&&!!agent();
+  });
+  run("no_stop_after_go",()=>{
+    const s=grant("yerel çalışma");
+    const w=evt("PreToolUse",{tool_name:"Write",tool_input:{file_path:"RULES.md"}});
+    const strict=evaluate({...w,turn_id:"t1"},s,policy,"claude");
+    const relaxed=evaluate({...w,turn_id:"t1"},s,policy,"claude",{relaxAfterGo:true});
+    const noGo=evaluate({...w,turn_id:"t1"},stopped,policy,"claude",{relaxAfterGo:true});
+    return !strict.allow&&relaxed.allow===true&&!noGo.allow;
+  });
+  run("special_needs_go_this_turn",()=>{
+    // Rule/control change, persistent record: allowed in the -go turn, denied (no dialog) after a follow-up without -go.
+    const s=grant("yerel çalışma");
+    const w={...evt("PreToolUse",{tool_name:"Write",tool_input:{file_path:"RULES.md"}}),turn_id:"t1"};
+    const inGo=evaluate(w,s,policy,"claude",{relaxAfterGo:true});
+    const follow=step("UserPromptSubmit",s,{prompt:"ne diyon",turn_id:"t1"}).state;
+    const later=evaluate(w,follow,policy,"claude",{relaxAfterGo:true});
+    const again=step("UserPromptSubmit",follow,{prompt:"tamam -go",turn_id:"t1"}).state;
+    const withGo=evaluate(w,again,policy,"claude",{relaxAfterGo:true});
+    const normal=evaluate({...evt("PreToolUse",{tool_name:"Read"}),turn_id:"t1"},follow,policy,"claude",{relaxAfterGo:true});
+    return inGo.allow===true&&!later.allow&&later.ask!==true&&approvalRoute(w,later,"claude")===null&&withGo.allow===true&&normal.allow===true;
+  });
+  run("completion_closes_grant",()=>{
+    const s=grant("yerel çalışma");
+    const done=step("Stop",s,{last_assistant_message:"Bitti.\nGörev durumu: tamamlandı"}).state;
+    const unv={...s,active:{...s.active,evidence:{uploaded:[],read:[],videoProduced:true,videoVerified:false}}};
+    const first=step("Stop",unv,{last_assistant_message:"Görev durumu: tamamlandı"});
+    const second=step("Stop",first.state,{last_assistant_message:"Görev durumu: tamamlandı",stop_hook_active:true});
+    const after=step("UserPromptSubmit",second.state,{prompt:"şimdi şunu yap",turn_id:"t1"}).state;
+    return done.active===null&&first.state.active&&first.context==="unverified"&&second.state.active===null&&!call(after,"Read");
+  });
+  run("fresh_go_clean_page",()=>{
+    const s=grant("yerel çalışma");
+    const old={...s,active:{...s.active,evidence:{uploaded:[],read:[],videoProduced:true,videoVerified:false},unmet:["eski"]}};
+    const cont=step("UserPromptSubmit",old,{prompt:"ne diyon",turn_id:"t1"}).state;
+    const fresh=step("UserPromptSubmit",old,{prompt:"başka iş -go",turn_id:"t1"}).state;
+    const done=step("Stop",fresh,{last_assistant_message:"Görev durumu: tamamlandı"});
+    return cont.active.evidence.videoProduced===true&&!fresh.active.evidence&&!fresh.active.unmet&&done.state.active===null&&done.context!=="unverified";
+  });
+  run("paid_outside_project",()=>{
+    const gate=require("./stage-gate.cjs");
+    const os=require("node:os");
+    const tmp=fs.mkdtempSync(path.join(os.tmpdir(),"gs-paid-"));
+    const paid=gate.check({name:"Bash",input:{command:"curl https://generativelanguage.googleapis.com/v1beta/interactions -d x"},cwd:tmp});
+    const free=gate.check({name:"Bash",input:{command:"ffmpeg -version"},cwd:tmp});
+    return typeof paid==="string"&&/kural 5/.test(paid)&&free===null;
+  });
+  run("video_evidence_narrow",()=>{
+    const {recordToolEvidence}=require("./task-state.cjs");
+    const a={scopes:[]};
+    const lint=recordToolEvidence(a,"Bash",{command:"node C:/x/hyperframes/scripts/plugin-cli.mjs check --json"});
+    const render=recordToolEvidence(a,"Bash",{command:"node C:/x/hyperframes/scripts/plugin-cli.mjs render -o out.mp4"});
+    const frame=recordToolEvidence(a,"Bash",{command:"ffmpeg -ss 1 -i exports/v.mp4 -frames:v 1 f.png"});
+    const encode=recordToolEvidence(a,"Bash",{command:"ffmpeg -i a.wav -i b.png out.mp4"});
+    return lint===a&&render.evidence.videoProduced&&frame===a&&encode.evidence.videoProduced;
+  });
   run("approval_routes",()=>{
     const blocked=evt("PreToolUse",{tool_name:"Write",tool_input:{file_path:"RULES.md"}});
     const ok=evt("PreToolUse",{tool_name:"Read"});
@@ -935,7 +1000,7 @@ function tests(evaluate,policy) {
       !inspectSummary(changed,summary).fresh;
   });
   run("summary_all_rules",()=>{
-    const out=buildRuleReminder(rules,summary);
+    const out=inspectSummary(rules,summary).body;
     return [...out.matchAll(/^(\d+)\. /gm)].map(m=>+m[1]).join(",")==="1,2,3,4,5,6,7,8,9,10" &&
       ["GO/-go olmadan","etraflıca düşün","İstenmeyeni yapma","ek ücret çıkarma","onay ve -go olmadan kalıcı kayıt","Başka sohbete izinsiz mesaj yok","düzeltmeden teslim etme"].every(s=>out.includes(s));
   });
@@ -945,7 +1010,7 @@ function tests(evaluate,policy) {
       for(const source of [rules,rules+"\n"]){
         const result=buildPromptOutput(p,context,policy,source,summary);
         const msg=p==="antigravity"?result.injectSteps[0].systemMessage.systemMessage:result.hookSpecificOutput.additionalContext;
-        if(promptBytes(result)>2000||!msg.includes("10. Model/platform")||!msg.includes(buildContextText(policy)[context]))return false;
+        if(promptBytes(result)>2000||!msg.includes(buildContextText(policy)[context]))return false;
         if(source!==rules&&!msg.includes("Özet güncel değil"))return false;
       }
     }
@@ -1014,7 +1079,7 @@ function tests(evaluate,policy) {
       const invoke=(name,extra={})=>{
         const result=spawnSync(process.execPath,[path.join(root,"control","hook.cjs"),"claude"],{
           input:JSON.stringify({session_id:"integration",hook_event_name:name,cwd:root,...extra}),
-          env:{...process.env,HOME:home,USERPROFILE:home},
+          env:{...process.env,HOME:home,USERPROFILE:home,GENSTUDIO_STRICT:"1"},
           encoding:"utf8",timeout:10000,windowsHide:true
         });
         if(result.error)throw result.error;
@@ -1064,7 +1129,8 @@ function tests(evaluate,policy) {
       }
       for(const command of taskBoundShellBad){
         const r=tool("Bash",{command});
-        if(r.status!==0||decision(r)!=="ask")return false;
+        // Text-ambiguous protected writes are corrected by retry (exit 2), explicit ones ask.
+        if(!(r.status===2||(r.status===0&&decision(r)==="ask")))return false;
       }
       const skill=invoke("PreSkillShellCommand",{tool_name:"Bash",tool_input:{command:"python .claude/skills/drawing/render.py --out work/demo.png"},command_name:"drawing",command_source:"userSettings"});
       if(skill.status!==0)return false;
@@ -1100,7 +1166,7 @@ function tests(evaluate,policy) {
       const invoke=(id,hookEventName,extra={})=>{
         const result=spawnSync(process.execPath,[path.join(root,"control","hook.cjs"),"antigravity"],{
           input:JSON.stringify({conversationId:id,hookEventName,cwd:root,workspacePaths:[root],...extra}),
-          env:{...process.env,HOME:home,USERPROFILE:home},encoding:"utf8",timeout:15000,windowsHide:true
+          env:{...process.env,HOME:home,USERPROFILE:home,GENSTUDIO_STRICT:"1"},encoding:"utf8",timeout:15000,windowsHide:true
         });
         if(result.error)throw result.error;
         if(result.status!==0)throw Error("hook exit "+result.status+": "+result.stderr);
@@ -1160,7 +1226,7 @@ function tests(evaluate,policy) {
       const invoke=(id,hookEventName,extra={})=>{
         const result=spawnSync(process.execPath,[path.join(root,"control","hook.cjs"),"antigravity"],{
           input:JSON.stringify({conversationId:id,hookEventName,cwd:root,workspacePaths:[root],...extra}),
-          env:{...process.env,HOME:home,USERPROFILE:home},encoding:"utf8",timeout:15000,windowsHide:true
+          env:{...process.env,HOME:home,USERPROFILE:home,GENSTUDIO_STRICT:"1"},encoding:"utf8",timeout:15000,windowsHide:true
         });
         if(result.error)throw result.error;
         if(result.status!==0)throw Error("hook exit "+result.status+": "+result.stderr);

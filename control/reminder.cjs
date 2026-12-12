@@ -12,13 +12,15 @@ function inspectSummary(rules, summaryText) {
   const body = match ? text.slice(match[0].length).trim() : "";
   const ruleNumbers = [...normalize(rules).matchAll(/^## (\d+)\. /gm)].map(m => Number(m[1]));
   const summaryNumbers = [...body.matchAll(/^(\d+)\. /gm)].map(m => Number(m[1]));
-  const complete = ruleNumbers.length > 0 && ruleNumbers.join(",") === summaryNumbers.join(",");
+  const complete = ruleNumbers.length > 0 && ruleNumbers.join(",") === summaryNumbers.join(",") && Buffer.byteLength(text, "utf8") <= MAX_PROMPT_BYTES;
   return { body, valid: !!match && !!body && complete, fresh: !!match && match[1] === rulesDigest(rules) && complete };
 }
 function buildRuleReminder(rules, summaryText) {
   const info = inspectSummary(rules, summaryText);
   if (!info.valid) return header + "\n" + invalidWarning;
-  return header + "\n" + info.body + (info.fresh ? "" : "\n" + warning);
+  // Rules bind through enforcement at action time and the full RULES.md loaded at session start;
+  // the per-message summary body is no longer repeated (token saving).
+  return header + (info.fresh ? "" : "\n" + warning);
 }
 function buildContextText(policy) {
   const request = "İşi doğal dilde netleştir; GO veya -go bekle. Teknik kapsam etiketi isteme.";
@@ -58,6 +60,7 @@ function buildPromptOutput(platform, context, policy, rules, summaryText, invent
 function checkSummary(rules, summaryText, policy) {
   const info = inspectSummary(rules, summaryText);
   if (!info.valid || !info.fresh) throw Error("RULES.md değişmiş veya özet eksik. control/rule-summary.md dosyasını tüm maddelerle karşılaştırıp açık onayla güncelle.");
+  if (Buffer.byteLength(normalize(summaryText), "utf8") > MAX_PROMPT_BYTES) throw Error("Kural özeti 2000 UTF-8 baytı aşıyor.");
   // Reserve space for the stale warning, too, for later RULES.md edits.
   const staleRules = rules + "\n";
   for (const platform of ["claude","codex","antigravity","kimi"]) {

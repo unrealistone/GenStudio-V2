@@ -198,7 +198,7 @@ function resolve(t,vars){
 function skill(p,exe){
   p=slash(p);
   if(/(?:^|\/)\.\.(?:\/|$)/.test(p))return false;
-  const m=/(?:^|\/)(?:\.claude\/(?:skills\/|plugins\/(?:cache|marketplaces)\/.+?\/skills\/)|\.agents\/skills\/)[a-z0-9_.-]+\/(.+)$/i.exec(p);
+  const m=/(?:^|\/)(?:\.claude\/(?:skills\/|plugins\/(?:cache|marketplaces)\/.+?\/skills\/)|\.agents\/skills\/|\.genstudio\/upstream\/[a-z0-9_.-]+\/skills\/)[a-z0-9_.-]+\/(.+)$/i.exec(p);
   if(!m||/(?:^|\/)(?:\.[^/]+|control|memory|memories|learned|learning|knowledge|wiki|brands|playbooks)(?:\/|$)/i.test(m[1]))return false;
   return /^python|^py$/.test(exe)?/\.py$/i.test(p):exe==="node"?/\.(?:js|cjs|mjs)$/i.test(p):["bash","sh"].includes(exe)?/\.sh$/i.test(p):/\.ps1$/i.test(p)
 }
