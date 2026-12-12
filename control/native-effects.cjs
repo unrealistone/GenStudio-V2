@@ -39,7 +39,7 @@ function explicitEffect(name,input,checks,category,internalMessage=false){
       if(/^(?:bypass_sandbox|dangerously_disable_sandbox|bypass_permissions|disable_sandbox|is_daemon|detached|detach)$/.test(k)&&v===true)return "Sandbox veya oturum dışı işlem için özel onay gerekli.";
       if(k==="sandbox_permissions"&&v==="require_escalated")return "Sandbox dışı erişim için özel onay gerekli.";
       if(/^(?:allow_overage|allow_paid|paid|purchase_credits|use_paid_credits|enable_billing)$/.test(k)&&v===true)return "Ek ücret veya kredi isteği için maliyet kuralı geçerli.";
-      if(/^(?:output_path|output_file|output_dir|destination|destination_path|target_path|save_path|save_to|export_path|write_path|new_path|image_name)$/.test(k)||(writes&&/^(?:path|paths|file_path|file_paths|directory|file|files|target)$/.test(k))){
+      if(/^(?:output_path|output_file|output_dir|output_directory|out_path|out_file|out_dir|destination|destination_path|destination_dir|target_path|save_path|save_to|export_path|export_dir|write_path|new_path|scratch_dir|cache_dir|log_file|result_path|report_file|image_name)$/.test(k)||(writes&&/^(?:path|paths|file_path|file_paths|directory|file|files|target)$/.test(k))){
         for(const p of Array.isArray(v)?v:[v])if(typeof p==="string"&&(checks.protected(p)||checks.persistent(p)))return "Korunan veya kalıcı hedef için özel onay gerekli: "+p.slice(0,180);
       }
       if(obj(v)||Array.isArray(v)){const r=walk(v,depth+1);if(r)return r}

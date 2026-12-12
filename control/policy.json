@@ -1,5 +1,5 @@
 {
-  "version": 8,
+  "version": 9,
   "readOnlyScripts": [
     {
       "interpreter": "node",
@@ -217,7 +217,11 @@
         "actual_shell_and_kimi_fields",
         "mixed_cli_read_stages",
         "read_only_script_contracts",
-        "read_only_script_provenance"
+        "read_only_script_provenance",
+        "normal_workspace_recovery_matrix",
+        "subagent_workspace_recovery_matrix",
+        "workspace_destination_edges",
+        "ambiguous_effect_recovery"
       ]
     },
     "2": {

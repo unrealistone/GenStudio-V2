@@ -8,8 +8,6 @@ const normal=()=>({handled:true,reason:null});
 const special=p=>({handled:true,reason:"Korunan veya kalıcı hedefe değişiklik için özel onay gerekli: "+String(p).slice(0,180)});
 const READ=new Set(["cat","head","tail","ls","dir","stat","file","wc","grep","rg","which","where","pwd","readlink","realpath","echo","printf","true","false","test","cut","sort","uniq","tr","basename","dirname"]);
 const WRITE=new Set(["rm","rmdir","mkdir","touch","chmod","chown","unlink","tee","mv","rename","del","erase"]);
-const INPUT=new Set(["--ref","--refs","--reference","--references","--input","--input-file","--input-dir","--source","--source-file","--source-dir","--font","--fonts","--asset","--assets","--template","--template-file"]);
-const OUTPUT=new Set(["--out","--output","--output-file","--output-dir","--out-dir","--dest","--destination","--save","--save-to","--target","--target-dir","--export","--export-dir","-o"]);
 const UNSAFE=/^(?:--exec|--output|--ext-diff|--textconv|--open-files-in-pager|--pre|--pre-glob|--glob-file|--pager|--no-index|--files0-from|-O|-o|-L)(?:=|$)/i;
 // Recognize explicit Git publication using the executable and subcommand,
 // not incidental words in a text argument. No execution or alias expansion.
@@ -257,37 +255,56 @@ function inspectBash(s,checks,cwd="",environment={}){
       return dest(p)?special(p):normal()
     }
     if(WRITE.has(exe)||(exe==="sed"&&a.some(x=>/^-i|^--in-place/.test(x)))){
-      for(const p of a)if(!p.startsWith("-")&&dest(p))return special(p);
+      for(let i=0;i<a.length;i++){
+        const p=a[i],option=/^(-{1,2}[a-z][a-z0-9_-]*)(?:=(.*))?$/i.exec(p);
+        if(option&&(checks.isWriteOption(option[1])||option[1]==="-t")){
+          const out=option[2]??a[i+1];if(out===undefined||dest(out))return special(out??"belirsiz çıktı");
+          if(option[2]===undefined)i++;
+        }else if(!p.startsWith("-")&&dest(p))return special(p);
+      }
       if(values.slice(1).some(unresolved))return unknown();
-      return current&&sensitive(".")?special(current):normal()
+      return normal()
     }
     if(/^(?:python(?:[23](?:\.\d+)?)?|py|node|bash|sh|pwsh|powershell)$/.test(exe)){
       let i=0;while(i<a.length&&["-u","-B","-I","-s","-S","-NoProfile","-NonInteractive","-File"].includes(a[i]))i++;
       const script=a[i++];
       if(!script)return normal();
-      if(script.startsWith("-")||values[i].missing)return unknown();
-      if(sensitive(script)&&!skill(full(script),exe)&&!(exe==="node"&&/^(?:\.\/)?control\/(?:test|sync-rules)\.cjs$/i.test(slash(script))&&i===a.length))return special(script);
+      if(script.startsWith("-")||values[i].missing){
+        const explicit=checks.legacyBash?.(items.map(t=>t.op??JSON.stringify(resolve(t,vars).value)).join(" "));
+        if(explicit)return {handled:true,reason:explicit};
+        return current&&sensitive(".")?{handled:true,reason:checks.retryWorkdir(current)}:unknown();
+      }
+      const protectedScript=sensitive(script)&&!skill(full(script),exe)&&!(exe==="node"&&/^(?:\.\/)?control\/(?:test|sync-rules)\.cjs$/i.test(slash(script))&&i===a.length);
+      const relativeScript=!/^(?:[a-z]:\/|\/|~(?:\/|$))/i.test(slash(script));
       if(/(?:^|\/)wiki\.py$/i.test(slash(script))&&a[i]==="index")return special(script+" index");
-      if(current&&sensitive(".")&&!skill(full(script),exe)&&!checks.readOnlyScript?.(exe,full(script)))return special(current);
       let role="other";
       for(;i<a.length;i++){
         let v=a[i];const m=/^(-{1,2}[a-z][a-z0-9_-]*)(?:=(.*))?$/i.exec(v);
-        if(m){role=OUTPUT.has(m[1])?"write":INPUT.has(m[1])?"read":/^(?:--query|--list-values|--search|--prompt|--text|--title|--name|--description|--tagline|--sector|--audience|--attributes|--competitors|--sentence|--nav|--cta)$/.test(m[1])?"text":"other";if(m[2]===undefined)continue;v=m[2]}
+        if(m){role=checks.optionRole(m[1]);if(m[2]===undefined)continue;v=m[2]}
         if(role==="read"||role==="text")continue;
         if(role==="write"&&dest(v))return special(v);
         if(role==="write"&&unresolved(values[i+1]))return {handled:true,reason:"Yazma hedefi doğrulanamadı."}
       }
+      if(protectedScript&&!(relativeScript&&current&&sensitive(".")))return special(script);
+      if(current&&sensitive(".")&&!skill(full(script),exe)&&!checks.readOnlyScript?.(exe,full(script)))return {handled:true,reason:checks.retryWorkdir(current)};
       return normal()
     }
     // Unknown executable arguments are not automatically write targets.
     // Review explicit output options and protected executable inputs.
-    if(sensitive(values[0].value))return special(values[0].value);
+    // A bare executable name is resolved by the shell/PATH, not as a
+    // filename inside the current directory. Explicit paths still matter.
+    if(/[\\/]/.test(values[0].value)&&sensitive(values[0].value)&&!(current&&sensitive(".")&&!/^(?:[a-z]:\/|\/|~(?:\/|$))/i.test(slash(values[0].value))))return special(values[0].value);
     for(let i=0;i<a.length;i++){
       const m=/^(-{1,2}[a-z][a-z0-9_-]*)(?:=(.*))?$/i.exec(a[i]);
-      if(m&&OUTPUT.has(m[1])){
+      if(m&&checks.isWriteOption(m[1])){
         const p=m[2]??a[i+1];
         if(p===undefined||dest(p))return special(p??"belirsiz çıktı");
       }
+    }
+    if(current&&sensitive(".")){
+      const explicit=checks.legacyBash?.(items.map(t=>t.op??JSON.stringify(resolve(t,vars).value)).join(" "));
+      if(explicit)return {handled:true,reason:explicit};
+      return {handled:true,reason:checks.retryWorkdir(current)};
     }
     return unknown()
   }

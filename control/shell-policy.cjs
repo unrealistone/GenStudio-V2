@@ -149,11 +149,12 @@ function legacyShellViolation(command, scopes, policy, shellName) {
   if(mutation)for (const item of policy.protected) {
     const escaped = item.split(".").join("\\.");
     if (new RegExp("(?:^|[^a-z0-9_.-])" + escaped + "(?:$|[^a-z0-9_.-])", "i").test(normalized))
-      return "Korunan dosya veya ayar yolu için özel onay gerekli; yalnız mevcut skill betiğinin normal çalıştırılması ve salt okuma istisnadır.";
+      return effectRetry("Komutun metninde korunan bir yol ve yazma belirtisi birlikte bulunuyor; gerçek hedef ayrıştırılamadı.");
   }
-  if (!scopes.includes("memory") && explicitPersistentShellWrite(normalized, policy)) return "Kalıcı bilgi veya yetenek değişikliği için ayrı kalıcı kayıt yetkisi gerekir.";
+  if (/\bwiki\.py["']?\s+index(?:\s|$)/i.test(normalized))return "Wiki indeksini kalıcı değiştirmek için özel onay gerekli.";
+  if (!scopes.includes("memory") && explicitPersistentShellWrite(normalized, policy)) return effectRetry("Kalıcı yol ile yazma belirtisi birlikte bulundu; gerçek hedef ayrıştırılamadı.");
   if (mutation && !scopes.includes("memory") && /(?:^|[\/\s"'=])(?:memory|memories|learned|learning)(?:[\/\s"'=]|$)/i.test(normalized))
-    return "Kalıcı kayıt yetkisi yok.";
+    return effectRetry("Kalıcı yol ile yazma belirtisi birlikte bulundu; gerçek hedef ayrıştırılamadı.");
   if (!scopes.includes("web") && /(?:\b(?:https?|ftp):\/\/|\b(?:curl|wget|Invoke-WebRequest|Invoke-RestMethod|iwr|irm|rclone|gwscli|ssh|scp)\b|\b(?:git\s+(?:fetch|pull|push|clone)|(?:npm|pnpm|yarn)\s+(?:install|add|publish)|pip(?:3)?\s+install)\b)/i.test(command))
     return "Açık ağ işlemi için ayrı web yetkisi gerekir.";
   const jobs=shellName==="PowerShell"?null:inspectBashJobs(command);
@@ -179,6 +180,23 @@ function legacyShellViolation(command, scopes, policy, shellName) {
   return null;
 }
 
+// Distinguish recoverable working-directory ambiguity from an explicit
+// special effect. Do not request a user decision for an agent-correctable
+// launch location. The native sandbox remains the real access boundary.
+function effectRetry(detail){
+  return {kind:"retry-effect",message:"İşlem biçimi düzeltmesi: "+detail+" Kullanıcıdan varsayımsal onay isteme. Normal işi ayrı, açık giriş/çıkış hedefli çağrılarla yetkili proje veya geçici dizinde yap. Gerçek kalıcı yazma amaçlanıyorsa açık hedefli özel işlem olarak onaya sun."};
+}
+function workspaceRetry(at){
+  return {kind:"retry-workdir",message:"Çalışma dizini düzeltmesi: "+String(at??"belirsiz").slice(0,180)+". Kullanıcıdan onay isteme. Aynı yetkili normal işlemi proje veya geçici görev klasöründen yeniden dene; kaynakları mutlak yolla belirt. Gerçek kalıcı değişiklik amaçlanıyorsa hedefi gizleme, açık yazma işlemi olarak onaya sun."};
+}
+function optionRole(flag){
+  const name=String(flag??"").toLowerCase().replace(/_/g,"-");
+  if(/^--(?:out|output|dest|destination|save|target|export|scratch|cache|log|result|write|report)(?:-(?:file|dir|directory|path|folder|to|root))?$/.test(name)||name==="-o")return "write";
+  if(/^--(?:ref|refs|reference|references|input|source|font|fonts|asset|assets|template)(?:-(?:file|dir|directory|path))?$/.test(name))return "read";
+  if(/^--(?:query|list-values|search|prompt|text|title|name|description|tagline|sector|audience|attributes|competitors|sentence|nav|cta)$/.test(name))return "text";
+  return "other";
+}
+const isWriteOption=flag=>optionRole(flag)==="write";
 function explicitShellViolation(command, scopes, policy, shellName, cwd, environment, targets, verifyReadOnlyScript) {
   if (typeof command !== "string" || !command.trim()) return "Komut doğrulanamadı.";
   const ps = shellName === "PowerShell" ||
@@ -187,7 +205,7 @@ function explicitShellViolation(command, scopes, policy, shellName, cwd, environ
     /\$env:[a-z_]/i.test(command);
   const checks={
     rooted:!!targets,
-    gitRead, gitPush,
+    gitRead, gitPush, optionRole, isWriteOption, retryWorkdir:workspaceRetry,
     // A command that modifies preload settings cannot inherit this contract.
     readOnlyScript:typeof verifyReadOnlyScript==="function"&&!/\bNODE_OPTIONS\b/i.test(command)?verifyReadOnlyScript:()=>false,
     rootTarget:p=>!!targets&&targets.isRoot(p),
@@ -207,7 +225,13 @@ function explicitShellViolation(command, scopes, policy, shellName, cwd, environ
   }
   // Unresolved sensitive references still need review. Ordinary calls are
   // passed to the platform, never positively auto-approved by GenStudio.
-  return legacyShellViolation(command,scopes,policy,ps?"PowerShell":shellName);
+  const legacy=legacyShellViolation(command,scopes,policy,ps?"PowerShell":shellName);
+  if(legacy)return legacy;
+  // Opaque scripts/compound shell syntax in a protected directory may have
+  // implicit relative effects. Recover by moving the launch, not by asking
+  // the user to grant blanket access to that directory.
+  if(cwd&&(checks.protected(cwd)||checks.persistent(cwd)||checks.unresolved(cwd)))return workspaceRetry(cwd);
+  return null;
 }
 
 module.exports = { explicitShellViolation, writePaths, pathParts, matchesProtected, isPersistentPath };

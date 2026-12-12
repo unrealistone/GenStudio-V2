@@ -75,7 +75,7 @@ function evaluateTool(event, state, policy, platform, options={}) {
   if(typeof name!=="string"||!name.trim())return deny("Araç kimliği doğrulanamadı.");
   const scopes = state.active.scopes;
   const input = event.tool_input ?? {};
-  const cwd=input.cwd??input.workdir??input.WorkingDirectory??event.cwd??options.repoRoot;
+  const cwd=[input.cwd,input.workdir,input.WorkingDirectory,event.cwd,options.repoRoot].find(p=>typeof p==="string"&&p.trim());
   const targets=options.repoRoot?makeTargets({root:options.repoRoot,cwd,home:options.home,brain:options.brain,canonical:options.canonical}):null;
   const protectedTarget=p=>targets?targets.protected(p):matchesProtected(pathParts(p),policy.protected);
   const persistentTarget=p=>targets?targets.persistent(p):isPersistentPath(p,policy);
@@ -110,6 +110,7 @@ function evaluateTool(event, state, policy, platform, options={}) {
     if (input.BypassSandbox === true && !nativeSandbox) return ask("Sandbox dışı erişim için platform onayı gerekli; web araştırması yetkisiyle ilgisi yok. Kullanıcıya belirtilen proje klasörü ve işlem için onay sun.");
     const command = input.command ?? input.CommandLine ?? event.command;
     const violation = explicitShellViolation(command, scopes, policy, name, cwd, options.environment,targets,options.verifyReadOnlyScript);
+    if(violation?.kind==="retry-workdir"||violation?.kind==="retry-effect")return deny(violation.message);
     if (violation) return violation === "Komut doğrulanamadı." ? deny(violation) : ask(violation);
   }
   if (policy.directWrites.includes(name)) {

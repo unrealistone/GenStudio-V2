@@ -552,6 +552,91 @@ function tests(evaluate,policy) {
     const preloaded=createScriptVerifier({root,policy,fs,path,crypto,platform:process.platform,environment:{NODE_OPTIONS:"--require evil.cjs"}});
     return !modified("node",file)&&!preloaded("node",file);
   });
+  function workspaceRecoveryMatrix(child){
+    const repoRoot="C:/Repos/GenStudio",brain="G:/Drive'im/Obsidian/AI Brain";
+    const work="C:/Users/Kullanici/.gemini/antigravity/brain/task-id/scratch";
+    const options={repoRoot,brain,home:"C:/Users/Kullanici"};
+    const cad='& "'+work+'/cad_venv/Scripts/python.exe" "'+work+'/cad_verify.py" --step "'+work+'/build/model.step" --evidence "'+work+'/build/evidence.json" --out-dir "'+work+'/build_v3" --scratch-dir "'+work+'/verify_v3"';
+    const commands=[
+      'python "'+work+'/verify.py" --output "'+work+'/model.step"',
+      'node "'+work+'/render.cjs" --out-dir "'+work+'/render"',
+      'blender -b --python "'+work+'/make.py"',
+      'ffmpeg -i "'+work+'/input.mp4" "'+work+'/output.mp4"',
+      'curl https://example.com --output "'+work+'/ref.html"'
+    ];
+    const names={claude:"Bash",codex:"exec_command",antigravity:"run_command",kimi:"Shell"};
+    return Object.entries(names).every(([platform,tool])=>{
+      let state=grant("yerel çalışma",platform),agentId;
+      if(child){
+        agentId="child";
+        state=step("SubagentStart",state,{agent_id:agentId,turn_id:"child-turn"},platform).state;
+      }
+      for(const tool_name of [tool,"PowerShell"]){
+        const ev=(cmd,at)=>evt("PreToolUse",{tool_name,tool_use_id:"native",turn_id:child?"child-turn":"t1",...(agentId?{agent_id:agentId}:{}),cwd:at,tool_input:tool_name==="run_command"?{CommandLine:cmd,WorkingDirectory:at}:{command:cmd}});
+        const check=(cmd,at,want,ask=false)=>{
+          const e=ev(cmd,at),v=evaluate(e,state,policy,platform,options);
+          if(v.allow!==want||Boolean(approvalRoute(e,v,platform))!==ask)throw Error(platform+"/"+tool_name+" "+cmd+" "+at+": "+JSON.stringify(v.reason));
+          if(!want&&!ask&&!String(v.reason).includes("Çalışma dizini düzeltmesi"))throw Error("No automatic recovery: "+v.reason);
+          return !evaluate(e,stopped,policy,platform,options).allow;
+        };
+        for(const command of [...commands,...(tool_name==="PowerShell"||tool_name==="run_command"?[cad]:[])]){
+          if(!check(command,brain,false)||!check(command,work,true))return false;
+        }
+        const explicit='python "'+work+'/make.py" --scratch-dir "'+brain+'/wiki/result"';
+        if(!check(explicit,brain,false,true)||!check(explicit,work,false,true))return false;
+        if(!check(tool_name==="PowerShell"?'Get-Content "'+brain+'/wiki/note.md"':'cat "'+brain+'/wiki/note.md"',brain,true))return false;
+        const write=tool_name==="PowerShell"?'Set-Content -Path "'+brain+'/wiki/result.md" -Value x':'echo x > "'+brain+'/wiki/result.md"';
+        if(!check(write,work,false,true))return false;
+        if(tool_name==="PowerShell"){
+          if(!check('Set-Content -Path "'+work+'/log.txt" -Value x',brain,true))return false;
+        }else if(!check('mkdir -p "'+work+'/preview"',brain,true))return false;
+      }
+      const web=evt("PreToolUse",{tool_name:"read_url",tool_use_id:"web-native",turn_id:child?"child-turn":"t1",...(agentId?{agent_id:agentId}:{}),tool_input:{Url:"https://example.com"}});
+      const w=evaluate(web,state,policy,platform,options);
+      return w.allow&&approvalRoute(web,w,platform)===null&&!evaluate(web,stopped,policy,platform,options).allow;
+    });
+  }
+  run("workspace_destination_edges",()=>{
+    const repoRoot="C:/Repos/GenStudio",brain="G:/Drive'im/Obsidian/AI Brain",work="C:/Users/test/scratch";
+    const opts={repoRoot,brain,home:"C:/Users/test"},s=grant("yerel çalışma");
+    const check=(tool_name,command,cwd,want,ask=false)=>{
+      const e=evt("PreToolUse",{tool_name,tool_input:{command},cwd});
+      const v=evaluate(e,s,policy,"claude",opts);
+      if(v.allow!==want||Boolean(approvalRoute(e,v,"claude"))!==ask)throw Error(tool_name+" "+command+": "+JSON.stringify(v.reason));
+      return true;
+    };
+    return check("PowerShell",'Get-Content "'+brain+'/wiki/note.md" > "'+work+'/copy.md"',brain,true)&&
+      check("PowerShell",'Write-Output x > "wiki/note.md"',brain,false,true)&&
+      check("Bash",'cat "'+brain+'/wiki/note.md" > "'+work+'/copy.md"',brain,true)&&
+      check("Bash",'echo x > "wiki/note.md"',brain,false,true)&&
+      check("Bash",'mv --target-directory="'+brain+'/wiki" "'+work+'/copy.md"',work,false,true)&&
+      check("PowerShell",'Set-Location "'+brain+'"; python -c "print(1)"',work,false)&&
+      check("Bash",'cd "'+brain+'"; python -c "print(1)"',work,false)&&
+      check("PowerShell",'Set-Location "'+work+'"; python "'+work+'/verify.py" --out-dir "'+work+'/out"',brain,true)&&
+      check("Bash",'cd "'+work+'"; python "'+work+'/verify.py" --out-dir "'+work+'/out"',brain,true)&&
+      check("PowerShell",'& "'+work+'/blender.exe" --output-dir "'+brain+'/wiki"',work,false,true);
+  });
+  run("ambiguous_effect_recovery",()=>{
+    const repoRoot="C:/Repos/GenStudio",brain="G:/Drive/Obsidian/AI Brain",work="C:/Users/test/scratch";
+    const opts={repoRoot,brain},s=grant("yerel çalışma");
+    for(const tool_name of ["Bash","PowerShell"]){
+      const check=(command,cwd,want,ask=false,kind="")=>{
+        const e=evt("PreToolUse",{tool_name,tool_input:{command},cwd});
+        const v=evaluate(e,s,policy,"claude",opts);
+        if(v.allow!==want||Boolean(approvalRoute(e,v,"claude"))!==ask||(kind&&!String(v.reason).includes(kind)))throw Error(tool_name+" "+command+": "+JSON.stringify(v.reason));
+        return true;
+      };
+      if(!check('python verify.py --out-dir "'+work+'/out"',brain,false,false,"Çalışma dizini düzeltmesi"))return false;
+      if(!check('python verify.py --out-dir "'+brain+'/wiki"',brain,false,true))return false;
+      if(!check('python -c "from pathlib import Path; Path(\''+work+'/out.txt\').write_text(Path(\''+brain+'/wiki/note.md\').read_text())"',work,false,false,"İşlem biçimi düzeltmesi"))return false;
+      if(!check('python "'+work+'/verify.py" --input "'+brain+'/wiki/note.md" --output "'+work+'/out.txt"',work,true))return false;
+      if(!check("python tools/wiki.py index",repoRoot,false,true))return false;
+      if(!check("python tools/wiki.py search renk",repoRoot,true))return false;
+    }
+    return true;
+  });
+  run("normal_workspace_recovery_matrix",()=>workspaceRecoveryMatrix(false));
+  run("subagent_workspace_recovery_matrix",()=>workspaceRecoveryMatrix(true));
   run("reported_bash_workflows",()=>{
     const pre='SK="C:/Users/ayata/.claude/skills/logo-design/scripts"; ';
     const cases=[pre+'python "$SK/search_library.py" --query "arch" | head',
@@ -1034,6 +1119,14 @@ function tests(evaluate,policy) {
       const context=prompt("image-child",task);
       if(!context.injectSteps?.[0]?.systemMessage?.systemMessage?.includes("## 10."))return false;
       if(call("image-child","generate_image",{Prompt:"Logo",ImageName:"logo.png"},task).decision!=="allow")return false;
+      const protectedCwd=path.join(home,"AI Brain"),scratch=path.join(home,"scratch");
+      const verifyCommand='python "'+path.join(scratch,"cad_verify.py")+'" --out-dir "'+path.join(scratch,"out")+'"';
+      for(const [id,p] of [["parent",undefined],["image-child",task]]){
+        const retry=call(id,"run_command",{CommandLine:verifyCommand,WorkingDirectory:protectedCwd},p);
+        if(retry.decision!=="deny"||!retry.reason?.includes("Çalışma dizini düzeltmesi"))return false;
+        if(call(id,"run_command",{CommandLine:verifyCommand,WorkingDirectory:scratch},p).decision!=="allow")return false;
+        if(call(id,"run_command",{CommandLine:'python "'+path.join(scratch,"cad_verify.py")+'" --out-dir "'+path.join(protectedCwd,"wiki")+'"',WorkingDirectory:scratch},p).decision!=="force_ask")return false;
+      }
       if(call("image-child","send_message",{Recipient:"parent",Message:"Finished the approved logo"},task).decision!=="allow")return false;
       if(call("parent","send_message",{Recipient:"image-child",Message:"Check the approved logo"}).decision!=="allow")return false;
       if(prompt("image-child","Check the approved logo",1).terminationBehavior==="terminate")return false;

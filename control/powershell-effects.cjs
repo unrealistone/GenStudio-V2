@@ -27,16 +27,6 @@ const DANGEROUS_COMMANDS = new Set([
   "remove-alias","set-variable","new-variable","remove-variable","clear-variable",
   "register-scheduledtask","schtasks","nohup","disown","setsid"
 ]);
-const READ_OPTIONS = new Set([
-  "--ref","--refs","--reference","--references","--input","--input-file",
-  "--input-dir","--source","--source-file","--source-dir","--font","--fonts",
-  "--asset","--assets","--template","--template-file"
-]);
-const WRITE_OPTIONS = new Set([
-  "--out","--output","--output-file","--output-dir","--out-dir","--dest",
-  "--destination","--save","--save-to","--target","--target-dir","--export",
-  "--export-dir","-o"
-]);
 const BOOL_OPTIONS = new Set([
   "-force","-recurse","-container","-passthru","-whatif","-confirm",
   "-verbose","-debug","-noprofile","-noninteractive","-noclobber","-append",
@@ -193,16 +183,23 @@ function inspectInterpreter(exe,args,ctx,checks){
   while(i<args.length&&["-u","-b","-i","-s","-noprofile","-noninteractive","-file"].includes(args[i].toLowerCase()))i++;
   if(i===args.length)return normal();
   const script=args[i++];
-  if(script.startsWith("-"))return unknown(); // Inline code or module mode: legacy/native checks.
-  if(sensitiveOperand(script,ctx,checks)&&!skillScript(normalizePath(script,ctx.cwd),exe)&&!/^(?:\.\/)?control\/(?:test|sync-rules)\.cjs$/i.test(slash(script)))return protectedResult(script);
-  if(ctx.cwd&&unsafeDestination(".",ctx,checks)&&!skillScript(normalizePath(script,ctx.cwd),exe)&&!checks.readOnlyScript?.(exe,normalizePath(script,ctx.cwd)))return protectedResult(ctx.cwd);
+  if(script.startsWith("-")){
+    // Inline execution has no auditable file contract. Do not treat a
+    // protected current location as permission to execute relative writes.
+    const explicit=checks.legacy?.([exe,...args.map(x=>JSON.stringify(x))].join(" "));
+    if(explicit)return approval(explicit);
+    return ctx.cwd&&unsafeDestination(".",ctx,checks)?approval(checks.retryWorkdir(ctx.cwd)):unknown();
+  }
+  const protectedScript=sensitiveOperand(script,ctx,checks)&&!skillScript(normalizePath(script,ctx.cwd),exe)&&!/^(?:\.\/)?control\/(?:test|sync-rules)\.cjs$/i.test(slash(script));
+  const relativeScript=!/^(?:[a-z]:\/|\/|@ENV:)/i.test(slash(script));
+  if(/(?:^|\/)wiki\.py$/i.test(slash(script))&&args[i]==="index")return protectedResult(script+" index");
   let role="other";
   for(;i<args.length;i++){
     let value=args[i];
     const option=/^(-{1,2}[a-z][a-z0-9_-]*)(?:=(.*))?$/i.exec(value);
     if(option){
       const flag=option[1].toLowerCase();
-      role=WRITE_OPTIONS.has(flag)?"write":READ_OPTIONS.has(flag)?"read":/^(?:--query|--list-values|--search|--prompt|--text|--title|--name|--description|--tagline|--sector|--audience|--attributes|--competitors|--sentence|--nav|--cta)$/.test(flag)?"text":"other";
+      role=checks.optionRole(flag);
       if(option[2]===undefined)continue;
       value=option[2];
     }
@@ -211,6 +208,8 @@ function inspectInterpreter(exe,args,ctx,checks){
     // Read options may reference an installed asset or an existing knowledge
     // input; this is not an implicit grant for a write destination.
   }
+  if(protectedScript&&!(relativeScript&&ctx.cwd&&unsafeDestination(".",ctx,checks)))return protectedResult(script);
+  if(ctx.cwd&&unsafeDestination(".",ctx,checks)&&!skillScript(normalizePath(script,ctx.cwd),exe)&&!checks.readOnlyScript?.(exe,normalizePath(script,ctx.cwd)))return approval(checks.retryWorkdir(ctx.cwd));
   return normal();
 }
 
@@ -332,6 +331,27 @@ function inspectPowerShell(source,checks,cwd="",environment={}){
   }
 
   function command(text,ctx){
+    // PowerShell stream redirects are explicit destinations, not a reason
+    // to scan unrelated input paths for write-like words.
+    let quote="",depth=0,cut=-1,stream="";
+    for(let i=0;i<text.length;i++){
+      const ch=text[i];
+      if(quote){if(ch===quote){if(text[i+1]===quote)i++;else quote="";}continue;}
+      if(ch==="'"||ch==='"'){quote=ch;continue;}
+      if("({[".includes(ch))depth++;
+      if(")}]".includes(ch))depth--;
+      if(ch===">"&&depth===0){
+        cut=i;const prev=text[i-1];
+        if(prev&&/[1-6*]/.test(prev)&&(i===1||/\s/.test(text[i-2]))){cut=i-1;stream=prev;}
+        let start=i+1;if(text[start]===">")start++;
+        const tail=text.slice(start).trim();
+        if(/^&[1-6]$/.test(tail)&&stream){text=text.slice(0,cut).trim();break;}
+        const target=words(tail,ctx.vars);
+        if(!target||target.length!==1)return unknown();
+        if(unsafeDestination(target[0],ctx,checks))return protectedResult(target[0]);
+        text=text.slice(0,cut).trim();break;
+      }
+    }
     const projection=/^([a-z%?][a-z0-9_%?-]*)\s+(\{[\s\S]*\})$/i.exec(text.trim());
     if(projection&&PIPELINE_PROJECTIONS.has(projection[1].toLowerCase())){
       return readProjection(projection[2])?normal():unknown();
@@ -362,17 +382,19 @@ function inspectPowerShell(source,checks,cwd="",environment={}){
     // Unrecognized executables and commands are not treated as read-only.
     // An ordinary command with no protected argument is passed to the same
     // legacy/native checks individually, not conflated with earlier reads.
-    if(invoked)return unknown();
-    if(sensitiveOperand(executable,ctx,checks))return protectedResult(executable);
+    // A command name is not an implicit write target inside cwd.
+    if(/[\\/]/.test(executable)&&sensitiveOperand(executable,ctx,checks)&&!(ctx.cwd&&unsafeDestination(".",ctx,checks)&&!/^(?:[a-z]:\/|\/|@ENV:)/i.test(slash(executable))))return protectedResult(executable);
     for(let i=0;i<a.length;i++){
       const m=/^(-{1,2}[a-z][a-z0-9_-]*)(?:=(.*))?$/i.exec(a[i]);
-      if(m&&WRITE_OPTIONS.has(m[1].toLowerCase())){
+      if(m&&checks.isWriteOption(m[1])){
         const p=m[2]??a[i+1];
         if(p===undefined||unsafeDestination(p,ctx,checks))return protectedResult(p??"belirsiz çıktı");
       }
     }
     const legacy=checks.legacy(text);
-    return legacy?approval(legacy):normal();
+    if(legacy)return approval(legacy);
+    if(ctx.cwd&&unsafeDestination(".",ctx,checks))return approval(checks.retryWorkdir(ctx.cwd));
+    return invoked?unknown():normal();
   }
   function sequence(text,ctx,depth){
     const parts=splitTop(text,"statements");
