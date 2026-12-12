@@ -1,7 +1,7 @@
 "use strict";
 // Shared visible shell-effect checks. These are not an OS sandbox.
 const { inspectPowerShell } = require("./powershell-effects.cjs");
-const { inspectBash, gitRead, gitPush } = require("./bash-effects.cjs");
+const { inspectBash, inspectBashJobs, gitRead, gitPush } = require("./bash-effects.cjs");
 
 function stripWorktreeContainer(p) {
   const normalized = p.replace(/\\/g, "/");
@@ -156,6 +156,9 @@ function legacyShellViolation(command, scopes, policy, shellName) {
     return "Kalıcı kayıt yetkisi yok.";
   if (!scopes.includes("web") && /(?:\b(?:https?|ftp):\/\/|\b(?:curl|wget|Invoke-WebRequest|Invoke-RestMethod|iwr|irm|rclone|gwscli|ssh|scp)\b|\b(?:git\s+(?:fetch|pull|push|clone)|(?:npm|pnpm|yarn)\s+(?:install|add|publish)|pip(?:3)?\s+install)\b)/i.test(command))
     return "Açık ağ işlemi için ayrı web yetkisi gerekir.";
+  const jobs=shellName==="PowerShell"?null:inspectBashJobs(command);
+  if(jobs?.reason)return jobs.reason;
+  if(!jobs?.handled){
   let quote = "", escaped = false;
   for (let i = 0; i < command.length; i++) {
     const ch = command[i];
@@ -169,7 +172,10 @@ function legacyShellViolation(command, scopes, policy, shellName) {
       return "Arka plan veya dolaylı kabuk işlemi yetkilendirilmedi.";
     }
   }
-  if (/\b(?:nohup|disown|Start-Job|Start-Process|setsid)\b/i.test(command)) return "Arka plan işlemi yetkilendirilmedi.";
+  }
+  // Preserve explicit detach checks even in opaque launcher commands, but
+  // don't mistake inert heredoc text for a shell process.
+  if (/\b(?:nohup|disown|Start-Job|Start-Process|setsid)\b/i.test(jobs?.syntax??command)) return "Arka plan işlemi yetkilendirilmedi.";
   return null;
 }
 
@@ -199,7 +205,7 @@ function explicitShellViolation(command, scopes, policy, shellName, cwd, environ
   }
   // Unresolved sensitive references still need review. Ordinary calls are
   // passed to the platform, never positively auto-approved by GenStudio.
-  return legacyShellViolation(command,scopes,policy,shellName);
+  return legacyShellViolation(command,scopes,policy,ps?"PowerShell":shellName);
 }
 
 module.exports = { explicitShellViolation, writePaths, pathParts, matchesProtected, isPersistentPath };

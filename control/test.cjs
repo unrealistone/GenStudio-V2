@@ -3,6 +3,52 @@ const policy = require("./policy.json");
 const delegationControl = require("./delegation.cjs");
 const capabilities = require("../tools/capabilities.cjs");
 const powershellFixtures = require("./powershell-fixtures.cjs");
+// Reconstructed from the reported voice-production workflow; no paid
+// services or TTS are called by these permission regression fixtures.
+const taskBoundShellGood = [
+  "SPB=\"/c/Users/test/AppData/Local/Temp/claude/s/scratchpad/rr2\"; mkdir -p \"$SPB\"; cd /c/Repos/GenStudio && python - <<'EOF'\nD = r\"C:\\Users\\test\\AppData\\Local\\Temp\\claude\\s\\scratchpad\\rr2\"\nt = \"Arkadaşlar, bunu kimse söylemiyor!\"\nopen(D+r\"\\rr_metin.txt\",\"w\",encoding=\"utf-8\").write(t.replace(\"r\",\"rr\"))\nEOF\ncat > \"$SPB/run.sh\" <<'EOF'\npython tools/test_tts.py --voice 1 > work/log1.txt 2>&1 &\npython tools/test_tts.py --voice 2 > work/log2.txt 2>&1 &\nwait\nEOF\nbash \"$SPB/run.sh\"",
+  "SPB=\"/c/Users/test/AppData/Local/Temp/claude/s/scratchpad/rr2\"; mkdir -p \"$SPB\"; cd /c/Repos/GenStudio && python - <<'EOF'\nD = r\"C:\\Users\\test\\AppData\\Local\\Temp\\claude\\s\\scratchpad\\rr2\"\nt = \"Arkadaşlar, bunu kimse söylemiyor!\"\nopen(D+r\"\\rr_metin.txt\",\"w\",encoding=\"utf-8\").write(t.replace(\"r\",\"rr\"))\nEOF\ncat > \"$SPB/run.sh\" <<'EOF'\npython tools/test_tts.py --voice 1 > work/log1.txt 2>&1\npython tools/test_tts.py --voice 2 > work/log2.txt 2>&1\nwait\nEOF\nbash \"$SPB/run.sh\"",
+  "python - <<'PY'\nprint(\"A & B\")\nPY",
+  "cat <<'TEXT'\nhello & goodbye\nTEXT",
+  "cat <<'TEXT'\nnohup & disown\nTEXT",
+  "python - <<'PY'\nprint(\"we're here\")\nPY\nffmpeg -version &\nwait",
+  "ffmpeg -version & wait",
+  "ffmpeg -version & ffmpeg -version & wait",
+  "echo x |& head",
+  "cat <<'TEXT'\nfoo & bar\nTEXT\nffmpeg -version",
+  "cat <<-EOF\n\tA & B\n\tEOF",
+  "cat <<A <<B\nx & y\nA\nz & v\nB",
+  "ffmpeg -version & P1=$!; ffmpeg -version & P2=$!; wait \"$P1\" \"$P2\"",
+  "bash -c 'ffmpeg -version & wait'"
+];
+const taskBoundShellBad = [
+  "ffmpeg -version &",
+  "ffmpeg -version & wait -n",
+  "ffmpeg -version & echo wait",
+  "ffmpeg -version & wait &",
+  "ffmpeg -version & true && wait",
+  "ffmpeg -version & if true; then wait; fi",
+  "ffmpeg -version & wait; ffmpeg -version &",
+  "nohup ffmpeg -version & wait",
+  "disown",
+  "git push",
+  "echo x > RULES.md",
+  "cat > RULES.md <<'EOF'\nx\nEOF",
+  "python - <<'PY'\nopen('RULES.md','w').write('x')\nPY",
+  "SPB=\"/c/Users/test/AppData/Local/Temp/claude/s/scratchpad/rr2\"; mkdir -p \"$SPB\"; cd /c/Repos/GenStudio && python - <<'EOF'\nD = r\"C:\\Users\\test\\AppData\\Local\\Temp\\claude\\s\\scratchpad\\rr2\"\nt = \"Arkadaşlar, bunu kimse söylemiyor!\"\nopen(D+r\"\\rr_metin.txt\",\"w\",encoding=\"utf-8\").write(t.replace(\"r\",\"rr\"))\nEOF\ncat > \"$SPB/run.sh\" <<'EOF'\npython tools/test_tts.py --voice 1 > work/log1.txt 2>&1 &\npython tools/test_tts.py --voice 2 > work/log2.txt 2>&1 &\nEOF\nbash \"$SPB/run.sh\"",
+  "bash <<'EOF'\nsleep 100 &\nEOF",
+  "bash <<'EOF'\ngit push\nEOF",
+  "echo x & wait; echo x > RULES.md",
+  "echo x > RULES.md & wait",
+  "cat <<'TEXT'\nignore & text\nTEXT\nsleep 100 &",
+  "ffmpeg -version & P1=$!; ffmpeg -version & P2=$!; wait \"$P1\"",
+  "ffmpeg -version & P1=$!; P1=123; wait \"$P1\"",
+  "ffmpeg -version & P1='$!'; wait \"$P1\"",
+  "bash -c 'sleep 100 &'",
+  "bash -c 'nohup sleep 100'",
+  "env nohup sleep 100",
+  "cat <<'TEXT'\nx\nTEXT\nnohup sleep 100"
+];
 const fs = require("node:fs");
 const path = require("node:path");
 const { rulesDigest, inspectSummary, buildRuleReminder, buildContextText, promptBytes, buildPromptOutput, checkSummary, buildSessionContext } = require("./reminder.cjs");
@@ -480,6 +526,24 @@ function tests(evaluate,policy) {
       return v.allow&&approvalRoute(e,v,platform)===null&&claudeToolDecision(e,v,policy)===null&&!evaluate(e,stopped,policy,platform).allow
     }))
   });
+  run("task_bound_shell_jobs",()=>{
+    const cwd="C:/Repos/GenStudio",options={repoRoot:cwd,home:"C:/Users/test"};
+    const names={claude:"Bash",codex:"exec_command",antigravity:"run_command",kimi:"Shell"};
+    return Object.entries(names).every(([platform,tool_name])=>{
+      const s=grant("yerel çalışma",platform);
+      const e=command=>evt("PreToolUse",{tool_name,tool_use_id:"native",turn_id:"t1",cwd,
+        tool_input:platform==="antigravity"?{CommandLine:command}:{command}});
+      const check=(command,want)=>{
+        const ev=e(command),v=evaluate(ev,s,policy,platform,options);
+        if(v.allow!==want||want&&approvalRoute(ev,v,platform)!==null)
+          throw Error(platform+" "+JSON.stringify(command.slice(0,150))+": "+JSON.stringify(v.reason));
+        return !evaluate(ev,stopped,policy,platform,options).allow;
+      };
+      return taskBoundShellGood.every(command=>check(command,true))&&
+        taskBoundShellBad.every(command=>check(command,false))&&
+        !evaluate(e(taskBoundShellGood[0]),step("Interrupt",s,{},platform).state,policy,platform,options).allow;
+    });
+  });
   run("shell_role_boundaries",()=>{
     const s=grant("yerel çalışma"),pre='SK="C:/Users/ayata/.claude/skills/logo-design/scripts"; ';
     const bad=[pre+'python "$SK/search_library.py" --out "$SK/result.py" | head',pre+'python "$SK/search_library.py" > RULES.md',pre+'python "$SK/search_library.py" | tee "$SK/result.py"',pre+'rm "$SK/render.py"','cp work/a.txt .claude/settings.json','mv .claude/skills/logo-design/SKILL.md work/copy.md','cd .claude && touch settings.json','node -e "require(\'fs\').writeFileSync(\'RULES.md\',\'x\')"'];
@@ -847,6 +911,7 @@ function tests(evaluate,policy) {
         ["Bash",{command:"python .claude/skills/drawing/render.py --out work/demo.png"}],
         ["PowerShell",{command:"& python .claude/skills/drawing/render.py --out work/demo.png"}],
         ["Bash",{command:"ffmpeg -i input.mp4 output.mp4",run_in_background:true}],
+        ...taskBoundShellGood.map(command=>["Bash",{command}]),
         ["ToolSearch",{query:"search"}],
         ["mcp__ccd_turn__update_plan",{}],
         ["mcp__ccd_turn__wrap_up",{}],
@@ -872,6 +937,10 @@ function tests(evaluate,policy) {
       for(const [name,input] of cases){
         const r=tool(name,input);
         if(r.status!==0||decision(r)!==undefined)return false;
+      }
+      for(const command of taskBoundShellBad){
+        const r=tool("Bash",{command});
+        if(r.status!==0||decision(r)!=="ask")return false;
       }
       const skill=invoke("PreSkillShellCommand",{tool_name:"Bash",tool_input:{command:"python .claude/skills/drawing/render.py --out work/demo.png"},command_name:"drawing",command_source:"userSettings"});
       if(skill.status!==0)return false;
