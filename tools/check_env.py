@@ -37,6 +37,9 @@ PY_MODULES = [
     "manim",
     "pycaps",
     "stable_whisper",
+    "build123d",
+    "trimesh",
+    "manifold3d",
 ]
 
 JS_PACKAGES = ["gsap", "roughjs", "d3", "playwright", "playwright-core"]

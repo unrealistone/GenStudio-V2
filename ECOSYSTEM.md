@@ -28,6 +28,7 @@ Her bilgisayarı gereksiz 2–4 GB bağımlılıkla doldurmamak için bu motorla
 | **PyCaps** (`francozanardi/pycaps`) | MIT | Gelişmiş CSS animasyonlu dikey Reels/TikTok altyazıları | `python tools/setup_env.py --with-optional pycaps` | Ek tarayıcı/render yükü getirir; hafif işler için `engine/subtitle-kit/make_ass.py` yeterlidir. |
 | **Stable-TS** (`jianfch/stable-ts`) | MIT | Zor/gürültülü konuşmalarda daha hassas kelime hizalaması | `python tools/setup_env.py --with-optional stable-ts` | Çoğu temiz kayıtta kurulu `faster-whisper` yeterlidir. |
 | **MapLibre GL JS** (`maplibre/maplibre-gl-js`) | BSD-3 | 3D binalı/vektör karolu etkileşimli coğrafi harita uçuşları | HTML/CDN veya proje `npm install maplibre-gl` | Headless bulut ortamında WebGL desteğine dikkat edilmeli; garantili offline çözüm `engine/map-kit/` (D3/SVG) şablonudur. |
+| **build123d + OpenCASCADE** (`gumyr/build123d`, opsiyonel `bd_warehouse`) | Apache-2.0 | Ürün-bağımsız katı B-Rep CAD modelleme (Fusion/FreeCAD/3B baskı için native `.step` + `tools/cad_verify.py`) | `python tools/setup_env.py --with-optional cad` (veya izole yerel SSD venv) | `venv` kesinlikle Google Drive veya Git içine kurulmaz; `brep_valid=True` tek başına yetmez, `cad_sheet.png` + birincil referans görsel denetimi zorunludur. |
 
 ## 3. Bilinçli Olarak Hariç Tutulanlar (Risk / Maliyet Analizi)
 - **AGPL-3.0 repolar (örn. OpenMontage):** Lisans bulaşma riski nedeniyle kodları GenStudio içine kopyalanmadı.
@@ -36,7 +37,7 @@ Her bilgisayarı gereksiz 2–4 GB bağımlılıkla doldurmamak için bu motorla
 - **BBC Sound Effects ücretsiz sitesi:** Ticari/gelirli YouTube videolarına izin vermeyen RemArc lisansı nedeniyle hariç tutuldu.
 
 ## 4. Çoklu Cihaz ve Bulut Çalışma Modeli
-- **GitHub (`GenStudio`):** Yalnızca kurallar, 8 çekirdek beceri, 35 uzmanlık kılavuzu, `tools/`, `engine/`, `brands/` ve `.devcontainer/` bulunur (hafif ve temiz).
+- **GitHub (`GenStudio`):** Yalnızca kurallar, 9 çekirdek beceri, 35 uzmanlık kılavuzu, `tools/`, `engine/`, `brands/` ve `.devcontainer/` bulunur (hafif ve temiz).
 - **Google Drive (Resmi Drive for Desktop):** Tüm video projeleri (`PROJECT.md`, ham kayıtlar, sesler, onaylı görseller, çıktılar) ve ortak `SFX / Music / Fonts / LUTs` kütüphanesi.
 - **Ev PC / İş PC kurulumu:** `git pull` + `python tools/setup_env.py` (tek komut).
 - **PC kapalıyken / iPad'den devam:** GitHub Codespaces (`.devcontainer/devcontainer.json` hazır — Node 22, Python 3.12, FFmpeg, Cairo/Pango otomatik kurulur).

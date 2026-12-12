@@ -13,6 +13,7 @@ OPTIONAL_ENGINES = {
     "manim": {"pip": ["manim"], "note": "MIT - Mathematical/geometric/algorithmic 2D/3D explainer engine (CPU Cairo)"},
     "pycaps": {"pip": ["pycaps"], "note": "MIT - CSS-styled animated kinetic subtitles for Shorts/Reels"},
     "stable-ts": {"pip": ["stable-ts"], "note": "MIT - Stabilized forced word alignment for difficult audio"},
+    "cad": {"pip": ["build123d", "pillow", "numpy", "scipy", "opencv-python-headless"], "note": "Apache-2.0 - Parametric solid B-Rep CAD engine (OpenCASCADE STEP export + visual verification)"},
 }
 
 

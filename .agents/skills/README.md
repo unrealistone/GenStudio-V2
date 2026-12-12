@@ -1,6 +1,6 @@
-# GenStudio Ortak Ajan Yetenekleri (8 Çekirdek Skill + 35 Uzmanlık Kılavuzu)
+# GenStudio Ortak Ajan Yetenekleri (9 Çekirdek Skill + 35 Uzmanlık Kılavuzu)
 
-Bu klasördeki 8 çekirdek beceri Antigravity, Claude Code, Codex ve Kimi tarafından ortak okunur; bağlam şişirmeden her proje için doğru araçları ve `playbooks/` altındaki 35 MIT/Apache uzmanlık kılavuzunu devreye alır.
+Bu klasördeki 9 çekirdek beceri Antigravity, Claude Code, Codex ve Kimi tarafından ortak okunur; bağlam şişirmeden her proje için doğru araçları ve `playbooks/` altındaki 35 MIT/Apache uzmanlık kılavuzunu devreye alır.
 
 | Çekirdek Beceri | Görevi |
 |---|---|
@@ -11,4 +11,5 @@ Bu klasördeki 8 çekirdek beceri Antigravity, Claude Code, Codex ve Kimi taraf�
 | `genstudio-audio-edit` | `audio_master.py` ile Pedalboard vokal temizliği, gerçek SFX/müzik ducking ve kesin `48kHz / -14 LUFS` yayın çıkışı. |
 | `genstudio-subtitles` | `engine/subtitle-kit/make_ass.py` ile 9:16 güvenli alan korumalı kinetik kelime altyazısı ve 16:9 yayın altyazısı. |
 | `genstudio-critic` | `asset_gate.py`, `preview_frames.py` ve `critic_pack.py` ile render öncesi/sonrası sert kalite denetimi. |
-| `genstudio-3d` | Gerektiğinde bağımsız 3D üretim, motor seçimi, gerçek render ve görsel doğrulama. |
+| `genstudio-3d` | Gerektiğinde bağımsız 3D video sahne üretimi, motor seçimi, gerçek render ve görsel doğrulama. |
+| `genstudio-cad` | Ürün-bağımsız, ücretsiz ve MCP'siz katı B-Rep CAD modelleme (`build123d` -> `.step`), `evidence.json` kanıt disiplini ve `tools/cad_verify.py` çoklu açı/kesit doğrulaması. |

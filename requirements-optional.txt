@@ -7,3 +7,7 @@
 #   pip install stable-ts
 # Heavy AI speech denoise (pulls PyTorch ~2GB - use only when FFmpeg/Pedalboard cleanup isn't enough):
 #   pip install deepfilternet
+# Parametric solid B-Rep CAD engine (Apache-2.0, OpenCASCADE; prefer an isolated local SSD venv on Python 3.12):
+#   pip install build123d pillow numpy scipy opencv-python-headless
+# Optional standard hardware library & mesh verification for CAD workflows:
+#   pip install bd_warehouse trimesh manifold3d
