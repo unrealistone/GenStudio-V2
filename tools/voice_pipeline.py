@@ -1,0 +1,164 @@
+#!/usr/bin/env python3
+"""GenStudio adaptive voice cleaning, silence-floor verification & mastering wrapper.
+
+Single prefix-matchable CLI (avoids ad-hoc inline shell commands and repeated prompts):
+  python tools/voice_pipeline.py --raw <raw.wav> --out <clean.wav> [--music <bgm>] [--master <master.wav>]
+
+Key guarantees:
+  - Dynamically measures raw input LUFS and silence/pause floor (p10/p25) before gain.
+  - Adapts afftdn noise-floor and agate threshold to the actual post-gain noise level
+    (fixes the fixed -42dB gate bug when low-mic clones need +30dB+ pre-gain).
+  - Fails with non-zero exit if verified noise floor exceeds --max-noise-db (default -80 dB).
+  - Optionally mixes commercial-safe BGM and masters to 48kHz / -14 LUFS via tools/audio_master.py.
+"""
+import argparse
+import json
+import os
+import re
+import subprocess
+import sys
+import tempfile
+import numpy as np
+
+
+def run(cmd: list[str]) -> subprocess.CompletedProcess:
+    return subprocess.run(cmd, capture_output=True, text=True, check=False)
+
+
+def measure_lufs(path: str) -> tuple[float, float]:
+    res = run([
+        "ffmpeg", "-hide_banner", "-i", path,
+        "-af", "loudnorm=I=-16:TP=-1.5:LRA=11:print_format=json",
+        "-f", "null", "-",
+    ])
+    m = re.search(r"\{\s*\"input_i\"[\s\S]*?\}", res.stderr)
+    if not m:
+        raise RuntimeError(f"loudnorm measurement failed:\n{res.stderr[-500:]}")
+    j = json.loads(m.group(0))
+    return float(j["input_i"]), float(j["input_tp"])
+
+
+def measure_floor_stats(path: str) -> dict:
+    proc = subprocess.run(
+        ["ffmpeg", "-i", path, "-ar", "48000", "-ac", "1", "-f", "f32le", "-"],
+        stdout=subprocess.PIPE, stderr=subprocess.DEVNULL, check=True,
+    )
+    x = np.frombuffer(proc.stdout, dtype=np.float32)
+    win = 2400  # 50 ms at 48 kHz
+    if len(x) < win:
+        raise RuntimeError("Audio too short to measure noise floor.")
+    dbs = sorted([
+        20.0 * float(np.log10(float(np.sqrt(np.mean(x[i:i + win] ** 2)) + 1e-12)))
+        for i in range(0, len(x) - win, win)
+    ])
+    n = len(dbs)
+    p10 = round(dbs[int(n * 0.10)], 2)
+    p25 = round(dbs[int(n * 0.25)], 2)
+    p90 = round(dbs[int(n * 0.90)], 2)
+    return {
+        "noise_floor_p10_db": p10,
+        "pause_p25_db": p25,
+        "speech_p90_db": p90,
+        "snr_db": round(p90 - p10, 2),
+    }
+
+
+def main() -> None:
+    p = argparse.ArgumentParser(description="GenStudio adaptive voice denoise & master pipeline.")
+    p.add_argument("--raw", required=True, help="Trimmed raw voice WAV")
+    p.add_argument("--out", required=True, help="Cleaned 48kHz stereo voice WAV output")
+    p.add_argument("--target-voice-lufs", type=float, default=-15.0)
+    p.add_argument("--max-noise-db", type=float, default=-80.0, help="Hard fail if p10 noise floor > this dB")
+    p.add_argument("--music", default="", help="Optional commercial-safe BGM file")
+    p.add_argument("--music-start", type=float, default=0.0, help="BGM start offset in seconds")
+    p.add_argument("--music-lufs", type=float, default=-33.0, help="Pre-mix BGM LUFS level")
+    p.add_argument("--duration", type=float, default=0.0, help="Pad voice & trim BGM to this exact duration (sec)")
+    p.add_argument("--master", default="", help="Optional final 48kHz/-14 LUFS master WAV output")
+    p.add_argument("--report", default="", help="Optional JSON report path")
+    args = p.parse_args()
+
+    os.makedirs(os.path.dirname(os.path.abspath(args.out)), exist_ok=True)
+    raw_i, raw_tp = measure_lufs(args.raw)
+    raw_stats = measure_floor_stats(args.raw)
+
+    pre_gain = round(-18.0 - raw_i, 2)
+    est_noise_after_gain = round(raw_stats["pause_p25_db"] + pre_gain, 1)
+    nf = max(-45, min(-20, round(est_noise_after_gain + 6)))
+    gate_th = max(-42, min(-24, round(est_noise_after_gain + 5)))
+
+    with tempfile.TemporaryDirectory(prefix="gs_voice_") as tmp:
+        step1 = os.path.join(tmp, "step1.wav")
+        chain = (
+            f"volume={pre_gain}dB,"
+            "highpass=f=85,lowpass=f=11200,"
+            f"afftdn=nr=24:nf={nf}:tn=1,"
+            f"agate=threshold={gate_th}dB:ratio=4.5:attack=5:release=140:range=0.015,"
+            "equalizer=f=240:t=q:w=1.2:g=-1.5,"
+            "equalizer=f=3000:t=q:w=1.4:g=1.2,"
+            "acompressor=threshold=-20dB:ratio=2.2:attack=12:release=140:makeup=1.0,"
+            "alimiter=limit=-1.5dB:attack=5:release=50"
+        )
+        r = run(["ffmpeg", "-y", "-i", args.raw, "-af", chain, "-ar", "48000", "-ac", "2", "-c:a", "pcm_s24le", step1])
+        if r.returncode != 0:
+            raise RuntimeError(f"Voice denoise chain failed:\n{r.stderr[-600:]}")
+
+        s1_i, _ = measure_lufs(step1)
+        post_gain = round(args.target_voice_lufs - s1_i, 2)
+        post_chain = f"volume={post_gain}dB,alimiter=limit=-1.5dB:attack=5:release=50"
+        if args.duration > 0:
+            post_chain += f",apad=whole_dur={args.duration:.3f}"
+        r = run(["ffmpeg", "-y", "-i", step1, "-af", post_chain, "-ar", "48000", "-ac", "2", "-c:a", "pcm_s24le", args.out])
+        if r.returncode != 0:
+            raise RuntimeError(f"Voice finalize failed:\n{r.stderr[-600:]}")
+
+        clean_i, clean_tp = measure_lufs(args.out)
+        clean_stats = measure_floor_stats(args.out)
+        noise_passed = clean_stats["noise_floor_p10_db"] <= args.max_noise_db
+
+        master_report = None
+        if args.master:
+            os.makedirs(os.path.dirname(os.path.abspath(args.master)), exist_ok=True)
+            audio_master_py = os.path.join(os.path.dirname(os.path.abspath(__file__)), "audio_master.py")
+            cmd = [sys.executable, audio_master_py, "--voice", args.out, "--target-lufs", "-14.0", "--out", args.master]
+            if args.music:
+                bgm_tmp = os.path.join(tmp, "bgm_tmp.wav")
+                bgm_lvl = os.path.join(tmp, "bgm_lvl.wav")
+                dur_str = f"{args.duration:.3f}" if args.duration > 0 else "30.0"
+                fade_out_st = max(0.0, float(dur_str) - 1.5)
+                r = run([
+                    "ffmpeg", "-y", "-ss", str(args.music_start), "-t", dur_str, "-i", args.music,
+                    "-af", f"afade=t=in:st=0:d=0.4,afade=t=out:st={fade_out_st:.3f}:d=1.5",
+                    "-ar", "48000", "-ac", "2", "-c:a", "pcm_s24le", bgm_tmp,
+                ])
+                if r.returncode != 0:
+                    raise RuntimeError(f"BGM trim failed:\n{r.stderr[-500:]}")
+                bgm_i, _ = measure_lufs(bgm_tmp)
+                bgm_gain = round(args.music_lufs - bgm_i, 2)
+                run(["ffmpeg", "-y", "-i", bgm_tmp, "-af", f"volume={bgm_gain}dB", "-ar", "48000", "-ac", "2", "-c:a", "pcm_s24le", bgm_lvl])
+                cmd.extend(["--music", bgm_lvl, "--music-db", "-3"])
+            rm = run(cmd)
+            if rm.returncode != 0:
+                raise RuntimeError(f"audio_master failed:\n{rm.stderr[-600:]}")
+            m_i, m_tp = measure_lufs(args.master)
+            master_report = {"path": os.path.abspath(args.master), "lufs": m_i, "true_peak_dbtp": m_tp}
+
+    report = {
+        "raw": {"path": os.path.abspath(args.raw), "lufs": raw_i, "tp": raw_tp, **raw_stats},
+        "adaptive_params": {"pre_gain_db": pre_gain, "afftdn_nf": nf, "agate_threshold_db": gate_th},
+        "clean_voice": {"path": os.path.abspath(args.out), "lufs": clean_i, "tp": clean_tp, **clean_stats},
+        "noise_gate_passed": noise_passed,
+        "max_noise_db": args.max_noise_db,
+        "master": master_report,
+    }
+    if args.report:
+        os.makedirs(os.path.dirname(os.path.abspath(args.report)), exist_ok=True)
+        with open(args.report, "w", encoding="utf-8") as f:
+            json.dump(report, f, indent=2, ensure_ascii=False)
+    print(json.dumps(report, indent=2, ensure_ascii=False))
+    if not noise_passed:
+        sys.stderr.write(f"FAIL: clean noise floor {clean_stats['noise_floor_p10_db']} dB > {args.max_noise_db} dB\n")
+        sys.exit(1)
+
+
+if __name__ == "__main__":
+    main()

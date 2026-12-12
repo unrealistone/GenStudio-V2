@@ -1,16 +1,18 @@
 # Marka Profili — Sahi
 
-## 1. Kimlik ve Hedef Kitle
-- **Kanal / Müşteri:** Sahi
-- **Ana Konular:** Geniş editoryal konu yelpazesi (bilim, tarih, teknoloji, kültür, güncel anlatılar vb. — her video kendi konusuna göre özgün görsel dünya kurar)
-- **Hedef Kitle:** Görsel kalitesi yüksek, yalın, zeki ve akıcı anlatım bekleyen izleyici
-- **Varsayılan Formatlar:** Öncelikle 9:16 `1080x1920` (30/60fps) dikey editoryal video; proje brifine göre 16:9 `1920x1080`
+## 1. Kimlik, Kanallar ve Kapsam
+- **Çatı Marka:** Sahi — çağdaş, olgun, kiç olmayan Türk editoryal medya platformu.
+- **Öncelikli Kanal — Sahi Teknoloji:** Yapay zekâ ve gündelik tüketici elektroniği (Apple, Samsung, Xiaomi, BYD, Tesla vb.). Uzay/astronomi gibi kanal dışı konular seçilmez.
+- **Diğer Kanallar:** Gündem, Belgesel (ve gerektiğinde Spor).
+- **Hedef Kitle:** Görsel kalitesi yüksek, yalın, zeki ve akıcı anlatım bekleyen izleyici.
+- **Varsayılan Formatlar:** Öncelikle 9:16 `1080x1920` (30/60fps) dikey editoryal video; proje brifine göre 16:9 `1920x1080`.
 
-## 2. Görsel Kimlik ve Esnek Stil İlkesi
-- **Tek bir renk paleti, yazı tipi veya tema kilitlenmez.** Sahi'de sabit olan şey *stil şablonu* değil, **stüdyo seviyesi görsel zanaat kalitesidir.**
-- Her yeni konu ve metin için sıfırdan, o konunun ruhuna ve dönemine uygun özgün bir renk paleti, tipografi eşleşmesi ve kadraj dili kurulur.
-- Önceki Sahi videolarının paleti, fontu, animasyon kalıbı veya sahne iskeleti yeni bir konuya kopyalanmaz.
-- **Marka varlığı:** Sahi logosu/işareti (projenin Drive klasöründeki güncel onaylı marka varlıkları) zorlama filigran gibi her kareye basılmaz; giriş, geçiş veya kapanışta kompozisyonun doğal parçası olarak temiz kullanılır.
+## 2. Görsel Kimlik (Sabit Çekirdek + Konuya Göre Esneme)
+- **Sabit Sahi Çekirdeği (her videoda korunur):**
+  - **Resmi Logo:** `G:\Drive'ım\GenStudio\Projects\2026-12-05_sahi-medya-kimligi\Sahi-Logo-Final\sahi-logo-v2.svg` (kalın yüksek kontrastlı serif + 45° baklava nokta). Her kareye filigran gibi basılmaz; temiz açılış/kapanış imzası olarak kullanılır.
+  - **Hissiyat (Kiç olmadan yerel karakter):** Ramazan/TRT nostaljisi, kubbe/hilal/tezhip veya birebir kilim/çini motif kopyası **kesinlikle yasaktır.** Yerel ve özgün kimlik; sıcak taş/kireç (`#F2EDE4`) + mat bazalt (`#141311`) gibi olgun malzeme paleti, keskin tipografi hiyerarşisi (`Fraunces` + `Archivo`), logodaki 45° baklava/kesik köşe mimari ipucu ve abartısız Türkçe anlatım ritmiyle kurulur.
+  - **Gerçeklik ilkesi:** Gerçek bir tüketici ürünü veya güncel haber anlatılırken **AI ile uydurma ürün görseli üretilmez**; resmi basın/lansman görüntüleri veya gerçek ürün klipleri kullanılır.
+- **Konuya Göre Esneyen Kısım:** Her videonun kendi hikâyesine göre görsel atmosferi, yardımcı vurgu rengi, sahne kompozisyonu ve anlatım/motor tekniği (gerçek klip, 3D, şematik, hareketli veri, harita, kinetik tipografi) esner; önceki videonun slayt kalıbı birebir kopyalanmaz.
 
 ## 3. Zorunlu Görsel Kalite Tabanı (Tüm Ajanlar İçin Bağlayıcı)
 Hangi model veya araç kullanılırsa kullanılsın (Claude, Codex, Antigravity vb.), Sahi için üretilen her videoda şu görsel taban zorunludur:
@@ -28,9 +30,9 @@ Hangi model veya araç kullanılırsa kullanılsın (Claude, Codex, Antigravity 
 
 - **Ses klonu ve API:** Gemini `gemini-3.8-flash-tts` + `voice_gemv7je3ywc2`, `POST https://generativelanguage.googleapis.com/v1beta/interactions` (`input[]` içinde `type: "user_input"` `step_list` şeması, `max_output_tokens: 4096`, `response_format: {"type": "audio"}`, `store: false`; anahtar `tools/env_loader.py` ile Drive `GenStudio/.env` dosyasından okunur). Paid Tier gerektirdiği için üretim öncesi ücretli çağrı onayı alınır.
 - **Metin sarımı ve kesim:** Baş ve sona kısa yardımcı cümle + `<short pause>` eklenip tamamı tek çağrıda okutulur; stil yönergesi metne değil yalnızca `speech_metadata.style` alanına yazılır. Yardımcı cümleler `-100 dB` RMS sessizlik tabanından kesilir (`15–25 ms` fade); ses hızlandırılmaz, video klonun doğal temposuna oturtulur.
-- **Geçici düşük-mikrofon ön işleme (48 kHz stereo `pcm_s24le`):** Mevcut klon referans kaydı kısık olduğundan ham sesin `input_i` LUFS değeri ölçülüp `-18,0 LUFS` hedefine sabit ön kazanç (`pre_gain = -18.0 - input_i`) uygulanır; ardından tek FFmpeg zinciri çalışır:
-  `highpass=f=85, lowpass=f=11200, afftdn=nr=15:nf=-40:tn=1, agate=threshold=-42dB:ratio=2.8:attack=6:release=160:range=0.12, equalizer=f=240:t=q:w=1.2:g=-1.5, equalizer=f=3000:t=q:w=1.4:g=1.4, acompressor=threshold=-20dB:ratio=2.4:attack=12:release=140:makeup=1.5, alimiter=limit=-1.5dB:attack=5:release=50` (tiz boost/`highshelf` uygulanmaz).
-- **Miksaj ve teslim:** Temizlenen vokal `-15,0 LUFS`, müzik `-33,0 LUFS`, SFX `-31,0 LUFS` seviyesine sabitlenir; ardından `tools/audio_master.py` (`--music-db -3`, `--target-lufs -14.0`, `48 kHz` stereo) ile master alınır. Teslim öncesi hem ses kanalı hem son video dinlenerek dip gürültüsü ve telaffuz doğrulanır.
+- **Geçici düşük-mikrofon ön işleme ve master (tek sabit komut):**
+  `python tools/voice_pipeline.py --raw <trimmed.wav> --out <vo_clean.wav> --music <bgm> --duration <sn> --master <master_48k.wav> --report <audio/voice_report.json>`
+  Bu araç ham kaydın gerçek LUFS ve sessizlik tabanını (`p10`/`p25`) dinamik ölçerek `afftdn` ve `agate` eşiklerini otomatik uyarlar, dip gürültüsü `-80 dB` üstündeyse işlemi durdurur ve `tools/audio_master.py` ile `48 kHz` stereo `-14.0 LUFS` master üretir. Teslim öncesi sesin temizliği doğrulandıktan sonra kurguya alınır.
 
 ## 5. Referans ve Bilgi Kaynakları
 - **GenStudio üretim kuralları:** `.agents/skills/genstudio-motion-craft/SKILL.md`, `.agents/skills/genstudio-visuals/SKILL.md`, `.agents/skills/genstudio-audio-edit/SKILL.md` ve `.agents/skills/genstudio-critic/SKILL.md`

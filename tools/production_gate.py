@@ -1,0 +1,202 @@
+#!/usr/bin/env python3
+"""GenStudio Autonomous Production & Quality Gate (Rules 3, 4, 7 enforcement).
+
+Single prefix-matchable CLI:
+  python tools/production_gate.py <project_dir> [--video <exports/final.mp4>] [--html <build/scene.html>]
+
+Validates 4 mandatory non-skippable stages before final delivery:
+  1. 01_story_radio.json        -> Rough cut / radio edit (hook, structure, pacing) [Rule 3]
+  2. 02_storyboard_engines.json -> Scene-by-scene engine/skill choice & real-source rule [Rule 4]
+  3. Technical Gates            -> critic_pack (0 warnings, 1080+, 48kHz, -14 LUFS),
+                                   voice noise floor (<= -80 dB p10),
+                                   optional HTML text/glyph overflow & clipping check [Rule 7]
+  4. 04_independent_critic.json -> Separate blind critic subagent verdict == PASS [Rule 7]
+
+Exits 0 ONLY when all gates pass and writes critic/production_gate_pass.json.
+Exits 1 with concrete machine-readable failure reasons for self-healing loops.
+"""
+import argparse
+import json
+import os
+import subprocess
+import sys
+
+
+ALLOWED_ENGINES = {
+    "hyperframes", "motion-kit", "motion-doctrine", "motion-director",
+    "threejs", "cinematic-3d-video", "blender", "manim", "map-kit",
+    "maplibre", "remotion", "subtitle-kit", "ffmpeg-real-footage", "parallax-25d"
+}
+
+
+def load_json(path: str) -> tuple[dict | None, str | None]:
+    if not os.path.isfile(path):
+        return None, f"MISSING: {os.path.basename(path)}"
+    try:
+        with open(path, "r", encoding="utf-8") as f:
+            return json.load(f), None
+    except Exception as e:
+        return None, f"INVALID_JSON ({os.path.basename(path)}): {e}"
+
+
+def check_story(proj: str) -> list[str]:
+    errs = []
+    data, err = load_json(os.path.join(proj, "01_story_radio.json"))
+    if err:
+        return [err]
+    for key in ("genre", "channel", "hook", "acts", "radio_cut_text"):
+        if not data.get(key):
+            errs.append(f"01_story_radio.json missing required field: {key}")
+    acts = data.get("acts", [])
+    if not isinstance(acts, list) or len(acts) < 3:
+        errs.append("01_story_radio.json must define at least 3 structural acts (giriş/gelişme/sonuç).")
+    return errs
+
+
+def check_storyboard(proj: str) -> list[str]:
+    errs = []
+    data, err = load_json(os.path.join(proj, "02_storyboard_engines.json"))
+    if err:
+        return [err]
+    if not data.get("carrier_element"):
+        errs.append("02_storyboard_engines.json missing continuity carrier_element.")
+    is_real_news = bool(data.get("real_product_or_news", False))
+    scenes = data.get("scenes", [])
+    if not isinstance(scenes, list) or len(scenes) < 2:
+        errs.append("02_storyboard_engines.json must contain at least 2 planned scenes.")
+        return errs
+    engines_used = set()
+    for i, sc in enumerate(scenes, 1):
+        eng = str(sc.get("engine", "")).strip().lower()
+        src_type = str(sc.get("source_type", "")).strip().lower()
+        if eng not in ALLOWED_ENGINES:
+            errs.append(f"Scene {i}: engine '{eng}' is not an installed GenStudio engine ({sorted(ALLOWED_ENGINES)}).")
+        else:
+            engines_used.add(eng)
+        if is_real_news and src_type in ("ai_product_image", "ai_generated_product"):
+            errs.append(f"Scene {i}: AI-generated product image forbidden in real product/news video.")
+        if not sc.get("visual_intent"):
+            errs.append(f"Scene {i}: missing visual_intent.")
+    return errs
+
+
+def check_audio_report(proj: str) -> list[str]:
+    errs = []
+    vp = os.path.join(proj, "audio", "voice_report.json")
+    data, err = load_json(vp)
+    if err:
+        return [f"AUDIO_GATE: {err} (run python tools/voice_pipeline.py first)"]
+    if not data.get("noise_gate_passed"):
+        p10 = data.get("clean_voice", {}).get("noise_floor_p10_db")
+        errs.append(f"AUDIO_NOISE_FAIL: p10={p10} dB exceeds limit.")
+    return errs
+
+
+def check_video_critic(proj: str, video_path: str) -> list[str]:
+    errs = []
+    critic_dir = os.path.join(proj, "critic")
+    rep_path = os.path.join(critic_dir, "report.json")
+    if video_path and os.path.isfile(video_path):
+        cp_py = os.path.join(os.path.dirname(os.path.abspath(__file__)), "critic_pack.py")
+        r = subprocess.run([sys.executable, cp_py, video_path, critic_dir], capture_output=True, text=True)
+        if r.returncode != 0:
+            return [f"CRITIC_PACK_EXEC_FAIL: {r.stderr[-300:]}"]
+    data, err = load_json(rep_path)
+    if err:
+        return [f"VIDEO_GATE: {err}"]
+    if data.get("warnings"):
+        errs.append(f"CRITIC_PACK_WARNINGS: {data['warnings']}")
+    if not data.get("has_audio"):
+        errs.append("VIDEO_GATE: video has no audio track.")
+    lufs = float((data.get("loudness") or {}).get("input_i", -99.0))
+    if not (-16.5 <= lufs <= -12.0):
+        errs.append(f"LOUDNESS_OUT_OF_RANGE: {lufs} LUFS (expected -16.5..-12.0).")
+    return errs
+
+
+def check_html_overflow(html_path: str) -> list[str]:
+    """Check rendered DOM text containers for clipping/overflow using installed playwright-core."""
+    if not html_path or not os.path.isfile(html_path):
+        return []
+    node_code = (
+        "const {createRequire}=require('module');"
+        "const req=createRequire('file:///C:/Repos/GenStudio/tools/.runtime/video/package.json');"
+        "const {chromium}=req('playwright-core');"
+        "(async()=>{"
+        "const b=await chromium.launch({executablePath:'C:\\\\Program Files\\\\Google\\\\Chrome\\\\Application\\\\chrome.exe',headless:true});"
+        "const p=await b.newPage({viewport:{width:1080,height:1920}});"
+        f"await p.goto('file:///'+{json.dumps(html_path.replace(os.sep, '/'))}.replace(/'/g,'%27'),{{waitUntil:'networkidle'}});"
+        "await p.evaluate(()=>document.fonts.ready);"
+        "const clipped=await p.evaluate(()=>{"
+        "  const bad=[];"
+        "  for(const el of document.querySelectorAll('*')){"
+        "    const st=getComputedStyle(el);"
+        "    if(st.overflow==='hidden'||st.overflowY==='hidden'){"
+        "      if(el.scrollHeight>el.clientHeight+2||el.scrollWidth>el.clientWidth+2){"
+        "        bad.push({tag:el.tagName,id:el.id,cls:el.className,sh:el.scrollHeight,ch:el.clientHeight,sw:el.scrollWidth,cw:el.clientWidth});"
+        "      }"
+        "    }"
+        "  }"
+        "  return bad;"
+        "});"
+        "await b.close();"
+        "console.log(JSON.stringify(clipped));"
+        "})().catch(e=>{console.error(e);process.exit(2);});"
+    )
+    r = subprocess.run(["node", "-e", node_code], capture_output=True, text=True)
+    if r.returncode != 0:
+        return [f"HTML_OVERFLOW_CHECK_ERROR: {r.stderr[-250:]}"]
+    try:
+        clipped = json.loads(r.stdout.strip().splitlines()[-1])
+    except Exception:
+        return [f"HTML_OVERFLOW_PARSE_ERROR: {r.stdout[-200:]}"]
+    if clipped:
+        return [f"TEXT_OR_GLYPH_CLIPPED: {len(clipped)} clipped containers: {clipped[:3]}"]
+    return []
+
+
+def check_independent_critic(proj: str) -> list[str]:
+    errs = []
+    data, err = load_json(os.path.join(proj, "04_independent_critic.json"))
+    if err:
+        return [err]
+    if str(data.get("verdict", "")).upper() != "PASS":
+        errs.append(f"INDEPENDENT_CRITIC_NOT_PASS: verdict={data.get('verdict')} issues={data.get('issues')}")
+    if not data.get("reviewer_agent") or data.get("reviewer_agent") == data.get("author_agent"):
+        errs.append("INDEPENDENT_CRITIC_RULE: reviewer_agent must be separate from author_agent.")
+    return errs
+
+
+def main() -> None:
+    p = argparse.ArgumentParser(description="GenStudio 4-stage production & quality gate.")
+    p.add_argument("project_dir", help="Path to video project folder")
+    p.add_argument("--video", default="", help="Optional path to rendered MP4 to run critic_pack on")
+    p.add_argument("--html", default="", help="Optional HTML/HyperFrames scene to test for clipped text/glyphs")
+    args = p.parse_args()
+
+    proj = os.path.abspath(args.project_dir)
+    failures = {
+        "story_radio": check_story(proj),
+        "storyboard_engines": check_storyboard(proj),
+        "audio_noise": check_audio_report(proj),
+        "video_critic_pack": check_video_critic(proj, args.video),
+        "html_glyph_overflow": check_html_overflow(args.html),
+        "independent_critic": check_independent_critic(proj),
+    }
+    all_errs = [f"[{k}] {e}" for k, lst in failures.items() for e in lst]
+    passed = len(all_errs) == 0
+    result = {"project": proj, "passed": passed, "error_count": len(all_errs), "failures": failures}
+
+    out_dir = os.path.join(proj, "critic")
+    os.makedirs(out_dir, exist_ok=True)
+    out_file = os.path.join(out_dir, "production_gate_pass.json" if passed else "production_gate_fail.json")
+    with open(out_file, "w", encoding="utf-8") as f:
+        json.dump(result, f, indent=2, ensure_ascii=False)
+
+    print(json.dumps(result, indent=2, ensure_ascii=False))
+    if not passed:
+        sys.exit(1)
+
+
+if __name__ == "__main__":
+    main()

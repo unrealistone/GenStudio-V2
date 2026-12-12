@@ -220,15 +220,17 @@
       ]
     },
     "3": {
-      "method": "scope_categories_and_behavior",
+      "method": "scope_categories_and_production_gate",
+      "gate": "tools/production_gate.py (01_story_radio.json)",
       "tests": [
         "ordinary_tool_scope"
       ],
-      "limit": "semantic"
+      "limit": "structural story/pacing gate enforced by production_gate.py; creative judgment remains semantic"
     },
     "4": {
-      "method": "behavior",
-      "limit": "requires video type modules; semantic",
+      "method": "capability_discovery_and_production_gate",
+      "gate": "tools/production_gate.py (02_storyboard_engines.json)",
+      "limit": "engine/source compliance enforced by production_gate.py; aesthetic choice remains semantic",
       "tests": [
         "capability_inventory_metadata",
         "capability_inventory_selection",
@@ -255,8 +257,9 @@
       "limit": "only intercepted tools"
     },
     "7": {
-      "method": "behavior",
-      "limit": "semantic"
+      "method": "production_gate_and_independent_critic",
+      "gate": "tools/production_gate.py + tools/voice_pipeline.py + 04_independent_critic.json",
+      "limit": "noise floor, glyph clipping, critic_pack and blind critic verdict enforced programmatically; subjective taste remains semantic"
     },
     "8": {
       "method": "memory_scope_and_protection",

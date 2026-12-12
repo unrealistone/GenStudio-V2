@@ -23,21 +23,24 @@ GenStudio, tek bir motora, tek bir video türüne, tek bir bilgisayara veya tek 
 4. Uzmanlık bilgisi gerekiyorsa `knowledge/README.md` uyarınca AI Brain'de yalnız ilgili konuyu araştır. Wiki karar desteğidir, kural değildir; mevcut marka profili, onaylı kişisel tercihler, skill ve araç yöntemi korunur. Erişim yoksa yapılabilen işi sürdür, zorunlu eksik bilgiyi bildir.
 5. Yönlendiricinin önerdiği ve gerçekten ilgili **`playbooks/*.md`** uzmanlık kılavuzlarını oku (yalnızca bu videoya gerekenleri oku — bağlamı şişirme!). Tüm ekosistem ve lisans/risk matrisi için `ECOSYSTEM.md` dosyasına bak.
 
-## 2. Zorunlu Üretim Kapıları (50 Revizyon Döngüsünü Önleme)
-Aşağıdaki kalite kontrolleri işin ölçeğine göre uygulanır. Onaylı görev içindeki teknik plan, test, önizleme, düzeltme ve final render için tekrar kullanıcı onayı istenmez. Kullanıcının özellikle seçim yapması gereken yaratıcı kararlar, kapsam değişiklikleri ve özel onaylar ayrı tutulur.
-1. **Plan & Sahne Akışı:** Metin + sahne bazlı teknik seçimi (ekran kaydı, yüksek çözünürlüklü arşiv, özgün illüstrasyon, 2D motion, harita, Manim vb.) kullanıcıyla netleştir.
-2. **Kaynak Toplama + Sert Kapı (`asset_gate.py`):**
-   - Açık arşivler -> `python tools/media_fetch.py ... --min-width 1920`
-   - Tüm görsel/ses/video kaynakları -> `python tools/asset_gate.py <assets_dir>` (karışık kaynaklarda önce bütünlük; çözünürlük kontrolü gerçek ekran yerleşimine ve hedef formata göre). Yalnız bozuk/yetersiz kaynağı değiştir; alakasız aşamaları durdurma.
-3. **Render Öncesi Önizleme Kapısı (`preview_frames.py`):**
-   - `python tools/preview_frames.py --images-dir <assets_dir> <preview_dir>` veya `--hyperframes-dir` / `--video` ile hızlı kare tahtası çıkar, gözle kontrol et. Kullanıcı önizleme onayı istemişse veya çözülmemiş yaratıcı karar varsa göster; normal işte iç kontrol yeterlidir.
-4. **Parçalı Uzmanlık Yürütmesi (Yalnızca Gerekenler):**
+## 2. Zorunlu 6 Aşamalı Yönetmen İş Akışı ve Kalite Kapıları (Kestirme & Katalog Yasağı)
+Aşağıdaki sıra her video projesinde bağlayıcıdır. Kurulu motorlar (`HyperFrames`, `motion-kit`, `motion-doctrine`, `Three.js`/`cinematic-3d-video`, `subtitle-kit`, `map-kit`, `voice_pipeline.py`) varken sebepsiz derme çatma script yazılmaz. Onay penceresini önlemek için inline `python -c` yerine sabit `python tools/...` komutları kullanılır.
+
+1. **Radyo Kurgusu & Kaba Kurgu (`01_story_radio.json`):** Önce yalnızca hikâye iskeleti (giriş–gelişme–sonuç), metin ve tempo kurulur (*Walter Murch sırası: Duygu → Hikâye → Ritim*). Sırf sesle akmayan kurgu görsele geçirilmez.
+2. **Storyboard & Sahne Bazlı Motor Seçimi (`02_storyboard_engines.json`):** Her cümle/vuruşun ne anlattığına göre en mantıklı **kurulu motor/skill** seçilir (gerçek ürün/haber → gerçek klip + dikeyde *restack*, görünmeyen mekanizma → 3D veya gerçek tracking'li şematik, sayı/kıyas → hareketli veri grafiği, mekân → harita, vurgu → kinetik tipografi) ve sahneleri bağlayan tek **taşıyıcı öğe** belirlenir. Gerçek ürün/haber videosunda AI ile uydurma ürün görseli yasaktır.
+3. **Gerçek Kaynak Toplama + Sert Kapı (`asset_gate.py`):**
+   - Açık arşivler -> `python tools/media_fetch.py ... --min-width 1920` veya gerçek resmi basın/lansman klipleri.
+   - Tüm kaynaklar -> `python tools/asset_gate.py <assets_dir>` ile doğrulanır.
+4. **Ses Hattı & Gürültü Kapısı (`voice_pipeline.py`):**
+   - `python tools/voice_pipeline.py --raw <raw.wav> --out <vo_clean.wav> --music <bgm> --master <master.wav> --report <audio/voice_report.json>` (dip gürültüsü `-80 dB` üstündeyse durur).
+5. **Parçalı Uzmanlık Üretimi (Kurulu Motorlarla):**
    - Ekran kaydı / ham görüntü / kelime senkronu -> `genstudio-footage`
-   - Görseller / 2D-3D motor seçimi -> `genstudio-visuals` + `genstudio-motion-craft`
-   - Ses miksajı / kurgu / `.otio`-`.fcpxml` export -> `genstudio-audio-edit`
-   - Altyazı / kinetik 9:16 başlıklar -> `genstudio-subtitles`
-5. **Eleştirmen Denetimi (`genstudio-critic`) -> Düzeltme -> Final Master:**
-   - `python tools/critic_pack.py <taslak.mp4> <critic_dir>` çalıştır, kareleri gözle denetle, eksikleri dürüstçe raporla.
+   - Görseller / 2D-3D / hareketli grafik -> `genstudio-visuals` + `genstudio-motion-craft` + kurulu upstream (`HyperFrames`, `motion-doctrine`, `motion-director`, `cinematic-3d-video`)
+   - Altyazı -> `genstudio-subtitles` (`engine/subtitle-kit/make_ass.py`)
+   - Ses miksajı / `.otio`-`.fcpxml` -> `genstudio-audio-edit`
+6. **Zorunlu Teknik Kapı + Bağımsız Kör Denetmen (`production_gate.py`):**
+   - Üreten ajan kendi çıktısına onay veremez. Ayrı bir **denetmen alt ajan** yalnızca kare tahtasını (`contact_sheet.png`), anahtar kareleri ve teknik raporları değerlendirip `04_independent_critic.json` (`verdict: "PASS"`) yazar.
+   - Final teslim öncesi `python tools/production_gate.py <project_dir> --video <final.mp4> [--html <scene.html>]` çalıştırılır (aşama kanıtları + ses gürültü tabanı + harf/glif kesilme kontrolü + `critic_pack` 0 uyarı + bağımsız denetmen `PASS`). `EXIT 0` olmadan teslim yapılmaz.
 
 ## 3. Cihaz Bağımsızlık, Maliyet, İletişim ve Devamlılık
 - **Ek ücret yok:** Yalnızca mevcut abonelikler ve ücretsiz/açık kaynak araçlar kullanılır. Ücretli API, yeni abonelik veya cloud render kredisi harcanmaz.
