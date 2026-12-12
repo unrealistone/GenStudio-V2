@@ -268,7 +268,7 @@ function inspectBash(s,checks,cwd="",environment={}){
       if(script.startsWith("-")||values[i].missing)return unknown();
       if(sensitive(script)&&!skill(full(script),exe)&&!(exe==="node"&&/^(?:\.\/)?control\/(?:test|sync-rules)\.cjs$/i.test(slash(script))&&i===a.length))return special(script);
       if(/(?:^|\/)wiki\.py$/i.test(slash(script))&&a[i]==="index")return special(script+" index");
-      if(current&&sensitive(".")&&!skill(full(script),exe))return special(current);
+      if(current&&sensitive(".")&&!skill(full(script),exe)&&!checks.readOnlyScript?.(exe,full(script)))return special(current);
       let role="other";
       for(;i<a.length;i++){
         let v=a[i];const m=/^(-{1,2}[a-z][a-z0-9_-]*)(?:=(.*))?$/i.exec(v);

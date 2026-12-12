@@ -195,7 +195,7 @@ function inspectInterpreter(exe,args,ctx,checks){
   const script=args[i++];
   if(script.startsWith("-"))return unknown(); // Inline code or module mode: legacy/native checks.
   if(sensitiveOperand(script,ctx,checks)&&!skillScript(normalizePath(script,ctx.cwd),exe)&&!/^(?:\.\/)?control\/(?:test|sync-rules)\.cjs$/i.test(slash(script)))return protectedResult(script);
-  if(ctx.cwd&&unsafeDestination(".",ctx,checks)&&!skillScript(normalizePath(script,ctx.cwd),exe))return protectedResult(ctx.cwd);
+  if(ctx.cwd&&unsafeDestination(".",ctx,checks)&&!skillScript(normalizePath(script,ctx.cwd),exe)&&!checks.readOnlyScript?.(exe,normalizePath(script,ctx.cwd)))return protectedResult(ctx.cwd);
   let role="other";
   for(;i<args.length;i++){
     let value=args[i];

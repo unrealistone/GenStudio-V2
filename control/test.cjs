@@ -513,6 +513,45 @@ function tests(evaluate,policy) {
     return good.every(x=>check(x).allow)&&bad.every(x=>!check(x).allow)&&
       !evaluate(evt("PreToolUse",{tool_name:"Bash",tool_input:{command:good[0]},cwd}),stopped,policy,"claude",options).allow;
   });
+  run("read_only_script_contracts",()=>{
+    const repoRoot="C:/Repos/GenStudio",brain="G:/Drive'im/Obsidian/AI Brain";
+    const script=repoRoot+"/tools/capabilities.cjs";
+    const verifyReadOnlyScript=(exe,file)=>exe==="node"&&file.replace(/\\/g,"/").toLowerCase()===script.toLowerCase();
+    const options={repoRoot,brain,home:"C:/Users/test",verifyReadOnlyScript};
+    const command='node "c:\\Repos\\GenStudio\\tools\\capabilities.cjs" --query "3d cad blender fusion python render"';
+    const names={claude:"Bash",codex:"exec_command",antigravity:"run_command",kimi:"Shell"};
+    return Object.entries(names).every(([platform,tool])=>{
+      const s=grant("yerel çalışma",platform);
+      return [tool,"PowerShell"].every(tool_name=>{
+        const ev=cmd=>evt("PreToolUse",{tool_name,tool_use_id:"native",turn_id:"t1",cwd:brain,
+          tool_input:tool_name==="run_command"?{CommandLine:cmd,WorkingDirectory:brain}:{command:cmd}});
+        const check=(cmd,want,opts=options)=>{
+          const e=ev(cmd),v=evaluate(e,s,policy,platform,opts);
+          if(v.allow!==want||(want&&approvalRoute(e,v,platform)!==null))
+            throw Error(platform+"/"+tool_name+" "+cmd+": "+JSON.stringify(v.reason));
+          return !evaluate(e,stopped,policy,platform,opts).allow;
+        };
+        return check(command,true)&&check(command+' --all --limit 20',true)&&
+          check(command+' > "wiki/note.md"',false)&&
+          check(command+'; echo x > "wiki/note.md"',false)&&
+          check(command.replace("GenStudio","Other"),false)&&
+          check(command.replace("capabilities.cjs","unknown.cjs"),false)&&
+          check(command.replace("--query","--out"),false)&&
+          check(command,false,{...options,verifyReadOnlyScript:()=>false})&&
+          check(command,false,{...options,verifyReadOnlyScript:undefined});
+      });
+    });
+  });
+  run("read_only_script_provenance",()=>{
+    const {createScriptVerifier}=require("./script-effects.cjs"),crypto=require("node:crypto");
+    const verify=createScriptVerifier({root,policy,fs,path,crypto,platform:process.platform,environment:{}});
+    const file=path.join(root,"tools","capabilities.cjs");
+    if(!verify("node",file)||verify("python",file)||verify("node",path.join(root,"tools","unknown.cjs")))return false;
+    const altered={...fs,readFileSync:p=>Buffer.concat([fs.readFileSync(p),Buffer.from("\n// altered")])};
+    const modified=createScriptVerifier({root,policy,fs:altered,path,crypto,platform:process.platform,environment:{}});
+    const preloaded=createScriptVerifier({root,policy,fs,path,crypto,platform:process.platform,environment:{NODE_OPTIONS:"--require evil.cjs"}});
+    return !modified("node",file)&&!preloaded("node",file);
+  });
   run("reported_bash_workflows",()=>{
     const pre='SK="C:/Users/ayata/.claude/skills/logo-design/scripts"; ';
     const cases=[pre+'python "$SK/search_library.py" --query "arch" | head',

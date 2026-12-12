@@ -109,7 +109,7 @@ function evaluateTool(event, state, policy, platform, options={}) {
     const nativeSandbox = platform === "antigravity" && name === "run_command" && native && input.BypassSandbox === true;
     if (input.BypassSandbox === true && !nativeSandbox) return ask("Sandbox dışı erişim için platform onayı gerekli; web araştırması yetkisiyle ilgisi yok. Kullanıcıya belirtilen proje klasörü ve işlem için onay sun.");
     const command = input.command ?? input.CommandLine ?? event.command;
-    const violation = explicitShellViolation(command, scopes, policy, name, cwd, options.environment,targets);
+    const violation = explicitShellViolation(command, scopes, policy, name, cwd, options.environment,targets,options.verifyReadOnlyScript);
     if (violation) return violation === "Komut doğrulanamadı." ? deny(violation) : ask(violation);
   }
   if (policy.directWrites.includes(name)) {

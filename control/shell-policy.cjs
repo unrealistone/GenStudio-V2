@@ -179,7 +179,7 @@ function legacyShellViolation(command, scopes, policy, shellName) {
   return null;
 }
 
-function explicitShellViolation(command, scopes, policy, shellName, cwd, environment, targets) {
+function explicitShellViolation(command, scopes, policy, shellName, cwd, environment, targets, verifyReadOnlyScript) {
   if (typeof command !== "string" || !command.trim()) return "Komut doğrulanamadı.";
   const ps = shellName === "PowerShell" ||
     /(?:^|[;\r\n])\s*(?:Set-Location|Get-ChildItem|Get-Content|Copy-Item|Set-Content|Add-Content|Out-File|New-Item|Remove-Item|Move-Item|Rename-Item|Test-Path|Select-String|Where-Object|ForEach-Object|Expand-Archive|Compress-Archive|Measure-Object|Resolve-Path)\b/i.test(command) ||
@@ -188,6 +188,8 @@ function explicitShellViolation(command, scopes, policy, shellName, cwd, environ
   const checks={
     rooted:!!targets,
     gitRead, gitPush,
+    // A command that modifies preload settings cannot inherit this contract.
+    readOnlyScript:typeof verifyReadOnlyScript==="function"&&!/\bNODE_OPTIONS\b/i.test(command)?verifyReadOnlyScript:()=>false,
     rootTarget:p=>!!targets&&targets.isRoot(p),
     unresolved:p=>!!targets&&!targets.paths(p).length,
     protected:p=>targets?targets.protected(p):matchesProtected(pathParts(p),policy.protected),

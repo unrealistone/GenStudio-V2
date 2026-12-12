@@ -1,5 +1,12 @@
 {
-  "version": 7,
+  "version": 8,
+  "readOnlyScripts": [
+    {
+      "interpreter": "node",
+      "path": "tools/capabilities.cjs",
+      "gitBlob": "d8aecea9dc28d98bd9761630d2247ca5721994a2"
+    }
+  ],
   "scopes": {
     "dosya okuma": "read",
     "web araştırması": "web",
@@ -208,7 +215,9 @@
         "internal_child_messages",
         "real_platform_tool_protocol",
         "actual_shell_and_kimi_fields",
-        "mixed_cli_read_stages"
+        "mixed_cli_read_stages",
+        "read_only_script_contracts",
+        "read_only_script_provenance"
       ]
     },
     "2": {

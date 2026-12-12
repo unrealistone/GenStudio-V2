@@ -3,6 +3,7 @@ const os = require("node:os");
 const path = require("node:path");
 const crypto = require("node:crypto");
 const { evaluate } = require("./core.cjs");
+const { createScriptVerifier } = require("./script-effects.cjs");
 const { adaptAntigravityEvent, approvalRoute } = require("./platform-protocol.cjs");
 const { buildPromptOutput, buildSessionContext } = require("./reminder.cjs");
 const { requestLocalApproval } = require("./approval.cjs");
@@ -83,7 +84,7 @@ try {
   const policyRaw=norm(fs.readFileSync(path.join(__dirname,"policy.json"),"utf8"));
   const policy=JSON.parse(policyRaw);
   // A change to any runtime decision module invalidates old task grants.
-  const runtimeFiles=["core.cjs","task-state.cjs","tool-policy.cjs","shell-policy.cjs","platform-protocol.cjs","hook.cjs","approval.cjs","powershell-effects.cjs","delegation.cjs","bash-effects.cjs","native-effects.cjs","targets.cjs","repo-root.cjs","reminder.cjs"];
+  const runtimeFiles=["core.cjs","task-state.cjs","tool-policy.cjs","shell-policy.cjs","platform-protocol.cjs","hook.cjs","approval.cjs","powershell-effects.cjs","delegation.cjs","bash-effects.cjs","native-effects.cjs","targets.cjs","repo-root.cjs","reminder.cjs","script-effects.cjs"];
   const fingerprint=hash([rules,policyRaw,...runtimeFiles.map(name=>name+"\0"+norm(fs.readFileSync(path.join(__dirname,name),"utf8")))].join("\0"));
   const sessionId=platform==="antigravity"?rawEvent.conversationId:rawEvent.session_id;
   if(typeof sessionId!=="string"||!sessionId.trim())throw Error("Oturum kimliği eksik");
@@ -164,7 +165,8 @@ try {
     const to=event.tool_input?.Recipient;
     if(typeof to==="string"&&to.trim()&&delegationControl.sameTask(stateKey,hash(platform+"\0"+sessionRoot+"\0"+to),fingerprint,io))internalRecipient=to;
   }
-  const verdict=evaluate(event,state,policy,platform,{environment:process.env,repoRoot:root,home:os.homedir(),brain:process.env.GENSTUDIO_BRAIN_PATH,canonical,internalRecipient});
+  const verifyReadOnlyScript=createScriptVerifier({root,policy,fs,path,crypto,platform:process.platform,environment:process.env});
+  const verdict=evaluate(event,state,policy,platform,{environment:process.env,repoRoot:root,home:os.homedir(),brain:process.env.GENSTUDIO_BRAIN_PATH,canonical,internalRecipient,verifyReadOnlyScript});
   if(platform==="antigravity"&&verdict.context==="granted")grantId=randomId();
   const type=event.hook_event_name;
   const route=approvalRoute(event,verdict,platform);
