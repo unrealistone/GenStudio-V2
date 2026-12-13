@@ -23,6 +23,8 @@ GenStudio, tek bir motora, tek bir video türüne, tek bir bilgisayara veya tek 
 4. Uzmanlık bilgisi gerekiyorsa `knowledge/README.md` uyarınca AI Brain'de yalnız ilgili konuyu araştır. Wiki karar desteğidir, kural değildir; mevcut marka profili, onaylı kişisel tercihler, skill ve araç yöntemi korunur. Erişim yoksa yapılabilen işi sürdür, zorunlu eksik bilgiyi bildir.
 5. Yönlendiricinin önerdiği ve gerçekten ilgili **`playbooks/*.md`** uzmanlık kılavuzlarını oku (yalnızca bu videoya gerekenleri oku — bağlamı şişirme!). Tüm ekosistem ve lisans/risk matrisi için `ECOSYSTEM.md` dosyasına bak.
 
+6. **Onaylı öğrenmeleri otomatik seç:** knowledge/LEARNING.md akışını uygula. route_project.py raporundaki kapsamı brief'e göre netleştir; aktif kayıt varsa mevcut plan.json'a learning_context, tools[] aşaması ve tools/learning.cjs plan çıktısı ekle. Her ilgili üretim parçasından önce resolve ile yalnız o aşamanın seçilmiş yöntemi/notunu yükle. Yeni konu için önceki videoyu kopyalama. Alt görevde aynı seçim ve kapsamı devret. Boş indekste ek işlem zorunlu değil. Anlamlı deneme/geri bildirimin kaynaklarını proje içi learning-history.jsonl kaydına işle; her renderı veya sohbeti kopyalama. Kullanıcının -learn isteği için üretim yerine ayrı öğrenme incelemesi akışını kullan.
+
 ## 2. Zorunlu 6 Aşamalı Yönetmen İş Akışı ve Kalite Kapıları (Kestirme & Katalog Yasağı)
 Aşağıdaki sıra her video projesinde bağlayıcıdır. Kurulu motorlar (`HyperFrames`, `motion-kit`, `motion-doctrine`, `Three.js`/`cinematic-3d-video`, `subtitle-kit`, `map-kit`, `voice_pipeline.py`) varken sebepsiz derme çatma script yazılmaz. Onay penceresini önlemek için inline `python -c` yerine sabit `python tools/...` komutları kullanılır.
 

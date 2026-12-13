@@ -31,3 +31,6 @@ Ses varsa `audio/voice_report.json` içinde `noise_gate_passed:true`.
 - `delivery_report.json` içinde `unverified: []` alanı (doğrulanamayanlar; yoksa boş liste).
 
 Not: Kapı yalnızca proje klasörü (`.../Projects/<proje>`) içinde çalışan komutlara uygulanır. Kapı yalnızca kaydın varlığını ve tutarlılığını denetler; sesin doğallığı veya tasarım zevki kodla ölçülemez, bunlar `unverified` alanında dürüstçe yazılır.
+
+## Öğrenme seçimi (kural 4 ve 8)
+Aktif öğrenme indeksi varsa mevcut plan.json içinde learning_context, tools[] stage ve learning_selection doğrulanır. tools/learning.cjs plan --file <plan.json> seçimi üretir; resolve ile ilgili parça yüklenir. Boş indeks mevcut akışı değiştirmez. Yöntem ve bilgi erişim kaydı senaryo öncesi araştırma/metin, render öncesi üretim ve teslim öncesi tüm ilgili parçalar için doğrulanır. Sonraki bağımsız aşamadaki çelişki önceki aşamayı durdurmaz. Yeni onay penceresi yok. [Öğrenme akışı](../knowledge/LEARNING.md). Seçim ve hash kontrolü gerçek yaratıcı kaliteyi veya aracın fiilen kullanıldığını tek başına kanıtlamaz.

@@ -8,6 +8,7 @@ import argparse
 import json
 import os
 import sys
+import subprocess
 import unicodedata
 from datetime import datetime
 
@@ -407,6 +408,21 @@ def parse_genre(value: str) -> str:
     raise argparse.ArgumentTypeError(f"Unknown category {value!r}. Use --list for supported categories.")
 
 
+def learning_route(genre, brand, aspect, channel=None, language=None, domain=None):
+    """Read the shared approved index; no agent/model or network call."""
+    context = {"genre": genre, "brand": brand, "aspect": aspect}
+    context.update({k: v for k, v in {"channel": channel, "language": language, "domain": domain}.items() if v is not None})
+    try:
+        run = subprocess.run(["node", os.path.join(ROOT, "tools", "learning.cjs"), "route",
+                              "--context-json", json.dumps(context, ensure_ascii=True)],
+                             cwd=ROOT, capture_output=True, text=True, encoding="utf-8", timeout=15)
+        if run.returncode != 0:
+            return {"error": run.stderr.strip() or "Learning resolver exited " + str(run.returncode)}
+        return json.loads(run.stdout)
+    except (OSError, subprocess.SubprocessError, ValueError) as exc:
+        return {"error": str(exc)}
+
+
 def main() -> None:
     p = argparse.ArgumentParser(description="Route a GenStudio video project to the right engines, playbooks, and tools.")
     p.add_argument("--list", action="store_true", help="List all supported video genres.")
@@ -414,6 +430,9 @@ def main() -> None:
                    help="Video genre or showreel category label.")
     p.add_argument("--brand", default="_template", help="Brand profile folder under brands/.")
     p.add_argument("--aspect", choices=["16:9", "9:16", "1:1", "4:5"])
+    p.add_argument("--channel", help="Confirmed brand channel ID")
+    p.add_argument("--language", help="Confirmed language ID (none for silent)")
+    p.add_argument("--domain", help="Confirmed topic domain ID")
     p.add_argument("--title", default="Yeni Video Projesi")
     p.add_argument("--scaffold-dir", default="", help="Optional Google Drive or local project folder to scaffold.")
     p.add_argument("--json", action="store_true", help="Print JSON output.")
@@ -444,6 +463,7 @@ def main() -> None:
         "capability_inventory": "node tools/capabilities.cjs --query <task> (run from GenStudio root; inspect actual local tools and skills before choosing)",
         "tools_sequence": route["tools_sequence"],
         "risks": route["risks"],
+        "learning": learning_route(args.genre, args.brand, args.aspect, args.channel, args.language, args.domain),
     }
 
     if args.scaffold_dir:
@@ -460,6 +480,8 @@ def main() -> None:
     print("\nYerel yetenekleri doğrula: " + result["capability_inventory"])
     if result["missing_playbooks"]:
         print("Eksik uzmanlık kılavuzları: " + ", ".join(result["missing_playbooks"]))
+    if result["learning"].get("stages") or result["learning"].get("error"):
+        print("\nOnaylı öğrenme seçimi: " + json.dumps(result["learning"], ensure_ascii=False))
     print("\nMotor seçimi: " + result["selection_note"])
     print("\nÖnerilen Ana Motorlar:")
     for e in result["primary_engines"]:

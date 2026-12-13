@@ -73,7 +73,7 @@ function paidProvider(command, cwd, root) {
   return null;
 }
 
-function planProblems(root) {
+function planProblems(root, learningOptions={}) {
   const plan = readJson(path.join(root, "plan.json"));
   if (!plan) return ["plan.json yok"];
   const p = [];
@@ -86,7 +86,8 @@ function planProblems(root) {
         !Array.isArray(t.alternatives_considered) || !t.alternatives_considered.length)
       p.push(`tools[${i}] (part, tool, why>=10 karakter, alternatives_considered>=1)`);
   });
-  return p.length ? ["plan.json eksik: " + p.join("; ")] : [];
+  const learning=require("../tools/learning.cjs").planProblems(plan,undefined,{project:root,...learningOptions});
+  return [...(p.length ? ["plan.json eksik: " + p.join("; ")] : []),...learning];
 }
 function claimsProblems(root, plan) {
   if (!plan || plan.needs_claims !== true) return [];
@@ -134,6 +135,7 @@ function deliveryProblems(file) {
   else if (pass.video_sha256 !== sha256(file)) p.push("production_gate_pass.json bu video sürümüne ait değil (video değişti; kapıyı yeniden çalıştır)");
   const rep = readJson(path.join(root, "delivery_report.json"));
   if (!rep || !Array.isArray(rep.unverified)) p.push("delivery_report.json içinde unverified[] yok (kural 7: doğrulanamayanlar yazılmalı, boşsa [])");
+  p.push(...require("../tools/learning.cjs").planProblems(readJson(path.join(root,"plan.json")),undefined,{project:root,requireLoad:true}));
   return p.map(x => x + (m ? "" : ""));
 }
 
@@ -161,7 +163,7 @@ function check({ name, input = {}, cwd }) {
       const proj = typeof target === "string" ? projectOf(target) : null;
       if (proj && /^(?:01_story|.*(?:script|senaryo|narration|voiceover)).*\.(?:json|md|txt)$/i.test(base) && !/^(?:plan|claims)\.json$/i.test(base)) {
         const plan = readJson(path.join(proj, "plan.json"));
-        const p = [...planProblems(proj), ...claimsProblems(proj, plan)];
+        const p = [...planProblems(proj,{stages:["research","writing"],requireLoad:true}), ...claimsProblems(proj, plan)];
         if (p.length) return fmt("metin/senaryo", proj, p);
       }
       return null;
@@ -201,7 +203,12 @@ function check({ name, input = {}, cwd }) {
     const render = (RENDER.test(command) && !/\bstills\b/.test(command)) || FFMPEG_EXPORT.test(command);
     if (!paid && !render) return null;
     const plan = readJson(path.join(root, "plan.json"));
-    const problems = [...planProblems(root), ...claimsProblems(root, plan)];
+    // Only classify clearly identified paid operations. The existing cost
+    // guard is unchanged; unrelated later stages never gate an earlier call.
+    const paidOperation=String(plan?.paid_calls?.find(c=>c?.provider===paid)?.operation??"");
+    const paidStages=paid==="elevenlabs"||/\b(?:tts|voice|speech|seslendirme)\b/i.test(paidOperation)?["research","writing","voice"]:/\b(?:image|görsel|illustration)\b/i.test(paidOperation)?["visual-research","design"]:[];
+    const learningOptions=render?{stages:require("../tools/learning.cjs").STAGES.filter(s=>s!=="quality"),requireLoad:true}:{stages:paidStages,requireLoad:paidStages.length>0};
+    const problems = [...planProblems(root,learningOptions), ...claimsProblems(root, plan)];
     if (paid) problems.push(...paidProblems(root, plan, paid));
     if (render) problems.push(...renderProblems(root));
     if (problems.length) return fmt(paid ? "ücretli çağrı" : "üretim", root, problems);

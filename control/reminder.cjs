@@ -26,6 +26,9 @@ function buildContextText(policy) {
   const request = "İşi doğal dilde netleştir; GO veya -go bekle. Teknik kapsam etiketi isteme.";
   const active = "Onaylı görevde normal araçlar serbest. Uygun aracı kullan, maliyeti ve çıktıyı doğrula; gerekirse node tools/capabilities.cjs. Engeli gizleme. Özel işlem ayrı onay. Son satır: 'Görev durumu: tamamlandı'. Yeni işte yeni GO/-go.";
   return {
+    learn_wait: "Öğrenme incelemesi istendi; -go bekle. Kalıcı kayıt veya araştırma yetkisi yok.",
+    learn_granted: "Öğrenme incelemesi yetkili. knowledge/LEARNING.md akışını oku; kanıt ve taslak hazırla, kalıcı değişiklik yapma. Bilgi/yetenek için ayrı açık onay ve -go gerekir.",
+    learn_active: "Öğrenme incelemesi aktif; yalnız kanıt ve taslak. Kalıcı değişiklik yok. Son satır: Görev durumu: tamamlandı.",
     locked: "GO bekleniyor; yalnız konuş. " + request,
     no_scope: "İşi netleştir; " + request,
     revoked: "Yetki kapatıldı; yalnız konuş. " + request,

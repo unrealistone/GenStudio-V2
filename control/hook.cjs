@@ -108,7 +108,7 @@ try {
     consumeTicket:key=>{const from=path.join(dir,"ticket-"+key+".json"),to=from+"."+process.pid+".claimed";try{fs.renameSync(from,to);fs.rmSync(to,{force:true});return true}catch{return false}}
   };
   const save=(next)=>{
-    if(!next.active&&!next.pending.length&&!delegation){fs.rmSync(statePath,{force:true});return;}
+    if(!next.active&&!next.pending.length&&!next.pendingLearn&&!delegation){fs.rmSync(statePath,{force:true});return;}
     const temp=statePath+"."+process.pid+".tmp";
     fs.writeFileSync(temp,JSON.stringify({fingerprint,namespace,state:next,grantId,delegation}),{mode:0o600,flag:"wx"});
     fs.renameSync(temp,statePath);
@@ -135,7 +135,7 @@ try {
         if(!claimed){stopChild("Alt görev bileti doğrulanamadı veya süresi doldu; ana ajan görevi yeniden devretmeli.");return;}
         delegation=claimed.link;grantId=randomId();newChild=true;
         const turn=tInfo.turnId??(rawEvent.invocationNum!=null?"inv:"+rawEvent.invocationNum:null);
-        state={pending:[],active:{scopes:claimed.scopes,turn,turns:turn?[turn]:[]}};
+        state={pending:[],active:{scopes:claimed.scopes,turn,turns:turn?[turn]:[],...(claimed.learningMode?{learningMode:claimed.learningMode,goTurn:false}:{})}};
         save(state);
       }
     }
@@ -170,7 +170,7 @@ try {
   }
   const verifyReadOnlyScript=createScriptVerifier({root,policy,fs,path,crypto,platform:process.platform,environment:process.env});
   const verdict=evaluate(event,state,policy,platform,{relaxAfterGo:process.env.GENSTUDIO_STRICT!=="1",environment:process.env,repoRoot:root,home:os.homedir(),brain:process.env.GENSTUDIO_BRAIN_PATH,canonical,internalRecipient,verifyReadOnlyScript});
-  if(platform==="antigravity"&&verdict.context==="granted")grantId=randomId();
+  if(platform==="antigravity"&&["granted","learn_granted"].includes(verdict.context))grantId=randomId();
   const type=event.hook_event_name;
   const route=approvalRoute(event,verdict,platform);
   if(route==="claude"){

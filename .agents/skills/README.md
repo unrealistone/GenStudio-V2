@@ -13,3 +13,5 @@ Bu klasördeki 9 çekirdek beceri Antigravity, Claude Code, Codex ve Kimi taraf�
 | `genstudio-critic` | `asset_gate.py`, `preview_frames.py` ve `critic_pack.py` ile render öncesi/sonrası sert kalite denetimi. |
 | `genstudio-3d` | Gerektiğinde bağımsız 3D video sahne üretimi, motor seçimi, gerçek render ve görsel doğrulama. |
 | `genstudio-cad` | Ürün-bağımsız, ücretsiz ve MCP'siz katı B-Rep CAD modelleme (`build123d` -> `.step`), `evidence.json` kanıt disiplini ve `tools/cad_verify.py` çoklu açı/kesit doğrulaması. |
+
+Onaylı kapsamlı öğrenme referansları learning-index.json üzerinden seçilir. [Ortak öğrenme akışı](../../knowledge/LEARNING.md). Mevcut skill'ler korunur; indeks yalnız ilgili parça ve sürüme işaret eder.
