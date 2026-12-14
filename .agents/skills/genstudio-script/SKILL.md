@@ -20,9 +20,9 @@ Bu skill bir şablon değildir. Her haber kendi akışıyla anlatılır. Skill, 
 
 ## Yol
 
-**0. Proje.** Drive'da proje klasörü (`projects/README.md`), `plan.json` ve `claims.json`. Denetim bunlar olmadan metin dosyası yazdırmaz.
+**0. Proje.** Metin sohbette istense bile Drive'daki proje klasöründen geçer (`projects/README.md`): `plan.json`, `claims.json`, `script/material.md`. Platformun kendi onay sistemi Drive'a yazmayı engelliyorsa, bu izin işin en başında kullanıcıdan istenir (RULES.md madde 1). Geçici bir klasörde, kısaltılmış ya da uydurma malzemeyle `script_check.py` çalıştırmak kontrolü atlatmaktır; yapılmaz. Proje klasörü açılamıyorsa metin "yöntemden geçmedi" diye bildirilir.
 
-**1. Haber.** Kullanıcı haber vermediyse adaylar çıkarılır. Her biri için sorulur: Teknolojiyle ilgisi olmayan biri bunu arkadaşına "bak ne olmuş" diye anlatır mı? Haber ilgi çekici değilse metin videoyu kurtarmaz. Güncellik kontrol edilir; iki hafta önceki haber gündem kanalı için eskidir.
+**1. Haber.** Kullanıcı haber vermediyse adaylar çıkarılır. Her biri için sorulur: Teknolojiyle ilgisi olmayan biri bunu arkadaşına "bak ne olmuş" diye anlatır mı? Haber ilgi çekici değilse metin videoyu kurtarmaz. Seçim ölçütü, haberin ekranda ne kadar kolay gösterileceği değil, anlatmaya değer bir şey olmasıdır. Gündem videosu bir ürünün nasıl kullanıldığını tarif etmez; ne olduğunu, neyin değiştiğini, kimi etkilediğini anlatır. Güncellik kontrol edilir; iki hafta önceki haber gündem kanalı için eskidir.
 
 **2. Malzeme.** Birincil kaynak ve en az iki bağımsız kaynak sonuna kadar okunur; arama özeti yetmez. `script/material.md` içine yazılır:
 - Olay: hiç bilmeyen birine tek cümlede ne oldu
@@ -34,7 +34,7 @@ Bu skill bir şablon değildir. Her haber kendi akışıyla anlatılır. Skill, 
 
 İki kaynakla doğrulanamayan iddia `claims.json` içinde `excluded` olur ve metne girmez.
 
-**3. Yazım.** Malzemeyi okuduktan sonra kapatıp haberi anlamış biri olarak Türkçe anlat. Malzemeyi madde sırasıyla cümleye dökmek, metni hem çeviri gibi hem kalıp gibi yapar; ikisi de reddedildi. Uzunluğu haber belirler, köprü ve dolgu cümle girmez. Gerekirse birkaç farklı girişle denenip en iyisi seçilir.
+**3. Yazım.** Önce `material.md`'deki kalbe tekrar bakılır. Metin o kalbin etrafında tek bir ip olarak kurulur; birbirine bağlanmayan bilgiler art arda sıralanırsa haber değil özet olur. Malzemeyi okuduktan sonra kapatıp haberi anlamış biri olarak Türkçe anlat. Malzemeyi madde sırasıyla cümleye dökmek, metni hem çeviri gibi hem kalıp gibi yapar; ikisi de reddedildi. Uzunluğu haber belirler, köprü ve dolgu cümle girmez. Gerekirse birkaç farklı girişle denenip en iyisi seçilir.
 
 **4. Türkçe cümle geçişi.** Yazılan metin cümle cümle `turkce-cumle-kurulusu.md` gözüyle okunur:
 - İsim tamlamasında İngilizce dizilişi var mı?

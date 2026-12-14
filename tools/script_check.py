@@ -154,6 +154,35 @@ def check_text(text: str, material: str | None) -> dict:
     }
 
 
+def source_hosts(claim: dict) -> set[str]:
+    hosts = set()
+    for s in claim.get("sources") or []:
+        url = s.get("url", "") if isinstance(s, dict) else str(s)
+        m = re.match(r"https?://(?:www\.)?([^/]+)", url)
+        if m:
+            hosts.add(m.group(1).lower())
+    return hosts
+
+
+def material_problems(material: str | None) -> list[str]:
+    """Malzeme gerçekten kaynaktan çıkarılmış mı: olay, ayrıntılar ve kalp bölümleri dolu olmalı."""
+    if material is None:
+        return []
+    heads = re.split(r"^#{2,3}\s+", material, flags=re.M)
+    sections = {}
+    for block in heads[1:]:
+        title, _, body = block.partition("\n")
+        sections[tr_lower(title)] = body.strip()
+    problems = []
+    for need, label in (("olay", "Olay"), ("ayrıntı", "ayrıntılar"), ("kalp", "Kalp")):
+        hit = [b for t, b in sections.items() if need in t]
+        if not hit or not any(len(b) >= 20 for b in hit):
+            problems.append(f"material.md'de dolu bir '{label}' bölümü yok (adım 2)")
+    if len(material) < 500:
+        problems.append("material.md çok kısa; kaynaklar sonuna kadar okunup malzeme çıkarılmamış görünüyor (adım 2)")
+    return problems
+
+
 def find_project(path: str) -> str | None:
     d = os.path.abspath(path if os.path.isdir(path) else os.path.dirname(path))
     while True:
@@ -193,10 +222,20 @@ def final(project: str) -> int:
     result = check_text(text, material)
     if not result["passed"]:
         problems.append("mekanik kontrol geçmedi: " + "; ".join(f["rule"] for f in result["fails"]))
+    if not re.search(r"[\\/]Projects[\\/][^\\/]+$", project.rstrip("\\/")):
+        problems.append("metin Drive'daki bir proje klasöründe değil (adım 0); geçici klasörde kontrol yöntemden geçmiş sayılmaz")
+    problems.extend(material_problems(material))
     try:
         claims = json.loads(read(os.path.join(project, "claims.json")))
         if not isinstance(claims, list) or not claims:
             problems.append("claims.json boş (adım 2: iddialar iki kaynakla kaydedilir)")
+        else:
+            live = [c for c in claims if isinstance(c, dict) and c.get("status") != "excluded"]
+            weak = [i for i, c in enumerate(live) if len(source_hosts(c)) < 2]
+            if len(live) < 3:
+                problems.append(f"claims.json'da doğrulanmış iddia çok az ({len(live)}); malzeme kaynaktan çıkarılmamış görünüyor")
+            if weak:
+                problems.append(f"claims.json: iki bağımsız kaynağı olmayan iddialar {weak} (excluded değil)")
     except Exception:
         problems.append("claims.json yok veya okunamıyor (adım 2)")
     dog_path = os.path.join(project, "critic", "dogruluk.json")

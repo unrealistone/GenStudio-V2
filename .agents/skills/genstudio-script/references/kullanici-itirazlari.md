@@ -40,5 +40,11 @@ Onaylanan bir metnin iskeletini (soruyla açılış, soruyla kapanış) başka h
 ## "Ai olduğunun anlaşılması sadece ağız değil"
 Soruyla açılıp, "çünkü, yani" ile ilerleyip doktor uyarısıyla ve izleyiciye soruyla kapanan metin: her cümle sırasını bekleyip görevini yapıyor. Doğal ağızla yazılmış olsa da iskelet yapay. Malzemeyi madde sırasıyla metne dökmek de aynı izi bırakır.
 
+## "Niye ürünü deneme videosu çekiyoz gibi metin yazıyosun"
+Codex, 2026-12-14'te Nano Banana 3 haberini Google'ın tanıtım demosu üzerinden yazdı: "Öndeki kovboy şapkası bir parça, kayalar başka..." ve uydurma bir konser afişi örneği. Kullanıcı: "bu bir haber videosu olacak, teknoloji gündemi videosu olacak." Haberi seçerken "ekranda ne kadar kolay gösteririm" diye düşünmek metni ürün kılavuzuna çeviriyor. Gündem metni bir özelliğin nasıl kullanıldığını değil, ne olduğunu ve neyi değiştirdiğini anlatır.
+
+## Kopuk bilgi sıralaması
+Aynı haberin ikinci hâli üç ayrı bilgiyi art arda dizdi: bir Reddit şikâyeti, yeni özellik, bir inceleme sitesinin karşılaştırması. Girişteki kişi bir daha geçmedi, metin bir yerde bitmeden kesildi. Kalp olmayınca metin haber değil, kaynak özeti oluyor. Çıta metninde (`anlatim-ornekleri.md` Ç1) her cümle bir öncekinden doğuyor.
+
 ## Doğruluk
 Kullanıcı kendi yeniden yazımında adama isim verdi ("Ahmet Muhsin"); haberde isim yok. Yayın metninde uydurma isim, kaynağın söylemediği zaman ilişkisi ("o anda bankada") ya da düşürülmüş bir çekince ("bildiğimiz kadarıyla") olmaz. Bu kontrol kullanıcının değil ajanın işidir.

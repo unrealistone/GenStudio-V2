@@ -228,6 +228,13 @@ Kullanıcı: "yapıyor, ediyor, geliyor, gidiyor. bu ne ... her cümleyi ingiliz
 
 Kullanıcı: "yine iyi diğerlerinden ... ama hala a2 ingilizceden çevrilme"
 
+### R13 — Nano Banana 3, ürün demosu gibi (2026-12-14, Codex)
+> Google, Nano Banana 3’ü tanıtırken bir manzara resmini parçalara ayırdı. Öndeki kovboy şapkası bir parça, kayalar başka, gökyüzü başka. Bir parçayı kaldırırsanız arkasında açılan boşluğu da yapay zekâ çizerek tamamlayabiliyor.
+>
+> Gemini’ye gelen model, elinizde yalnızca bir görsel varken işe yarıyor. Diyelim geçen senenin konser afişini tekrar kullanacaksınız. Afişteki tarihi ayırıp yenisini koyabiliyorsunuz. Afişin ilk yapıldığı dosyayı bulmanız gerekmiyor.
+
+Kullanıcı: "bu metni verirken ya ben ne bok yedim diye düşünmen gerek", "bu bir haber videosu olacak, teknoloji gündemi videosu olacak. sen niye ürünü deneme videosu çekiyoz gibi metin yazıyosun"
+
 ## Teslim edilen iskeletler (kalıp tekrarını yakalamak için)
 
 Son teslim edilen metinlerin giriş ve kapanış türü. Yeni metin yazıldıktan sonra bu tabloya bakılır; aynı giriş ve kapanışı art arda kullanmak kalıba dönüşür. Her teslimde tabloya bir satır eklenir.
