@@ -18,7 +18,7 @@ Yetkilendirilmiş ürün veya portfolyo showreel’i için konu ve kategori yete
 - [Claude Code giriş dosyası](CLAUDE.md)
 - [Ortak ajan giriş dosyası (Codex, Antigravity, Kimi)](AGENTS.md)
 - [Ekosistem, motorlar ve risk/fayda matrisi](ECOSYSTEM.md)
-- [Ortak ajan yetenekleri (9 Çekirdek Skill)](.agents/skills/README.md)
+- [Ortak ajan yetenekleri (10 Çekirdek Skill)](.agents/skills/README.md)
 - [Ürün-bağımsız katı B-Rep CAD üretim hattı (`.step` + görsel doğrulama)](.agents/skills/genstudio-cad/SKILL.md)
 - [İhtiyaca göre yüklenen uzmanlık kılavuzları (35 MIT/Apache Playbook)](playbooks/THIRD_PARTY_LICENSES.md)
 - [Marka, kanal ve müşteri profilleri](brands/README.md)

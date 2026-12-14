@@ -100,6 +100,17 @@ function tests(evaluate,policy) {
     const normal=evaluate({...evt("PreToolUse",{tool_name:"Read"}),turn_id:"t1"},follow,policy,"claude",{relaxAfterGo:true});
     return inGo.allow===true&&!later.allow&&later.ask!==true&&approvalRoute(w,later,"claude")===null&&withGo.allow===true&&normal.allow===true;
   });
+  run("no_dialog_after_go",()=>{
+    const s=grant("yerel çalışma");
+    const call=command=>{
+      const w={...evt("PreToolUse",{tool_name:"Bash",tool_input:{command}}),turn_id:"t1",cwd:root};
+      const v=evaluate(w,s,policy,"claude",{relaxAfterGo:true,repoRoot:root});
+      return {v,route:approvalRoute(w,v,"claude")};
+    };
+    const read=["grep -o 'permissionDecision[^,}]*' control/core.cjs | sort | uniq -c","ls -l control","grep -l GenStudio RULES.md"].map(call);
+    const risky=call("sort -o RULES.md notlar.txt");
+    return read.every(r=>r.v.allow===true)&&!risky.v.allow&&risky.route===null;
+  });
   run("completion_closes_grant",()=>{
     const s=grant("yerel çalışma");
     const done=step("Stop",s,{last_assistant_message:"Bitti.\nGörev durumu: tamamlandı"}).state;
@@ -124,6 +135,26 @@ function tests(evaluate,policy) {
     const paid=gate.check({name:"Bash",input:{command:"curl https://generativelanguage.googleapis.com/v1beta/interactions -d x"},cwd:tmp});
     const free=gate.check({name:"Bash",input:{command:"ffmpeg -version"},cwd:tmp});
     return typeof paid==="string"&&/kural 5/.test(paid)&&free===null;
+  });
+  run("voice_needs_checked_script",()=>{
+    const gate=require("./stage-gate.cjs");
+    const os=require("node:os");
+    const crypto=require("node:crypto");
+    const proj=path.join(fs.mkdtempSync(path.join(os.tmpdir(),"gs-script-")),"Projects","demo");
+    fs.mkdirSync(path.join(proj,"critic"),{recursive:true});
+    fs.writeFileSync(path.join(proj,"plan.json"),JSON.stringify({scope:"yirmi saniyelik dikey haber videosu",go_basis:"-go",max_subagents:1,tools:[{part:"ses",tool:"t",why:"gerekçe yeterince uzun",alternatives_considered:["a"]}],paid_calls:[{provider:"gemini-interactions",operation:"tts",basis:"abonelik",estimated_cost:"0",max_calls:5}]}));
+    const tts=()=>gate.check({name:"Bash",input:{command:"curl https://generativelanguage.googleapis.com/v1beta/interactions -d x"},cwd:proj});
+    const noStory=tts();
+    const text="Metin bir.\r\nİkinci cümle. ";
+    fs.writeFileSync(path.join(proj,"01_story_radio.json"),JSON.stringify({radio_cut_text:text}));
+    const noPass=tts();
+    const sha=crypto.createHash("sha256").update(text.replace(/\r\n?/g,"\n").trim(),"utf8").digest("hex");
+    fs.writeFileSync(path.join(proj,"critic","script_pass.json"),JSON.stringify({passed:true,text_sha256:"eski"}));
+    const stale=tts();
+    fs.writeFileSync(path.join(proj,"critic","script_pass.json"),JSON.stringify({passed:true,text_sha256:sha}));
+    const ok=tts();
+    const free=gate.check({name:"Bash",input:{command:"ffmpeg -version"},cwd:proj});
+    return /radio_cut_text/.test(noStory)&&/script_pass/.test(noPass)&&/ait değil/.test(stale)&&ok===null&&free===null;
   });
   run("video_evidence_narrow",()=>{
     const {recordToolEvidence}=require("./task-state.cjs");

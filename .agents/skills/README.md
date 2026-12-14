@@ -1,10 +1,11 @@
-# GenStudio Ortak Ajan Yetenekleri (9 Çekirdek Skill + 35 Uzmanlık Kılavuzu)
+# GenStudio Ortak Ajan Yetenekleri (10 Çekirdek Skill + 35 Uzmanlık Kılavuzu)
 
-Bu klasördeki 9 çekirdek beceri Antigravity, Claude Code, Codex ve Kimi tarafından ortak okunur; bağlam şişirmeden her proje için doğru araçları ve `playbooks/` altındaki 35 MIT/Apache uzmanlık kılavuzunu devreye alır.
+Bu klasördeki 10 çekirdek beceri Antigravity, Claude Code, Codex ve Kimi tarafından ortak okunur; bağlam şişirmeden her proje için doğru araçları ve `playbooks/` altındaki 35 MIT/Apache uzmanlık kılavuzunu devreye alır.
 
 | Çekirdek Beceri | Görevi |
 |---|---|
 | `genstudio-director` | Ana yönlendirici: `tools/route_project.py` ile video türüne göre doğru motoru, repoyu ve `playbooks/` kılavuzlarını seçer. |
+| `genstudio-script` | Seslendirme metni: birincil kaynaktan malzeme, kanalın onaylı örnekleri (`brands/<marka>/anlatim-ornekleri.md`), Türkçe cümle kuruluşu, ayrı doğruluk kontrolü ve `tools/script_check.py`. Kontrolden geçmeyen metin seslendirilemez. |
 | `genstudio-footage` | Ekran kaydı analizi, CPU kelime zaman damgası (`faster-whisper`), `auto-editor`, hassas senkron ve `.otio`/`.fcpxml` export. |
 | `genstudio-visuals` | Yüksek çözünürlüklü açık arşivler (`media_fetch.py`), `asset_gate.py` kalite kilidi, referans zinciri, HyperFrames / Manim / Remotion / Map-Kit. |
 | `genstudio-motion-craft` | Hareketli tipografi, kompozisyon hiyerarşisi, ağırlıklı easing ve slop-karşıtı zanaat ilkeleri. |

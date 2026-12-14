@@ -9,9 +9,11 @@ brands/
 │   ├── BRAND.md
 │   └── tokens.css
 ├── sahi/                    # Sahi marka profili ve stil-bağımsız görsel kalite tabanı
-│   └── BRAND.md
+│   ├── BRAND.md
+│   └── anlatim-ornekleri.md # Kullanıcının onayladığı/reddettiği seslendirme metinleri ve çıta
 └── <kanal-veya-musteri>/
     ├── BRAND.md             # Kilitli görsel kimlik, anlatım dili ve yasaklar
+    ├── anlatim-ornekleri.md # Seslendirme metni çıtası ve örnekleri (genstudio-script okur)
     └── references/          # Onaylı stil/karakter referans görselleri (isteğe bağlı)
 ```
 

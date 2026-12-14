@@ -6,6 +6,7 @@ Single prefix-matchable CLI:
 
 Validates 4 mandatory non-skippable stages before final delivery:
   1. 01_story_radio.json        -> Rough cut / radio edit (hook, structure, pacing) [Rule 3]
+     critic/script_pass.json    -> radio_cut_text passed tools/script_check.py --final (genstudio-script)
   2. 02_storyboard_engines.json -> Scene-by-scene engine/skill choice & real-source rule [Rule 4]
   3. Technical Gates            -> critic_pack (0 warnings, 1080+, 48kHz, -14 LUFS),
                                    voice noise floor (<= -80 dB p10),
@@ -50,6 +51,25 @@ def check_story(proj: str) -> list[str]:
     acts = data.get("acts", [])
     if not isinstance(acts, list) or len(acts) < 3:
         errs.append("01_story_radio.json must define at least 3 structural acts (giriş/gelişme/sonuç).")
+    return errs
+
+
+def check_script(proj: str) -> list[str]:
+    """Seslendirme metni, genstudio-script skill'inin kontrolünden geçmiş olmalı (script_check.py --final)."""
+    story, err = load_json(os.path.join(proj, "01_story_radio.json"))
+    if err:
+        return []  # check_story zaten bildirir
+    data, err = load_json(os.path.join(proj, "critic", "script_pass.json"))
+    if err:
+        return [f"SCRIPT_GATE: critic/script_pass.json yok; python tools/script_check.py {proj} --final çalıştır (genstudio-script skill'i)."]
+    import hashlib
+    text = (story.get("radio_cut_text") or "").replace("\r\n", "\n").replace("\r", "\n").strip()
+    sha = hashlib.sha256(text.encode("utf-8")).hexdigest()
+    errs = []
+    if not data.get("passed"):
+        errs.append(f"SCRIPT_GATE: metin kontrolü geçmedi: {data.get('problems')}")
+    if data.get("text_sha256") != sha:
+        errs.append("SCRIPT_GATE: script_pass.json bu radio_cut_text metnine ait değil; metin değiştiyse yeniden kontrol et.")
     return errs
 
 
@@ -189,6 +209,7 @@ def main() -> None:
     proj = os.path.abspath(args.project_dir)
     failures = {
         "story_radio": check_story(proj),
+        "script": check_script(proj),
         "storyboard_engines": check_storyboard(proj),
         "audio_noise": check_audio_report(proj),
         "video_critic_pack": check_video_critic(proj, args.video),

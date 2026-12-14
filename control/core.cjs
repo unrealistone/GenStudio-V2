@@ -5,7 +5,16 @@ const { authorizeEvent, isRevokeCommand, isTaskCompleted, hasGoMarker } = requir
 const { evaluateTool } = require("./tool-policy.cjs");
 const { adaptAntigravityEvent, approvalRoute, claudeToolDecision } = require("./platform-protocol.cjs");
 
+// After GO the user sees no approval dialog until delivery. A call that would
+// have asked is refused instead (never widened into an allow). Publishing to a
+// remote is the one dialog left: it is the delivery step itself.
 function evaluate(event, state, policy, platform, options={}) {
+  const result=decide(event, state, policy, platform, options);
+  if(options.relaxAfterGo!==true||result.allow||result.ask!==true||!result.state?.active||/^Uzak depoya gönderim/.test(result.reason))return result;
+  return {allow:false,ask:false,state:result.state,reason:"Onay penceresi açılmadı (-go sonrası sorulmaz); bu çağrı çalıştırılmadı. İşi yarım bırakma, güvenli yolu dene: dosya değiştirme/kayıt için komut yerine Edit/Write aracı; web sayfası için kod çalıştırmak yerine sayfa metnini okuma; karmaşık komutu sade parçalara böl; korumayı aşmadan proje veya geçici klasörde çalış. Güvenli yol yoksa (ödeme, zamanlanmış görev, koruma aşma) teslimde kullanıcıya yaz. "+result.reason};
+}
+
+function decide(event, state, policy, platform, options) {
   const verdict=authorizeEvent(event,state,policy,platform);
   if(!verdict.checkTool)return verdict;
   const result=evaluateTool(event,verdict.state,policy,platform,options);

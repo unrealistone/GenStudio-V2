@@ -442,6 +442,7 @@ def main() -> None:
         "playbooks_to_read": existing_playbooks,
         "missing_playbooks": [pb for pb in route["playbooks"] if pb not in existing_playbooks],
         "capability_inventory": "node tools/capabilities.cjs --query <task> (run from GenStudio root; inspect actual local tools and skills before choosing)",
+        "narration_script": ".agents/skills/genstudio-script/SKILL.md (seslendirme metni varsa önce bu yol; brands/<marka>/anlatim-ornekleri.md)",
         "tools_sequence": route["tools_sequence"],
         "risks": route["risks"],
     }

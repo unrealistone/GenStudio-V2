@@ -10,6 +10,7 @@
 //   4 method       -> plan.json: tools[] with part/tool/why/alternatives
 //   5 cost/limit   -> plan.json: paid_calls[] declared + max_calls enforced by ledger
 //   6 research     -> claims.json: every claim has >=2 independent source hosts
+//   script         -> voice (TTS) call needs critic/script_pass.json for the current radio_cut_text
 //   7 honesty      -> delivery_report.json: unverified[] must exist
 //   delivery       -> production gate pass bound to the video's sha256
 const fs = require("node:fs");
@@ -115,6 +116,19 @@ function paidProblems(root, plan, provider) {
   if (used >= entry.max_calls) return [`'${provider}' için bildirilen max_calls=${entry.max_calls} doldu (${used}); yeni çağrı için plan.json'da gerekçeyle güncelle`];
   return [];
 }
+// Seslendirme metni genstudio-script kontrolünden geçmeden ses üretilmez.
+const VOICE_PROVIDERS = new Set(["gemini-interactions", "elevenlabs"]);
+function scriptProblems(root) {
+  const story = readJson(path.join(root, "01_story_radio.json"));
+  const text = typeof story?.radio_cut_text === "string" ? story.radio_cut_text : "";
+  if (!text.trim()) return ["01_story_radio.json içinde radio_cut_text yok (seslendirilecek metin önce genstudio-script skill'iyle yazılır)"];
+  const pass = readJson(path.join(root, "critic", "script_pass.json"));
+  if (!pass || pass.passed !== true) return [`critic/script_pass.json yok/geçmedi (python tools/script_check.py "${root}" --final)`];
+  const norm = text.replace(/\r\n?/g, "\n").trim();
+  const sha = crypto.createHash("sha256").update(norm, "utf8").digest("hex");
+  if (pass.text_sha256 !== sha) return ["script_pass.json bu radio_cut_text metnine ait değil (metin değişti; kontrolü yeniden çalıştır)"];
+  return [];
+}
 function renderProblems(root) {
   const p = [];
   const master = path.join(root, "audio", "master_48k.wav");
@@ -203,6 +217,7 @@ function check({ name, input = {}, cwd }) {
     const plan = readJson(path.join(root, "plan.json"));
     const problems = [...planProblems(root), ...claimsProblems(root, plan)];
     if (paid) problems.push(...paidProblems(root, plan, paid));
+    if (paid && VOICE_PROVIDERS.has(paid)) problems.push(...scriptProblems(root));
     if (render) problems.push(...renderProblems(root));
     if (problems.length) return fmt(paid ? "ücretli çağrı" : "üretim", root, problems);
     if (paid) {
@@ -214,4 +229,4 @@ function check({ name, input = {}, cwd }) {
   }
 }
 
-module.exports = { check, projectOf, paidProvider, planProblems, claimsProblems };
+module.exports = { check, projectOf, paidProvider, planProblems, claimsProblems, scriptProblems };

@@ -34,6 +34,13 @@ Hangi model veya araç kullanılırsa kullanılsın (Claude, Codex, Antigravity 
   `python tools/voice_pipeline.py --raw <trimmed.wav> --out <vo_clean.wav> --music <bgm> --duration <sn> --master <master_48k.wav> --report <audio/voice_report.json>`
   Bu araç ham kaydın gerçek LUFS ve sessizlik tabanını (`p10`/`p25`) dinamik ölçerek `afftdn` ve `agate` eşiklerini otomatik uyarlar, dip gürültüsü `-80 dB` üstündeyse işlemi durdurur ve `tools/audio_master.py` ile `48 kHz` stereo `-14.0 LUFS` master üretir. Teslim öncesi sesin temizliği doğrulandıktan sonra kurguya alınır.
 
+## 4b. Anlatım Tonu (Sahi Teknoloji) — TASLAK
+> Kalıp, şablon veya örnek metin değildir; her haber kendi akışıyla anlatılır. Giriş, bağlantı ve kapanış habere göre değişir.
+
+Anlatan, haberi okuyup anlamış ve karşısındakine kendi sözleriyle aktaran biridir. Dil gündelik Türkçedir ama bir medya kanalıdır, arkadaş muhabbeti kadar salaş olmaz. Konuyu hiç bilmeyen biri tek dinleyişte ne olduğunu anlamalıdır.
+
+Kullanıcının onayladığı ve reddettiği gerçek metinler, kendi sözleriyle sebepleri: [anlatim-ornekleri.md](anlatim-ornekleri.md). Metin yazımı `.agents/skills/genstudio-script/SKILL.md` yolundan geçer.
+
 ## 5. Referans ve Bilgi Kaynakları
 - **GenStudio üretim kuralları:** `.agents/skills/genstudio-motion-craft/SKILL.md`, `.agents/skills/genstudio-visuals/SKILL.md`, `.agents/skills/genstudio-audio-edit/SKILL.md` ve `.agents/skills/genstudio-critic/SKILL.md`
 - **Uzmanlık notları (AI Brain):** `wiki/Video Üretimi/Motion Graphics/Dikey editoryal video tasarımı ve görsel-anlatım eşleşmesi.md` ve `wiki/Video Üretimi/Ses Tasarımı/Doğal Türkçe bulut seslendirme ve telaffuz doğrulaması.md` (karar desteği; proje bazlı kararlar ilgili Drive proje klasöründeki `PROJECT.md` içinde tutulur)

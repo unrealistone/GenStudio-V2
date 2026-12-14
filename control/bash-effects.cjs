@@ -8,7 +8,13 @@ const normal=()=>({handled:true,reason:null});
 const special=p=>({handled:true,reason:"Korunan veya kalıcı hedefe değişiklik için özel onay gerekli: "+String(p).slice(0,180)});
 const READ=new Set(["cat","head","tail","ls","dir","stat","file","wc","grep","rg","which","where","pwd","readlink","realpath","echo","printf","true","false","test","cut","sort","uniq","tr","basename","dirname"]);
 const WRITE=new Set(["rm","rmdir","mkdir","touch","chmod","chown","unlink","tee","mv","rename","del","erase"]);
-const UNSAFE=/^(?:--exec|--output|--ext-diff|--textconv|--open-files-in-pager|--pre|--pre-glob|--glob-file|--pager|--no-index|--files0-from|-O|-o|-L)(?:=|$)/i;
+// Only options that really write a file or run a program. The same letter is
+// harmless elsewhere (grep -o/-l, ls -l, wc -L only print).
+const GIT_UNSAFE=/^--(?:output|ext-diff|textconv|open-files-in-pager|no-index)(?:=|$)/;
+const writesOrRuns=(exe,args)=>args.some(x=>
+  exe==="sort"?/^(?:-[a-zA-Z]*o|--output|--compress-program|--files0-from)/.test(x):
+  exe==="rg"?/^--(?:pre|pre-glob|hostname-bin)(?:=|$)/.test(x):
+  exe==="file"?/^(?:-C|--compile)$/.test(x):false);
 // Recognize explicit Git publication using the executable and subcommand,
 // not incidental words in a text argument. No execution or alias expansion.
 function gitPush(args){
@@ -31,7 +37,7 @@ function gitRead(args){
     if(/^(?:--git-dir|--work-tree)=.+/.test(a)){i++;continue}
     break;
   }
-  return ["status","diff","log","show","ls-files","rev-parse","ls-tree","cat-file","blame"].includes(args[i])&&!args.slice(i+1).some(s=>UNSAFE.test(s));
+  return ["status","diff","log","show","ls-files","rev-parse","ls-tree","cat-file","blame"].includes(args[i])&&!args.slice(i+1).some(s=>GIT_UNSAFE.test(s));
 }
 function findRead(args){
   return args.every(a=>!/^-(?:exec(?:dir)?|ok(?:dir)?|delete|fprint(?:0|f)?|fprintf|fls|files0-from|follow)$/i.test(a));
@@ -236,7 +242,7 @@ function inspectBash(s,checks,cwd="",environment={}){
     if(values[0].missing)return unknown();
     if(["nohup","disown","setsid","start-job","start-process","eval","exec"].includes(exe))return unknown();
     if(["cd","chdir"].includes(exe)){const p=a[0]==="--"?a[1]:a[0];if(!p||values.slice(1).some(unresolved))return unknown();current=full(p);vars.set("PWD",current);return normal()}
-    if(READ.has(exe)&&!a.some(x=>UNSAFE.test(x)))return normal();
+    if(READ.has(exe)&&!writesOrRuns(exe,a))return normal();
     if(exe==="git"&&gitPush(a))return {handled:true,reason:"Uzak depoya gönderim için açık onay gerekli."};
     if(exe==="git"&&gitRead(a)&&!values.some(v=>v.missing))return normal();
     if(exe==="find"&&findRead(a))return normal();
