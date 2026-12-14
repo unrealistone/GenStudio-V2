@@ -255,14 +255,24 @@ function inspectMutation(exe,args,ctx,checks){
     targets=[...a.paths,...a.pos];
   }
   if(!targets.length)return unknown();
+  const parent=vals["-path"]??vals["-literalpath"]??a.pos[0];
+  const child=vals["-name"]??vals["-newname"];
+  const creating=COPY_COMMANDS.has(exe)||["set-content","sc","add-content","ac","out-file","export-csv","export-clixml","tee-object"].includes(exe)||
+    (["new-item","ni"].includes(exe)&&vals["-itemtype"]?.toLowerCase()!=="directory");
+  const removing=MOVE_COMMANDS.has(exe)||["remove-item","ri","rm","del","erase","remove-directory","rmdir"].includes(exe);
+  const entryTargets=creating&&parent&&child?[slash(parent)+"/"+child]:targets;
+  for(const target of entryTargets.flatMap(target=>target.split(","))){
+    const full=normalizePath(target,ctx.cwd);
+    const reason=(removing&&checks.repoEntry?.(full,"remove"))||(creating&&checks.repoEntry?.(full,"add"))||
+      (MOVE_COMMANDS.has(exe)&&checks.repoEntry?.(full,"add"));
+    if(reason)return approval(reason);
+  }
   for(const target of targets){
     if(unsafeDestination(target,ctx,checks)||(!COPY_COMMANDS.has(exe)&&checks.rootTarget?.(normalizePath(target,ctx.cwd))))return protectedResult(target);
     // A comma-separated path list must not hide another destination.
     if(target.split(",").some(x=>unsafeDestination(x,ctx,checks)))return protectedResult(target);
   }
   // Named child paths, e.g. New-Item -Path dir -Name child.
-  const parent=vals["-path"]??vals["-literalpath"];
-  const child=vals["-name"]??vals["-newname"];
   if(parent&&child&&unsafeDestination(slash(parent)+"/"+child,ctx,checks))return protectedResult(parent+"/"+child);
   return normal();
 }
@@ -348,6 +358,8 @@ function inspectPowerShell(source,checks,cwd="",environment={}){
         if(/^&[1-6]$/.test(tail)&&stream){text=text.slice(0,cut).trim();break;}
         const target=words(tail,ctx.vars);
         if(!target||target.length!==1)return unknown();
+        const reason=checks.repoEntry?.(normalizePath(target[0],ctx.cwd),"add");
+        if(reason)return approval(reason);
         if(unsafeDestination(target[0],ctx,checks))return protectedResult(target[0]);
         text=text.slice(0,cut).trim();break;
       }

@@ -2,6 +2,7 @@ const fs = require("node:fs");
 const os = require("node:os");
 const path = require("node:path");
 const crypto = require("node:crypto");
+const { spawnSync } = require("node:child_process");
 const { evaluate } = require("./core.cjs");
 const { createScriptVerifier } = require("./script-effects.cjs");
 const { adaptAntigravityEvent, approvalRoute } = require("./platform-protocol.cjs");
@@ -169,7 +170,14 @@ try {
     if(typeof to==="string"&&to.trim()&&delegationControl.sameTask(stateKey,hash(platform+"\0"+sessionRoot+"\0"+to),fingerprint,io))internalRecipient=to;
   }
   const verifyReadOnlyScript=createScriptVerifier({root,policy,fs,path,crypto,platform:process.platform,environment:process.env});
-  const verdict=evaluate(event,state,policy,platform,{relaxAfterGo:process.env.GENSTUDIO_STRICT!=="1",environment:process.env,repoRoot:root,home:os.homedir(),brain:process.env.GENSTUDIO_BRAIN_PATH,canonical,internalRecipient,verifyReadOnlyScript});
+  const repoEntryExists = target => {
+    try { fs.lstatSync(target); return true; }
+    catch (error) { return error.code === "ENOENT" ? false : undefined; }
+  };
+  const repoEntryIgnored = target => spawnSync("git", ["-C", root, "check-ignore", "-q", "--", target], {
+    stdio:"ignore",timeout:2000,windowsHide:true
+  }).status === 0;
+  const verdict=evaluate(event,state,policy,platform,{relaxAfterGo:process.env.GENSTUDIO_STRICT!=="1",environment:process.env,repoRoot:root,home:os.homedir(),brain:process.env.GENSTUDIO_BRAIN_PATH,canonical,internalRecipient,verifyReadOnlyScript,repoEntryExists,repoEntryIgnored});
   if(platform==="antigravity"&&verdict.context==="granted")grantId=randomId();
   const type=event.hook_event_name;
   const route=approvalRoute(event,verdict,platform);

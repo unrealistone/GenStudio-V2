@@ -3,7 +3,7 @@
 const { nativeRegistered, explicitEffect } = require("./native-effects.cjs");
 const { recordToolEvidence } = require("./task-state.cjs");
 const { makeTargets } = require("./targets.cjs");
-const { explicitShellViolation, writePaths, pathParts, matchesProtected, isPersistentPath } = require("./shell-policy.cjs");
+const { explicitShellViolation, patchPaths, writePaths, pathParts, matchesProtected, isPersistentPath } = require("./shell-policy.cjs");
 
 // Browser wrappers are not permissions in their own right. Classify the
 // actual operation, using exact server names and inspecting every batch item.
@@ -109,13 +109,32 @@ function evaluateTool(event, state, policy, platform, options={}) {
     const nativeSandbox = platform === "antigravity" && name === "run_command" && native && input.BypassSandbox === true;
     if (input.BypassSandbox === true && !nativeSandbox) return ask("Sandbox dışı erişim için platform onayı gerekli; web araştırması yetkisiyle ilgisi yok. Kullanıcıya belirtilen proje klasörü ve işlem için onay sun.");
     const command = input.command ?? input.CommandLine ?? event.command;
-    const violation = explicitShellViolation(command, scopes, policy, name, cwd, options.environment,targets,options.verifyReadOnlyScript);
+    const violation = explicitShellViolation(command, scopes, policy, name, cwd, options.environment,targets,options.verifyReadOnlyScript,options.repoEntryExists,options.repoEntryIgnored);
+    if (violation?.kind === "repo-entry") return {...ask(violation.message), repoEntryChange:true};
     if(violation?.kind==="retry-workdir"||violation?.kind==="retry-effect")return deny(violation.message);
     if (violation) return violation === "Komut doğrulanamadı." ? deny(violation) : ask(violation);
   }
   if (policy.directWrites.includes(name)) {
     const paths = writePaths(name, input);
     if (!paths.length) return deny("Yazılacak dosya doğrulanamadı.");
+    if (targets) {
+      const entries = name === "apply_patch" ? patchPaths(input) : [];
+      const changes = entries.flatMap((entry, index) => {
+        if (entry.operation === "Move to") return [entries[index - 1]?.path, entry.path];
+        return entry.operation === "Update File" ? [] : [entry.path];
+      });
+      if (name !== "apply_patch" && typeof options.repoEntryExists === "function") {
+        for (const p of paths) {
+          if (targets.inRepo(p) && targets.paths(p,undefined,false).every(candidate => options.repoEntryExists(candidate) === false)) changes.push(p);
+        }
+      }
+      const repoChanges = [...new Set(changes.filter(p => targets.inRepo(p) &&
+        !targets.paths(p,undefined,false).every(candidate => options.repoEntryIgnored?.(candidate) === true)))];
+      if (repoChanges.length) return {
+        ...ask("Repo dosyası ekleme, silme veya taşıma: " + repoChanges.join(", ")),
+        repoEntryChange: true
+      };
+    }
     for (const p of paths) {
       if(targets){
         if(!targets.paths(p).length)return ask("Yazma hedefi doğrulanamadı.");

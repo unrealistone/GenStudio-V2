@@ -64,6 +64,28 @@ function tests(evaluate,policy) {
   const grant=(labels,platform="claude")=>step("UserPromptSubmit",proposal(stopped,labels),{prompt:"-go",turn_id:"t1"},platform).state;
   const call=(s,tool,input=tool==="Bash"?{command:"ffmpeg -version"}:{},platform="claude",turn_id="t1")=>step("PreToolUse",s,{tool_name:tool,tool_input:input,turn_id},platform).allow;
   run("no_go",()=>!call(stopped,"Read"));
+  run("repo_entries_after_go",()=>["claude","codex","antigravity","kimi"].every(platform=>{
+    const state=grant("yerel çalışma",platform);
+    const options={repoRoot:root,relaxAfterGo:true,repoEntryExists:p=>!p.endsWith("/new.txt")};
+    const event=(tool_name,tool_input)=>evt("PreToolUse",{turn_id:"t1",cwd:root,tool_name,tool_input});
+    const decide=e=>evaluate(e,state,policy,platform,options);
+    for(const spec of ["*** Add File: new.txt\n+x","*** Delete File: README.md","*** Update File: README.md\n*** Move to: ../renamed.md"]){
+      const call=event("apply_patch",{patch:spec});
+      const verdict=decide(call);
+      if(verdict.allow||!verdict.repoEntryChange||!approvalRoute(call,verdict,platform))return false;
+      if(evaluate(call,stopped,policy,platform,options).ask)return false;
+    }
+    return decide(event("Read",{file_path:"README.md"})).allow&&
+      decide(event("apply_patch",{patch:"*** Update File: README.md\n+x"})).allow&&
+      decide(event("apply_patch",{patch:"*** Add File: ../outside.txt\n+x"})).allow&&
+      decide(event("Write",{file_path:"new.txt"})).repoEntryChange===true&&
+      decide(event("Write",{file_path:"README.md"})).allow&&
+      decide(event("Bash",{command:"rm README.md"})).repoEntryChange===true&&
+      decide(event("Bash",{command:"printf x > new.txt"})).repoEntryChange===true&&
+      decide(event("PowerShell",{command:"Remove-Item -LiteralPath README.md"})).repoEntryChange===true&&
+      decide(event("PowerShell",{command:"Set-Content -LiteralPath new.txt -Value x"})).repoEntryChange===true&&
+      decide(event("PowerShell",{command:"Set-Content -LiteralPath README.md -Value x"})).allow;
+  }));
   run("quoted_go",()=>!step("UserPromptSubmit",proposal(stopped,"web araştırması"),{prompt:'"-go" nedir?'}).state.active);
   run("go_without_labels",()=>["go","GO","-go","Bu işi yap -go"].every(prompt=>{const r=step("UserPromptSubmit",stopped,{prompt});return r.context==="granted"&&call(r.state,"Read")&&call(r.state,"Bash")&&call(r.state,"WebSearch")&&call(r.state,"Agent")&&!call(r.state,"SendMessage")}));
   run("scoped_go",()=>!!step("UserPromptSubmit",proposal(stopped,"web araştırması"),{prompt:"-go"}).state.active);
@@ -1124,7 +1146,7 @@ function tests(evaluate,policy) {
       const go=invoke("UserPromptSubmit",{prompt:"go"});
       if(go.status!==0||!go.output.hookSpecificOutput?.additionalContext?.includes("Görev yetkili"))return false;
       const cases=[
-        ["Write",{file_path:path.join(root,".claude","worktrees","demo","projects","out.md")}],
+        ["Write",{file_path:path.join(home,"out.md")}],
         ["PowerShell",{command:"& ffmpeg -version"}],
         ...Object.values(powershellFixtures).map(command=>["PowerShell",{command}]),
         ["Bash",{command:"cat RULES.md"}],
@@ -1156,8 +1178,10 @@ function tests(evaluate,policy) {
       ];
       for(const [name,input] of cases){
         const r=tool(name,input);
-        if(r.status!==0||decision(r)!==undefined)return false;
+        if(r.status!==0||decision(r)!==undefined)throw Error(`Normal hook operation ${name} requested a decision: ${JSON.stringify(input)}`);
       }
+      const repoAdd=tool("Write",{file_path:path.join(root,"__genstudio_test_new_file__.md")});
+      if(repoAdd.status!==0||decision(repoAdd)!=="ask")return false;
       for(const command of taskBoundShellBad){
         const r=tool("Bash",{command});
         // Text-ambiguous protected writes are corrected by retry (exit 2), explicit ones ask.

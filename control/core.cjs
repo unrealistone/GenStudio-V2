@@ -10,7 +10,7 @@ const { adaptAntigravityEvent, approvalRoute, claudeToolDecision } = require("./
 // remote is the one dialog left: it is the delivery step itself.
 function evaluate(event, state, policy, platform, options={}) {
   const result=decide(event, state, policy, platform, options);
-  if(options.relaxAfterGo!==true||result.allow||result.ask!==true||!result.state?.active||/^Uzak depoya gönderim/.test(result.reason))return result;
+  if(options.relaxAfterGo!==true||result.allow||result.ask!==true||!result.state?.active||result.repoEntryChange||/^Uzak depoya gönderim/.test(result.reason))return result;
   return {allow:false,ask:false,state:result.state,reason:"Onay penceresi açılmadı (-go sonrası sorulmaz); bu çağrı çalıştırılmadı. İşi yarım bırakma, güvenli yolu dene: dosya değiştirme/kayıt için komut yerine Edit/Write aracı; web sayfası için kod çalıştırmak yerine sayfa metnini okuma; karmaşık komutu sade parçalara böl; korumayı aşmadan proje veya geçici klasörde çalış. Güvenli yol yoksa (ödeme, zamanlanmış görev, koruma aşma) teslimde kullanıcıya yaz. "+result.reason};
 }
 
@@ -23,7 +23,7 @@ function decide(event, state, policy, platform, options) {
   // text-heuristic retry denials. Platform sandbox, untrusted tool sources and remote
   // push keep their own checks. The stage gate (rules 3-7) still runs on relaxed verdicts.
   const RELAXED=/(Bu özel işlem için açık onay|Kural ve denetim dosyası|Kalıcı bilgi veya yetenek|İşlem biçimi düzeltmesi|Çalışma dizini düzeltmesi|Kalıcı yol ile yazma|Yazma hedefi doğrulanamadı|Wiki indeksini|Yazılacak dosya doğrulanamadı)/;
-  if(options.relaxAfterGo!==true||result.allow||!result.state?.active||typeof result.reason!=="string"||!RELAXED.test(result.reason))return result;
+  if(options.relaxAfterGo!==true||result.allow||result.repoEntryChange||!result.state?.active||typeof result.reason!=="string"||!RELAXED.test(result.reason))return result;
   // Rules 1, 2 and 8: rule/control changes, persistent records and cross-chat messages are
   // never carried by an older GO. They run only in the turn whose user message itself has
   // -go/GO. Otherwise a plain deny (no approval dialog): tell the user, wait for -go.

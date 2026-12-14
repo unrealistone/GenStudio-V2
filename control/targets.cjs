@@ -1,13 +1,13 @@
 "use strict";
 const slash=s=>String(s??"").replace(/\\/g,"/").replace(/^\/([a-z])\//i,"$1:/");
 function absolute(s){return /^(?:[a-z]:\/|\/)/i.test(slash(s))}
-function normalize(p){
-  const s=slash(p),drive=/^[a-z]:\//i.exec(s),unc=s.startsWith("//"),prefix=drive?drive[0].toLowerCase():unc?"//":s.startsWith("/")?"/":"";
+function normalize(p,foldCase=true){
+  const s=slash(p),drive=/^[a-z]:\//i.exec(s),unc=s.startsWith("//"),prefix=drive?(foldCase?drive[0].toLowerCase():drive[0]):unc?"//":s.startsWith("/")?"/":"";
   const body=s.slice(prefix.length),out=[];
   for(const item of body.split("/")){
     if(!item||item===".")continue;
     if(item===".."){if(out.length&&out[out.length-1]!=="..")out.pop();else if(!prefix)out.push(item);else return null}
-    else out.push(item.toLowerCase());
+    else out.push(foldCase?item.toLowerCase():item);
   }
   return prefix+out.join("/");
 }
@@ -16,7 +16,7 @@ function makeTargets({root="",cwd="",home="",brain="",canonical}={}){
   const repo=normalize(root),session=repo?.replace(/\/\.claude\/worktrees\/[^/]+$/,"");
   const h=normalize(home),vault=normalize(brain);
   const roots=[repo,session].filter(Boolean);
-  function paths(p,at=cwd){
+  function paths(p,at=cwd,foldCase=true){
     if(typeof p!=="string"||!p.trim())return [];
     let v=slash(p.trim());
     if(v.startsWith("~/")&&h)v=h+v.slice(1);
@@ -24,11 +24,11 @@ function makeTargets({root="",cwd="",home="",brain="",canonical}={}){
     if(/[\x00\r\n$*?[\]]/.test(v)||/@ENV:/i.test(v))return [];
     if(!absolute(v)){
       if(!at&&!repo)return [];
-      v=slash(at||repo)+"/"+v;
+      v=slash(at||root)+"/"+v;
     }
-    const n=normalize(v);
+    const n=normalize(v,foldCase);
     if(!n)return [];
-    let real=null;try{real=canonical?normalize(canonical(v)):null}catch{}
+    let real=null;try{real=canonical?normalize(canonical(v),foldCase):null}catch{}
     return [...new Set([n,real].filter(Boolean))];
   }
   function relativeRepo(p){
@@ -63,6 +63,12 @@ function makeTargets({root="",cwd="",home="",brain="",canonical}={}){
       return r!==null&&/^(?:brands|playbooks|knowledge|wiki|memory|memories|learning|learned)(?:\/|$)/.test(r);
     })
   }
-  return {paths,protected:protectedPath,persistent:persistentPath,isRoot:p=>paths(p).some(v=>roots.includes(v))};
+  return {
+    paths,
+    protected:protectedPath,
+    persistent:persistentPath,
+    isRoot:p=>paths(p).some(v=>roots.includes(v)),
+    inRepo:p=>paths(p).some(v=>relativeRepo(v)!==null)
+  };
 }
 module.exports={makeTargets,normalize};

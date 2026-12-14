@@ -228,7 +228,12 @@ function inspectBash(s,checks,cwd="",environment={}){
       if(!/^(?:\d*|&)(?:>>?|<|>&|<&)$/u.test(t.op)||!items[i+1]||items[i+1].op)return unknown();
       const v=resolve(items[++i],vars);
       if(t.op.endsWith(">&")||t.op.endsWith("<&")){if(!/^(?:\d+|-)$/.test(v.value))return unknown();continue}
-      if(t.op.includes(">")){if(dest(v.value))return special(v.value);if(unresolved(v))return unknown()}
+      if(t.op.includes(">")){
+        if(unresolved(v))return unknown();
+        const reason=checks.repoEntry?.(full(v.value),"add");
+        if(reason)return {handled:true,reason};
+        if(dest(v.value))return special(v.value);
+      }
     }
     const saved=new Map(vars);
     while(words.length){
@@ -258,6 +263,8 @@ function inspectBash(s,checks,cwd="",environment={}){
       if(a.some(x=>/^--target-directory|^-t$|^-T$/.test(x))||values.slice(1).some(unresolved))return unknown();
       const pos=a.filter(x=>!x.startsWith("-")),p=pos[pos.length-1];
       if(pos.length<2)return unknown();
+      const reason=checks.repoEntry?.(full(p),"add");
+      if(reason)return {handled:true,reason};
       return dest(p)?special(p):normal()
     }
     if(WRITE.has(exe)||(exe==="sed"&&a.some(x=>/^-i|^--in-place/.test(x)))){
@@ -266,7 +273,13 @@ function inspectBash(s,checks,cwd="",environment={}){
         if(option&&(checks.isWriteOption(option[1])||option[1]==="-t")){
           const out=option[2]??a[i+1];if(out===undefined||dest(out))return special(out??"belirsiz çıktı");
           if(option[2]===undefined)i++;
-        }else if(!p.startsWith("-")&&dest(p))return special(p);
+        }else if(!p.startsWith("-")){
+          const operation=["rm","rmdir","unlink","del","erase","mv","rename"].includes(exe)?"remove":["touch","tee"].includes(exe)?"add":null;
+          const reason=(operation&&checks.repoEntry?.(full(p),operation))||
+            (["mv","rename"].includes(exe)&&checks.repoEntry?.(full(p),"add"));
+          if(reason)return {handled:true,reason};
+          if(dest(p))return special(p);
+        }
       }
       if(values.slice(1).some(unresolved))return unknown();
       return normal()

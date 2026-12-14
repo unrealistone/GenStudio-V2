@@ -124,13 +124,16 @@ function explicitPersistentShellWrite(command, policy) {
     normalized.toLowerCase().includes(".agents/skills") || normalized.toLowerCase().includes("ai brain");
 }
 
+function patchPaths(input) {
+  const patch = input?.command ?? input?.patch ?? input?.patch_text;
+  if (typeof patch !== "string") return [];
+  return [...patch.matchAll(/^\*\*\* (Add File|Update File|Delete File|Move to): (.+)$/gm)]
+    .map(([, operation, path]) => ({ operation, path: path.trim() }));
+}
+
 function writePaths(name, input) {
   if (!input || typeof input !== "object") return [];
-  if (name === "apply_patch") {
-    const patch = input.command ?? input.patch ?? input.patch_text;
-    if (typeof patch !== "string") return [];
-    return [...patch.matchAll(/^\*\*\* (?:Add File|Update File|Delete File|Move to): (.+)$/gm)].map(m => m[1].trim());
-  }
+  if (name === "apply_patch") return patchPaths(input).map(entry => entry.path);
   const p = input.file_path ?? input.path ?? input.Path ?? input.notebook_path;
   return typeof p === "string" && p.trim() ? [p] : [];
 }
@@ -197,7 +200,7 @@ function optionRole(flag){
   return "other";
 }
 const isWriteOption=flag=>optionRole(flag)==="write";
-function explicitShellViolation(command, scopes, policy, shellName, cwd, environment, targets, verifyReadOnlyScript) {
+function explicitShellViolation(command, scopes, policy, shellName, cwd, environment, targets, verifyReadOnlyScript, repoEntryExists, repoEntryIgnored) {
   if (typeof command !== "string" || !command.trim()) return "Komut doğrulanamadı.";
   const ps = shellName === "PowerShell" ||
     /(?:^|[;\r\n])\s*(?:Set-Location|Get-ChildItem|Get-Content|Copy-Item|Set-Content|Add-Content|Out-File|New-Item|Remove-Item|Move-Item|Rename-Item|Test-Path|Select-String|Where-Object|ForEach-Object|Expand-Archive|Compress-Archive|Measure-Object|Resolve-Path)\b/i.test(command) ||
@@ -209,6 +212,13 @@ function explicitShellViolation(command, scopes, policy, shellName, cwd, environ
     // A command that modifies preload settings cannot inherit this contract.
     readOnlyScript:typeof verifyReadOnlyScript==="function"&&!/\bNODE_OPTIONS\b/i.test(command)?verifyReadOnlyScript:()=>false,
     rootTarget:p=>!!targets&&targets.isRoot(p),
+    repoEntry:(p,operation)=>{
+      if(!targets?.inRepo(p)||typeof repoEntryExists!=="function")return null;
+      const candidates=targets.paths(p,undefined,false);
+      const changed=operation==="add"?candidates.every(p=>repoEntryExists(p)===false):candidates.some(p=>repoEntryExists(p)===true);
+      return changed&&!candidates.every(p=>repoEntryIgnored?.(p)===true)
+        ?{kind:"repo-entry",message:"Repo dosyası ekleme, silme veya taşıma: "+p}:null;
+    },
     unresolved:p=>!!targets&&!targets.paths(p).length,
     protected:p=>targets?targets.protected(p):matchesProtected(pathParts(p),policy.protected),
     persistent:p=>!scopes.includes("memory")&&(targets?targets.persistent(p):isPersistentPath(p,policy)),
@@ -234,4 +244,4 @@ function explicitShellViolation(command, scopes, policy, shellName, cwd, environ
   return null;
 }
 
-module.exports = { explicitShellViolation, writePaths, pathParts, matchesProtected, isPersistentPath };
+module.exports = { explicitShellViolation, patchPaths, writePaths, pathParts, matchesProtected, isPersistentPath };
