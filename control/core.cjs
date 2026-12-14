@@ -18,6 +18,10 @@ function decide(event, state, policy, platform, options) {
   const verdict=authorizeEvent(event,state,policy,platform);
   if(!verdict.checkTool)return verdict;
   const result=evaluateTool(event,verdict.state,policy,platform,options);
+  // A learning-review grant can never authorize a visible permanent edit or publication.
+  // This is checked before the existing post-GO relaxation and before any approval UI.
+  if(verdict.state?.active?.learningMode==="review"&&!result.allow&&/Bu özel işlem için açık onay|Kural ve denetim dosyası|Kalıcı bilgi veya yetenek|Korunan veya kalıcı|kalıcı kayıt hedefine|Kalıcı yol ile yazma|Wiki indeksini|Uzak depoya gönderim/i.test(result.reason??""))
+    return {allow:false,state:result.state,reason:"Öğrenme incelemesi yalnız taslak içindir. Kalıcı değişikliği öneri olarak sun; ayrı açık onay ve -go olmadan uygulama."};
   // After an explicit GO the user wants no GenStudio approval prompts for the special
   // effects (persistent record, cross-chat message, rule/control file change) nor for
   // text-heuristic retry denials. Platform sandbox, untrusted tool sources and remote

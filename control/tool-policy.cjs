@@ -76,7 +76,7 @@ function evaluateTool(event, state, policy, platform, options={}) {
   const scopes = state.active.scopes;
   const input = event.tool_input ?? {};
   const cwd=[input.cwd,input.workdir,input.WorkingDirectory,event.cwd,options.repoRoot].find(p=>typeof p==="string"&&p.trim());
-  const targets=options.repoRoot?makeTargets({root:options.repoRoot,cwd,home:options.home,brain:options.brain,canonical:options.canonical}):null;
+  const targets=options.repoRoot?makeTargets({root:options.repoRoot,cwd,home:options.home,brain:options.brain,canonical:options.canonical,learningReview:state.active.learningMode==="review"}):null;
   const protectedTarget=p=>targets?targets.protected(p):matchesProtected(pathParts(p),policy.protected);
   const persistentTarget=p=>targets?targets.persistent(p):isPersistentPath(p,policy);
   // Only a provider-recorded child of this active task can receive

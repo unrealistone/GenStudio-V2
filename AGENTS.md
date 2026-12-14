@@ -10,6 +10,8 @@ Yetkili işte ihtiyaca göre kurulu yetenekleri değerlendir; `node tools/capabi
 
 AI Brain ve diğer korunan klasörler okuma kaynağıdır, normal üretim komutlarının çalışma dizini değildir. Normal betik, web indirme, modelleme, render, doğrulama ve alt ajan işlemlerini yetkili proje veya geçici çalışma klasöründe yap; korunan kaynakları mutlak yolla oku. Denetim çalışma dizini düzeltmesi isterse kullanıcıya onay sorma, uygun çalışma diziniyle yeniden dene. Gerçek kalıcı değişiklik hedefini gizleme veya başka konuma taşıma; o işlem için ayrı onay al.
 
+Öğrenme: tek başına -learn yeni inceleme isteğidir; -go gelene kadar işlem yapma. -learn -go yalnız inceleme/taslak yetkisi verir. knowledge/LEARNING.md akışını uygula; ayrı açık onay ve -go olmadan kalıcı bilgi/yetenek değişikliği yapma. Normal yeni görevde -go sonrası tür rotası, mevcut marka/skill ve aşama bazlı öğrenme seçimi (tools/learning.cjs) kullanılır; ilgili kapsamı/kanıtı yükle, önceki videoyu şablonlaştırma. Öğrenme seçimi aktifse mevcut plan.json ve alt görev kapsamına işle. Kullanıcıdan ek teknik komut veya etiket isteme.
+
 # Değişmez genel ajan kuralları
 
 Bu kurallar ana ajan, alt ajan ve diğer modeller için ortaktır. Her video türünde, her konu ve oturumda geçerlidir. Video türüne özel kurallar, skill'ler, araç talimatları ve ajanların kendi tercihleri bu kuralları geçersiz kılamaz. Kullanıcı açıkça onaylamadıkça kurallar değiştirilemez, çıkarılamaz veya esnetilemez.

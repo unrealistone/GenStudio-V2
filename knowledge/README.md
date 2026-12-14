@@ -41,3 +41,5 @@ Ayrı yetkilendirilmiş bir incelemede yalnız GenStudio'nun mevcut dosyalarınd
 - Aynı kasayı birden fazla ajan aynı anda düzenlemesin; değişiklik öncesinde güncel dosyayı yeniden oku, çakışma varsa dur, eşitleme tamamlanmadan başka cihaza aktarıldığını söyleme. Ajanın semantik sınıflandırma ve kaydetme davranışı talimatlara dayanır; teknik garanti değildir.
 
 Bu bağlantı model bağımsızdır ve Python standart kütüphanesi dışında bağımlılık, model çağrısı veya ücretli servis eklemez.
+
+Kalıcı öğrenme incelemesi, kayıt kapsamı ve sonraki işte otomatik seçim için [LEARNING.md](LEARNING.md) ortak uygulama akışıdır. İndeks yalnız onaylı referansları tutar; bu kasanın yerine geçmez.

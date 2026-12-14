@@ -30,3 +30,5 @@ Yetki verildikten sonra proje klasöründeki PROJECT.md dosyasını ve gerekli m
 Yetkilendirilmiş aşama tamamlandığında PROJECT.md dosyasını aynı klasörde güncelle. Başka cihaz veya başka ajan aynı dosyayı okuyarak devam eder. Önceki GO/-go izni taşınmaz. Genel kurallarda değişiklik ve kalıcı öğrenme ayrı onaya tabidir. Proje ilerlemesi kaydedilirken yeni üretim aşaması kendiliğinden başlatılmaz.
 
 Google Drive for desktop resmi bilgi: https://support.google.com/drive/answer/13401938
+
+Anlamlı test ve geri bildirimler [öğrenme akışı](../knowledge/LEARNING.md) uyarınca proje içi learning-history.jsonl'de kaynak referanslarıyla kaydedilebilir. Seçilmiş yöntem yükleme kayıtları da aynı projede kalır; bunlar paylaşılan wiki veya skill değildir. Ham medya ve PROJECT.md kaynakları kopyalanmaz.

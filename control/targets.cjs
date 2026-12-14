@@ -12,7 +12,7 @@ function normalize(p,foldCase=true){
   return prefix+out.join("/");
 }
 const inside=(p,r)=>!!r&&(p===r||p.startsWith(r.endsWith("/")?r:r+"/"));
-function makeTargets({root="",cwd="",home="",brain="",canonical}={}){
+function makeTargets({root="",cwd="",home="",brain="",canonical,learningReview=false}={}){
   const repo=normalize(root),session=repo?.replace(/\/\.claude\/worktrees\/[^/]+$/,"");
   const h=normalize(home),vault=normalize(brain);
   const roots=[repo,session].filter(Boolean);
@@ -60,7 +60,7 @@ function makeTargets({root="",cwd="",home="",brain="",canonical}={}){
       if(vault&&inside(v,vault))return true;
       if(/(?:^|\/)ai brain(?:\/|$)/.test(v)||/(?:^|\/)\.agents\/skills(?:\/|$)/.test(v))return true;
       const r=relativeRepo(v);
-      return r!==null&&/^(?:brands|playbooks|knowledge|wiki|memory|memories|learning|learned)(?:\/|$)/.test(r);
+      return r!==null&&(/^(?:brands|playbooks|knowledge|wiki|memory|memories|learning|learned)(?:\/|$)/.test(r)||(learningReview&&/^(?:tools|engine)(?:\/|$)/.test(r)));
     })
   }
   return {

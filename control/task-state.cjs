@@ -40,6 +40,15 @@ function hasGoMarker(prompt) {
   return /(?:^|[\s,.;:!?()])-go(?=$|[\s,.;:!?()])/iu.test(unquoted);
 }
 
+// Explicit learning request, not an additional work authorization marker.
+function learnCommand(prompt) {
+  if(typeof prompt!=="string")return null;
+  const value=prompt.trim();
+  if(/^-learn$/i.test(value))return "request";
+  if(/^(?:-learn\s+-go|-go\s+-learn)$/i.test(value))return "review";
+  return null;
+}
+
 function isRevokeCommand(prompt) {
   if (typeof prompt !== "string") return false;
   return REVOKE_COMMANDS.has(normalizeTr(prompt));
@@ -166,7 +175,7 @@ function authorizeEvent(event, state, policy, platform) {
     const directive = parseScopeDirective(msg, policy);
     const completed = isTaskCompleted(msg);
     if (!state.active) {
-      return allow({ pending: directive.scopes, active: null });
+      return allow({ pending: directive.scopes, active: null, ...(state.pendingLearn ? {pendingLearn:true} : {}) });
     }
     if (completed) {
       // Rule 7: an unverified completion is refused once (the Stop hook blocks with the list).
@@ -183,8 +192,16 @@ function authorizeEvent(event, state, policy, platform) {
   if (type === "UserPromptSubmit") {
     if(childEvent)return allow(state,"active");
     if (typeof event.prompt !== "string") return deny("Kullanıcı mesajı doğrulanamadı.", empty);
+    if (isRevokeCommand(event.prompt)) return allow(empty, "revoked");
+    const learning=learnCommand(event.prompt);
+    if(learning==="request")return allow({pending:[],active:null,pendingLearn:true},"learn_wait");
+    if(learning==="review"||(state.pendingLearn&&hasGoMarker(event.prompt))){
+      if(platform==="codex"&&!(typeof event.turn_id==="string"&&event.turn_id))return deny("Tur kimliği eksik.",empty);
+      const turn=(platform==="codex"||platform==="antigravity")&&typeof event.turn_id==="string"&&event.turn_id?event.turn_id:null;
+      return allow({pending:[],active:{scopes:[...NORMAL_SCOPES],turn,turns:turn?[turn]:[],goTurn:true,learningMode:"review"}},"learn_granted");
+    }
+    if(state.pendingLearn)return allow(state,"learn_wait");
     if (state.active) {
-      if (isRevokeCommand(event.prompt)) return allow(empty, "revoked");
       if (platform === "codex" && !(typeof event.turn_id === "string" && event.turn_id)) return deny("Tur kimliği eksik.", empty);
       const hasTurn = (platform === "codex" || platform === "antigravity") && typeof event.turn_id === "string" && event.turn_id;
       const prevTurns = getAllowedTurns(state.active);
@@ -193,8 +210,8 @@ function authorizeEvent(event, state, policy, platform) {
       // A new -go is a new task: start a clean page, so the old task's evidence/unmet never blocks it.
       const freshGo = hasGoMarker(event.prompt);
       const evidence = mergeUploadedEvidence(freshGo ? null : state.active.evidence, event.uploaded_files);
-      const base = freshGo ? { scopes: state.active.scopes, children: state.active.children } : state.active;
-      return allow({ pending: [], active: { ...base, scopes: state.active.scopes, turn: nextTurn, turns: nextTurns, goTurn: freshGo, ...(evidence ? { evidence } : {}) } }, "active");
+      const base = freshGo ? { scopes: state.active.scopes, children: state.active.children, ...(state.active.learningMode ? {learningMode:state.active.learningMode} : {}) } : state.active;
+      return allow({ pending: [], active: { ...base, scopes: state.active.scopes, turn: nextTurn, turns: nextTurns, goTurn: freshGo, ...(evidence ? { evidence } : {}) } }, state.active.learningMode==="review"?"learn_active":"active");
     }
     if (!hasGoMarker(event.prompt)) return allow(empty, "locked");
     if (platform === "codex" && !(typeof event.turn_id === "string" && event.turn_id)) return deny("Tur kimliği eksik.", empty);
@@ -214,4 +231,4 @@ function authorizeEvent(event, state, policy, platform) {
   return { ...allow(), checkTool: true };
 }
 
-module.exports = { authorizeEvent, isRevokeCommand, isTaskCompleted, hasGoMarker, recordToolEvidence };
+module.exports = { authorizeEvent, isRevokeCommand, isTaskCompleted, hasGoMarker, recordToolEvidence, learnCommand };
