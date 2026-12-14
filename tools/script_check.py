@@ -8,7 +8,7 @@ Kullanım:
       Metnin kontrolde kullanılan sha256 değerini yazar (doğruluk kaydı için).
   python tools/script_check.py <proje_klasörü> --final
       01_story_radio.json içindeki radio_cut_text metnini kontrol eder; script/material.md ve
-      claims.json'ın varlığını, varsa critic/dogruluk.json'ın aynı metne ait ve PASS olduğunu
+      claims.json'ın varlığını, critic/okuma.json ve critic/dogruluk.json'ın aynı metne ait ve PASS olduğunu
       doğrular, critic/script_pass.json yazar.
 
 Bu araç zevki ölçmez. Yalnız kodla yakalanabilen kalıpları, kaynakta olmayan sayıları, cümle
@@ -174,10 +174,11 @@ def material_problems(material: str | None) -> list[str]:
         title, _, body = block.partition("\n")
         sections[tr_lower(title)] = body.strip()
     problems = []
-    for need, label in (("olay", "Olay"), ("ayrıntı", "ayrıntılar"), ("kalp", "Kalp")):
+    for need, label, size, step in (("olay", "Olay", 20, 2), ("ayrıntı", "ayrıntılar", 20, 2),
+                                    ("kalp", "Kalp", 20, 2), ("haber", "Haber", 80, 3)):
         hit = [b for t, b in sections.items() if need in t]
-        if not hit or not any(len(b) >= 20 for b in hit):
-            problems.append(f"material.md'de dolu bir '{label}' bölümü yok (adım 2)")
+        if not hit or not any(len(b) >= size for b in hit):
+            problems.append(f"material.md'de dolu bir '{label}' bölümü yok (adım {step})")
     if len(material) < 500:
         problems.append("material.md çok kısa; kaynaklar sonuna kadar okunup malzeme çıkarılmamış görünüyor (adım 2)")
     return problems
@@ -238,18 +239,21 @@ def final(project: str) -> int:
                 problems.append(f"claims.json: iki bağımsız kaynağı olmayan iddialar {weak} (excluded değil)")
     except Exception:
         problems.append("claims.json yok veya okunamıyor (adım 2)")
-    dog_path = os.path.join(project, "critic", "dogruluk.json")
-    if os.path.isfile(dog_path):
+    for name, step in (("okuma", 7), ("dogruluk", 8)):
+        rec_path = os.path.join(project, "critic", name + ".json")
+        if not os.path.isfile(rec_path):
+            problems.append(f"critic/{name}.json yok: ayrı ajanla {name} kontrolü yapılmadı (adım {step})")
+            continue
         try:
-            dog = json.loads(read(dog_path))
+            rec = json.loads(read(rec_path))
         except Exception:
-            dog = {}
-        if str(dog.get("verdict", "")).upper() != "PASS":
-            problems.append(f"doğruluk kontrolü PASS değil: {dog.get('issues')}")
-        if dog.get("text_sha256") != result["text_sha256"]:
-            problems.append("doğruluk kaydı bu metne ait değil (metin değişti; kontrolü yenile)")
-    else:
-        result.setdefault("notes", []).append("critic/dogruluk.json yok: ayrı doğruluk kontrolü yapılmadı (adım 6)")
+            rec = {}
+        if str(rec.get("verdict", "")).upper() != "PASS":
+            problems.append(f"{name} kontrolü PASS değil (adım {step})")
+        if rec.get("text_sha256") != result["text_sha256"]:
+            problems.append(f"{name} kaydı bu metne ait değil (metin değişti; kontrolü yeni ajanla yenile)")
+        if name == "okuma" and rec.get("ayni_haber") is not True:
+            problems.append("okuma kontrolü: okuyucunun anladığı haber, haber cümlesi değil (adım 7)")
     out = {"project": project, "passed": not problems, "text_sha256": result["text_sha256"],
            "problems": problems, "mechanical": result}
     write_json(os.path.join(project, "critic", "script_pass.json" if not problems else "script_fail.json"), out)

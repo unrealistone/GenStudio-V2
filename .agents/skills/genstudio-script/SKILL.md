@@ -14,9 +14,10 @@ Bu skill bir şablon değildir. Her haber kendi akışıyla anlatılır. Skill, 
 
 ## Okunacaklar (yazmadan önce, bu sırayla)
 
-1. `brands/<marka>/BRAND.md` anlatım bölümü ve `brands/<marka>/anlatim-ornekleri.md`. Önce "Çıta" bölümü. Örnekler bütün olarak okunur; cümlesi veya sırası kopyalanmaz. Kopyalamak kullanıcının en çok itiraz ettiği şeylerden biri.
-2. [references/kullanici-itirazlari.md](references/kullanici-itirazlari.md): Kullanıcının itirazları ne demek. Aynı tartışmayı yeniden yaşamamak için.
-3. [references/turkce-cumle-kurulusu.md](references/turkce-cumle-kurulusu.md): Türkçe kelimelerle İngilizce cümle kurmayı kıran bölüm. Çeviri kokusunun asıl çaresi bu.
+1. `brands/<marka>/BRAND.md` anlatım bölümü ve `brands/<marka>/anlatim-ornekleri.md`. Önce "Çıta" bölümü. Örnekler yalnız ses, mesafe ve ritim duygusu için bütün olarak okunur; hiçbir örneğin cümlesi, girişi, sırası veya kapanış kalıbı yeni metne taşınmaz. Örneği şablona çevirmek kullanıcının en çok itiraz ettiği hatadır.
+2. [references/anlatim-ve-izleyici-tutma.md](references/anlatim-ve-izleyici-tutma.md): İzleyici psikolojisi, kulak için yazım, *Ama / Bu yüzden* akışı, ilk 3 saniye, konuşma Türkçesi ve bağlaç ekonomisi, gerçek samimiyet, jargon, tek kalp / ürün videosu zanaatı ve ödül kapanışı. Sonradan düzeltmek için değil, **en baştan bunları bilerek yazmak için** okunur.
+3. [references/turkce-cumle-kurulusu.md](references/turkce-cumle-kurulusu.md): Türkçe kelimelerle İngilizce cümle kurmayı kıran bölüm. Yalnız düzeltmede değil, ilk taslağı kurarken de buna göre yazılır.
+4. [references/kullanici-itirazlari.md](references/kullanici-itirazlari.md): Kullanıcının itirazları ne demek. Aynı tartışmayı yeniden yaşamamak için.
 
 ## Yol
 
@@ -34,9 +35,22 @@ Bu skill bir şablon değildir. Her haber kendi akışıyla anlatılır. Skill, 
 
 İki kaynakla doğrulanamayan iddia `claims.json` içinde `excluded` olur ve metne girmez.
 
-**3. Yazım.** Önce `material.md`'deki kalbe tekrar bakılır. Metin o kalbin etrafında tek bir ip olarak kurulur; birbirine bağlanmayan bilgiler art arda sıralanırsa haber değil özet olur. Malzemeyi okuduktan sonra kapatıp haberi anlamış biri olarak Türkçe anlat. Malzemeyi madde sırasıyla cümleye dökmek, metni hem çeviri gibi hem kalıp gibi yapar; ikisi de reddedildi. Uzunluğu haber belirler, köprü ve dolgu cümle girmez. Gerekirse birkaç farklı girişle denenip en iyisi seçilir.
+**3. Haberi kurmak (yazmadan önce).** `material.md`'nin sonuna `## Haber` bölümü yazılır:
+- **Haber cümlesi:** Kim, kime ya da neye ne yaptı, sonunda ne değişti. Teknolojiden anlamayan birine söylenir gibi tek cümle. Bir ürünün ne işe yaradığı ya da teknik özellik listesi haber cümlesi değildir.
+- **Neden umursasın:** İzleyiciye "bak ne olmuş" dedirten şey, gerçek insani dert ya da Türkiye'deki izleyiciyi doğrudan ilgilendiren yanı.
+- **Giriş anı ve 3 açı:** Malzemedeki en çarpıcı, somut anı bul. Tek seferde akla gelen ilk güvenli girişe çökmemek için zihninde ya da `material.md`'de **3 farklı giriş açısı** kur (ör. somut çelişki, beklenmedik sonuç, tuhaf tasarım/olay detayı) ve en diri, en sahici olanı seç. İzleyiciye boş soru, izleyicinin yaptığı bir şey ("WhatsApp'tan mesaj atıyorsunuz...") ya da basın bülteni anonsu giriş anı değildir.
+- **Kırılma ve kapanış:** Olayın "Ama / Bu yüzden" döndüğü yer neresi ve izleyici videonun sonunda hangi net tatminle çıkacak?
 
-**4. Türkçe cümle geçişi.** Yazılan metin cümle cümle `turkce-cumle-kurulusu.md` gözüyle okunur:
+Bu satırlar net yazılamıyorsa konu henüz anlaşılmamıştır: kaynaklara dönülür ya da konu değiştirilir. 2026-12-14'te Codex'in WhatsApp metni yöntemin bütün kontrollerini geçti ama "Meta rakip yapay zekâları WhatsApp'tan atıyor, Türkiye'de Rekabet Kurumu buna izin vermedi" cümlesi metinde hiç kurulmadı; metin ürün tanıtımıyla açıldı, faili gizleyen "kaldırılacak" ile ilerledi, "tedbir yürürlükte" diye resmî bir cümleyle bitti.
+
+**4. Yazım (en baştan kulak için, doğal Türkçeyle).** Malzeme kapatılır; konuyu gerçekten anlamış biri olarak, seçilen giriş açısından başlayıp tek nefeste anlatılır. `anlatim-ve-izleyici-tutma.md` ve `turkce-cumle-kurulusu.md` ilk taslak bittikten sonra değil, **ilk cümleyi kurarken** uygulanır. Hiçbir eski örneğin iskeleti kopyalanmaz; her konu kendi doğal sırasıyla akar. Her metne uyan temel ilkeler:
+- **Tek kalp seç, geri kalanını at:** Kısa metinde bir ürünün ya da olayın bütün özelliklerini sığdırmaya çalışma; en güçlü tek insani gerilimi seç, yan özellikleri ve broşür sayılarını dışarıda bırak.
+- **"Ve sonra..." değil, "Ama / Bu yüzden":** Her cümle ve paragraf bir öncekinin çelişkisi ya da zorunlu sonucu olarak doğar. Birbirine bağlanmayan bilgiler art arda sıralanırsa hikâye değil özet olur.
+- **Bülten/rapor dilini kır, açık fail kullan:** *"hedefliyor, sunuyor, imkân tanıyor"* gibi bülten fiillerini ve kaynaktaki teknik tamlamaları kopyalama; günlük konuşma karşılığıyla anlat. Kimin kime ne yaptığı açıkça söylenir; öznesiz edilgen ("kaldırılacak", "kısıtlandı") faili saklar. Sebep sonuçtan önce gelir.
+- **Gerçek samimiyet, sıfır kılavuz:** Konu ürün olsa bile teknik broşür/özellik listesi okunmaz; ürünün çözdüğü insani dert, tasarım ödünü ve sınırı dürüstçe anlatılır. Gerekli teknik terim önce günlük karşılığıyla hissettirilir.
+- **Sıfır şişirme ve güçlü kapanış:** Uzunluğu konu belirler (Shorts'ta genellikle 120–165 kelime). Boğaz temizleme, köprü/dolgu cümle, sahte gerilim ("düşünsenize", "bana tuhaf gelen şu"), öğüt, resmî özet, orta yol komite kapanışı ve cilalı simetrik slogan girmez; metin ya baştaki çelişkiye doğal biçimde bağlanır ya da malzemeden çıkan sade bir gözlemle durur.
+
+**5. Türkçe cümle ve sesli okuma geçişi.** İlk taslak yüksek sesle okunur gibi `turkce-cumle-kurulusu.md` gözüyle son kez taranır:
 - İsim tamlamasında İngilizce dizilişi var mı?
 - "Ve" zinciri ya da tek bilgilik kopuk cümleler var mı? Türkçesi çoğu zaman "-ıp, -ınca, -dıkça" ile bağlanır.
 - Çeviri deyimi var mı? ("bir noktada", "kendini inandırdı", "her birinin X'i vardı")
@@ -45,11 +59,13 @@ Bu skill bir şablon değildir. Her haber kendi akışıyla anlatılır. Skill, 
 
 Bölümün son kısmındaki uyarı geçerli: bu araçlar kota doldurur gibi serpiştirilmez.
 
-**5. Bütüne bakış.** Metin baştan sesli okunur gibi okunur, `kullanici-itirazlari.md`'deki itirazlardan biri bu metne de söylenir mi diye bakılır. Madde madde puanlanmaz.
+**6. Çıtayla yan yana.** Taslak, `anlatim-ornekleri.md`'deki Ç1 ve O5'in yanına konup sesli okunur gibi okunur. Üç şey sorulur: Giriş Ç1'inki kadar olayın içinden mi? Konuyu hiç bilmeyen biri her cümlede neyin olduğunu anlıyor mu? Her cümle bir öncekinden doğuyor mu? Sonra `kullanici-itirazlari.md`'deki itirazlardan biri bu metne de söylenir mi diye bakılır. Madde madde puanlanmaz; zayıf olan yer düzeltilir.
 
-**6. Doğruluk.** Ayrı bir ajan metni yalnız doğruluk için kaynaklarla karşılaştırır: [references/dogruluk-kontrolu.md](references/dogruluk-kontrolu.md). Kesinliği değişmiş ifadeler ("teklif"in "anlaşma" olması, düşürülmüş "bildiğimiz kadarıyla") burada yakalanır.
+**7. Okuma kontrolü.** Metni yazmayan ayrı bir ajan önce yalnız metni okur ve ondan ne anladığını yazar. Sonra malzemedeki haber cümlesiyle karşılaştırır: [references/okuma-kontrolu.md](references/okuma-kontrolu.md). Okuyucunun anladığı haber, haber cümlesi değilse metin yeniden yazılır. Bu kontrol üslubu puanlamaz; yalnız haberin metinden anlaşılıp anlaşılmadığına bakar.
 
-**7. Mekanik kontrol ve kapı.** Metin `01_story_radio.json` içindeki `radio_cut_text` alanına yazılır, sonra:
+**8. Doğruluk.** Ayrı bir ajan metni yalnız doğruluk için kaynaklarla karşılaştırır: [references/dogruluk-kontrolu.md](references/dogruluk-kontrolu.md). Kesinliği değişmiş ifadeler ("teklif"in "anlaşma" olması, düşürülmüş "bildiğimiz kadarıyla") burada yakalanır.
+
+**9. Mekanik kontrol ve kapı.** Metin `01_story_radio.json` içindeki `radio_cut_text` alanına yazılır, sonra:
 ```bash
 python tools/script_check.py <proje> --final
 ```
@@ -57,14 +73,14 @@ Araç şunları denetler:
 - Kaynakta olmayan sayı
 - [references/yapay-kaliplar.md](references/yapay-kaliplar.md)'deki kesin kalıplar
 - Nefesi aşan cümle ve tamamı "-mış" anlatım
-- `material.md` ile `claims.json`'ın varlığı
-- Doğruluk kaydı varsa aynı metne ait olması
+- `material.md`'nin (Haber bölümü dahil) ve `claims.json`'ın dolu olması
+- Okuma ve doğruluk kayıtlarının bu metne ait ve PASS olması
 
-Sonra `critic/script_pass.json` yazılır. Bu kayıt olmadan seslendirme çağrısı ve teslim kapısı geçmez. Aracın geçmesi metnin iyi olduğunu göstermez; yalnız bariz hataları ve uydurma sayıyı yakalar.
+Sonra `critic/script_pass.json` yazılır. Bu kayıt olmadan seslendirme çağrısı ve teslim kapısı geçmez. Aracın geçmesi metnin iyi olduğunu göstermez; yalnız atlanan adımı, bariz hataları ve uydurma sayıyı yakalar.
 
-**8. Teslim.** Kullanıcıya tek, bitmiş metin gider; yanında kısa kaynak notu ve metne alınmayan tek kaynaklı bilgiler. Taslak listesi, puan tablosu, rapor gitmez.
+**10. Teslim.** Kullanıcıya tek, bitmiş metin gider; yanında haber cümlesi, kısa kaynak notu ve metne alınmayan tek kaynaklı bilgiler. Taslak listesi, puan tablosu, rapor gitmez. Sohbette verilen metin de bu yoldan geçmiş olmalıdır; `script_pass.json` yoksa metin "yöntemden geçmedi" notuyla verilir.
 
-**9. Kullanıcı kararı.** "Olmuş / olmamış, şu yüzden" dediğinde karar kendi sözleriyle `anlatim-ornekleri.md` dosyasına eklenir. Ekleme kalıcı kayıttır; eklenecek satır gösterilir, onaylanırsa yazılır.
+**11. Kullanıcı kararı.** "Olmuş / olmamış, şu yüzden" dediğinde karar kendi sözleriyle `anlatim-ornekleri.md` dosyasına eklenir. Ekleme kalıcı kayıttır; eklenecek satır gösterilir, onaylanırsa yazılır.
 
 ## Neden bu yol
 
@@ -80,9 +96,11 @@ Her bilgi tek bir yerde durur; değişiklik o dosyada yapılır, başka yere yam
 | Onaylanan / reddedilen metin, yeni çıta | `brands/<marka>/anlatim-ornekleri.md` |
 | Yeni kanal | `brands/<kanal>/anlatim-ornekleri.md` (Sahi dosyasının biçimiyle) |
 | Yolun kendisi (adım ekleme, çıkarma) | Bu dosya |
+| Video anlatım, izleyici tutma, konuşma Türkçesi, samimiyet ve jargon | `references/anlatim-ve-izleyici-tutma.md` |
 | Türkçe cümle bilgisi | `references/turkce-cumle-kurulusu.md`, kaynak repodan güncellenir; başlıktaki commit değiştirilir |
 | Kodla yakalanan kalıp | `references/yapay-kaliplar.md` + `tools/script_check.py` (`FAIL` / `FLAG` listeleri). Değişiklikten sonra onaylı örneklerin hâlâ geçtiği denenir |
 | Doğruluk kontrolünün kapsamı | `references/dogruluk-kontrolu.md` |
+| Haberin metinden anlaşılıp anlaşılmadığı kontrolü | `references/okuma-kontrolu.md` |
 | Seslendirme / teslim kapısı | `tools/script_check.py --final`, `control/stage-gate.cjs` (`scriptProblems`), `tools/production_gate.py` (`check_script`); testler `control/test.cjs` |
 | Yeni araştırma veya deney bulgusu | AI Brain notu, ardından `references/kanitlar.md` özeti |
 
