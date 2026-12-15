@@ -28,15 +28,15 @@ function adaptAntigravityEvent(raw, state, transcriptInfo = {}) {
     }
     return { event: { session_id, hook_event_name: "UserPromptSubmit", prompt: raw.lastUserInput, turn_id: turnId, uploaded_files: transcriptInfo.uploadedFiles ?? [] }, skip: false };
   }
-  if (name === "PreToolUse") {
+  if (name === "PreToolUse" || name === "PostToolUse") {
     const tc = raw.toolCall && typeof raw.toolCall === "object" ? raw.toolCall : {};
     const turnId = transcriptInfo.turnId ?? (state && state.active ? state.active.turn : null);
-    return { event: { session_id, hook_event_name: "PreToolUse", tool_name: tc.name, tool_input: tc.args ?? {}, tool_use_id: tc.id, turn_id: turnId, cwd: raw.cwd }, skip: false };
+    return { event: { session_id, hook_event_name: name, tool_name: tc.name, tool_input: tc.args ?? {}, tool_use_id: tc.id, turn_id: turnId, cwd: raw.cwd, ...(name==="PostToolUse"?{tool_response:raw.result,error:raw.error}:{}) }, skip: false };
   }
   if (name === "Stop") {
     if (["USER_CANCELED", "ERROR", "MAX_INVOCATIONS", "MAX_FORCED_INVOCATIONS", "MAX_TOKEN_BUDGET_EXCEEDED", "TERMINAL_CUSTOM_HOOK"].includes(raw.terminationReason))
       return { event: { session_id, hook_event_name: "Interrupt" }, skip: false };
-    return { event: { session_id, hook_event_name: "Stop", last_assistant_message: raw.fullyIdle===false ? "" : (transcriptInfo.lastAssistantMessage ?? "") }, skip: false };
+    return { event: { session_id, hook_event_name: "Stop", last_assistant_message: raw.fullyIdle===false ? "" : (transcriptInfo.lastAssistantMessage ?? ""), stop_hook_active:raw.continuationActive===true, cwd:raw.cwd }, skip: false };
   }
   return { event: { session_id, hook_event_name: name }, skip: false };
 }

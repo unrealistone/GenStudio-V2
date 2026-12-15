@@ -16,6 +16,7 @@
 const fs = require("node:fs");
 const path = require("node:path");
 const crypto = require("node:crypto");
+const nativeEvidence=require("./native-evidence.cjs");
 
 const SHELLS = ["Bash", "PowerShell", "exec_command", "shell_command", "run_command", "Shell"];
 const PAID = [
@@ -33,7 +34,7 @@ const FFMPEG_EXPORT = /ffmpeg[^\n]*[\\/]exports[\\/][^\s"']+\.(?:mp4|mov|mkv|web
 const VIDEO_EXT = /\.(?:mp4|mov|mkv|webm)$/i;
 // Windows drive paths (C:\..., /c/... in Git Bash) AND plain POSIX paths (Linux, macOS, cloud
 // sessions: /tmp/x/Projects/demo, ~/Drive/GenStudio/Projects/demo).
-const PROJECT_RE = /((?:(?:[A-Za-z]:|\/[a-z])[\\/]|\/)(?:[^\\/\n]+[\\/])*?Projects[\\/][^\\/\s"'`;|&]+)/;
+const PROJECT_RE = /((?:(?:[A-Za-z]:|\/[a-z])[\\/]|\/)(?:[^\\/\n]+[\\/])*?(?:GenStudio )?Projects[\\/][^\\/\s"'`;|&]+)/;
 
 // Git-Bash style /c/Users/... means C:/Users/... only on Windows; on POSIX a one-letter first
 // directory is just a directory.
@@ -123,15 +124,15 @@ function ledgerCount(root, provider) {
   try {
     return fs.readFileSync(path.join(root, "cost_ledger.jsonl"), "utf8").split("\n")
       .filter(Boolean).map(l => JSON.parse(l)).filter(r => r.provider === provider).length;
-  } catch { return 0; }
+  } catch(e) { if(e.code==="ENOENT")return 0; throw e; }
 }
 function paidProblems(root, plan, provider) {
   const calls = Array.isArray(plan?.paid_calls) ? plan.paid_calls : [];
   const entry = calls.find(c => c && c.provider === provider);
-  if (!entry || !entry.operation || !entry.basis || !entry.estimated_cost || !(entry.max_calls >= 1))
+  if (!entry || !entry.operation || !entry.basis || !entry.estimated_cost || !Number.isInteger(entry.max_calls) || entry.max_calls < 1)
     return [`plan.json paid_calls[] içinde '${provider}' için {provider, operation, basis, estimated_cost, max_calls} yok (kural 5: maliyet doğrulanmadan ücretli çağrı yok)`];
   const used = ledgerCount(root, provider);
-  if (used >= entry.max_calls) return [`'${provider}' için bildirilen max_calls=${entry.max_calls} doldu (${used}); yeni çağrı için plan.json'da gerekçeyle güncelle`];
+  if (used >= entry.max_calls) return [`'${provider}' için bildirilen max_calls=${entry.max_calls} doldu (${used}); mevcut görev bütçesi doldu; ek harcama yapma`];
   return [];
 }
 // Seslendirme metni genstudio-script kontrolünden geçmeden ses üretilmez.
@@ -182,16 +183,16 @@ function check({ name, input = {}, cwd }) {
       for (const f of Array.isArray(input.files) ? input.files : []) {
         if (typeof f !== "string" || !VIDEO_EXT.test(f)) continue;
         const abs = path.resolve(toFsPath(cwd || "."), toFsPath(f));
-        const p = deliveryProblems(abs);
+        const p = [...nativeEvidence.auditFile(abs),...deliveryProblems(abs)];
         if (p.length) return fmt("teslim", projectOf(abs) || abs, p);
       }
       return null;
     }
     // Rule 3/4/6: writing the story/script needs the scope, method and sourced claims first.
-    if (["Write", "Edit", "MultiEdit"].includes(name)) {
-      const target = input.file_path ?? input.path ?? "";
+    if (["Write", "Edit", "MultiEdit", "write_file", "edit_file", "write_to_file", "replace_file_content"].includes(name)) {
+      const target = input.file_path ?? input.path ?? input.Path ?? "";
       const base = path.basename(String(target));
-      const proj = typeof target === "string" ? projectOf(target) : null;
+      const proj = typeof target === "string" ? (nativeEvidence.projectRoot(path.resolve(cwd||".",toFsPath(target)))||projectOf(target)) : null;
       if (proj && /^(?:01_story|.*(?:script|senaryo|narration|voiceover)).*\.(?:json|md|txt)$/i.test(base) && !/^(?:plan|claims)\.json$/i.test(base)) {
         const plan = readJson(path.join(proj, "plan.json"));
         const p = [...planProblems(proj,{stages:["research","writing"],requireLoad:true}), ...claimsProblems(proj, plan)];
@@ -207,13 +208,15 @@ function check({ name, input = {}, cwd }) {
       if (!plan) return fmt("alt ajan", proj, ["plan.json yok"]);
       if (!(plan.max_subagents >= 0)) return fmt("alt ajan", proj, ["plan.json içinde max_subagents (sayı) yok"]);
       if (ledgerCount(proj, "subagent") >= plan.max_subagents) return fmt("alt ajan", proj, [`max_subagents=${plan.max_subagents} doldu; gerekçeyle plan.json'da artır`]);
-      try { fs.appendFileSync(path.join(proj, "cost_ledger.jsonl"), JSON.stringify({ ts: new Date().toISOString(), provider: "subagent" }) + "\n"); } catch {}
+      fs.appendFileSync(path.join(proj, "cost_ledger.jsonl"), JSON.stringify({ ts: new Date().toISOString(), provider: "subagent" }) + "\n");
       return null;
     }
     if (!SHELLS.includes(name)) return null;
     const command = input.command ?? input.CommandLine ?? "";
     if (typeof command !== "string" || !command) return null;
-    const root = projectOf(command, cwd);
+    const renderCall=nativeEvidence.renderAttempt({tool_name:name,tool_input:input,cwd});
+    const output=renderCall?nativeEvidence.videoPaths(command,cwd).at(-1):null;
+    const root = (output&&nativeEvidence.projectRoot(output))||(cwd&&nativeEvidence.projectRoot(cwd))||projectOf(command,cwd);
     if (!root || !fs.existsSync(root)) {
       // Rule 5 in every task, not only video projects: a paid call needs a project plan.json budget.
       // The gate's own test files mention paid URLs as fixtures; they are not calls.
@@ -231,7 +234,7 @@ function check({ name, input = {}, cwd }) {
       return paidAny ? "GenStudio kapı (kural 5): ücretli çağrı (" + paidAny + ") yalnız bir proje klasöründe, plan.json paid_calls bütçesiyle yapılır. Proje klasöründe plan.json'a maliyeti yaz, sonra çağır." : null;
     }
     const paid = paidProvider(command, cwd, root);
-    const render = (RENDER.test(command) && !/\bstills\b/.test(command)) || FFMPEG_EXPORT.test(command);
+    const render = (RENDER.test(command) && !/\bstills\b/.test(command)) || FFMPEG_EXPORT.test(command)||renderCall;
     if (!paid && !render) return null;
     const plan = readJson(path.join(root, "plan.json"));
     // Only classify clearly identified paid operations. The existing cost
@@ -245,11 +248,11 @@ function check({ name, input = {}, cwd }) {
     if (render) problems.push(...renderProblems(root));
     if (problems.length) return fmt(paid ? "ücretli çağrı" : "üretim", root, problems);
     if (paid) {
-      try { fs.appendFileSync(path.join(root, "cost_ledger.jsonl"), JSON.stringify({ ts: new Date().toISOString(), provider: paid }) + "\n"); } catch {}
+      fs.appendFileSync(path.join(root, "cost_ledger.jsonl"), JSON.stringify({ ts: new Date().toISOString(), provider: paid }) + "\n");
     }
     return null;
-  } catch {
-    return null; // a bug in the gate must never block normal work
+  } catch(e) {
+    return "GenStudio aşama denetimi çalışmadı; çağrı yürütülmedi. Onay isteme; denetim hatasını bildir: "+String(e.message).slice(0,250);
   }
 }
 

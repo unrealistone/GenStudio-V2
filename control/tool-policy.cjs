@@ -1,7 +1,7 @@
 "use strict";
 // Evaluate visible effects only after the task gate accepts the event.
 const { nativeRegistered, explicitEffect } = require("./native-effects.cjs");
-const { recordToolEvidence } = require("./task-state.cjs");
+const { noteAttempt } = require("./native-evidence.cjs");
 const { makeTargets, normalRepoAddition } = require("./targets.cjs");
 const { explicitShellViolation, patchPaths, writePaths, pathParts, matchesProtected, isPersistentPath } = require("./shell-policy.cjs");
 
@@ -158,7 +158,7 @@ function evaluateTool(event, state, policy, platform, options={}) {
   // when the project's plan/claims/gate records are missing. Never asks the user.
   const stageDeny = require("./stage-gate.cjs").check({ name, input, cwd });
   if (stageDeny) return deny(stageDeny);
-  const nextActive = recordToolEvidence(state.active, name, input);
+  const nextActive = noteAttempt(state.active, {...event,tool_name:name,tool_input:input,cwd});
   return nextActive === state.active ? allow() : { ...allow(), state: { ...state, active: nextActive } };
 }
 

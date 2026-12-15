@@ -20,7 +20,7 @@ timeout = 120
 [[hooks]]
 event = "Stop"
 command = "node \"<GENSTUDIO_PATH>/control/hook.cjs\" kimi"
-timeout = 10
+timeout = 30
 
 [[hooks]]
 event = "SessionEnd"
@@ -43,3 +43,13 @@ event = "Interrupt"
 command = "node \"<GENSTUDIO_PATH>/control/hook.cjs\" kimi"
 timeout = 3
 
+
+[[hooks]]
+event = "PostToolUse"
+command = "node \"<GENSTUDIO_PATH>/control/hook.cjs\" kimi"
+timeout = 30
+
+[[hooks]]
+event = "PostToolUseFailure"
+command = "node \"<GENSTUDIO_PATH>/control/hook.cjs\" kimi"
+timeout = 10

@@ -1,4 +1,5 @@
 "use strict";
+const {outcomeSucceeded}=require("./native-evidence.cjs");
 // Task authorization and lifecycle only; no tool or platform permission policy.
 function normalizeTr(text) {
   return String(text ?? "")
@@ -92,6 +93,7 @@ function mergeUploadedEvidence(existing, uploadedFiles) {
   if (!Array.isArray(uploadedFiles) || !uploadedFiles.length) return existing;
   const ev = existing && typeof existing === "object"
     ? {
+        ...existing,
         uploaded: Array.isArray(existing.uploaded) ? [...existing.uploaded] : [],
         read: Array.isArray(existing.read) ? [...existing.read] : [],
         videoProduced: !!existing.videoProduced,
@@ -108,6 +110,7 @@ function recordToolEvidence(active, name, input) {
   if (!active || typeof active !== "object") return active;
   const ev = active.evidence && typeof active.evidence === "object"
     ? {
+        ...active.evidence,
         uploaded: Array.isArray(active.evidence.uploaded) ? [...active.evidence.uploaded] : [],
         read: Array.isArray(active.evidence.read) ? [...active.evidence.read] : [],
         videoProduced: !!active.evidence.videoProduced,
@@ -127,7 +130,7 @@ function recordToolEvidence(active, name, input) {
     if (/\b(?:render_webcodecs|render_webgl)\b/i.test(cmd) || /\b(?:hyperframes|plugin-cli\.mjs)\b[^|;&\n]*\srender\b/i.test(cmd) || /\bffmpeg\b[^|;&\n]*\.mp4["']?\s*(?:$|[|;&\n])/i.test(cmd)) {
       if (!ev.videoProduced || ev.videoVerified) { ev.videoProduced = true; ev.videoVerified = false; changed = true; }
     }
-    if (/\b(?:critic_pack\.py|preview_frames\.py|ffprobe)\b/i.test(cmd) && ev.videoProduced && !ev.videoVerified) {
+    if (/\b(?:production_gate\.py|critic_pack\.py|preview_frames\.py|ffprobe)\b/i.test(cmd) && ev.videoProduced && !ev.videoVerified) {
       ev.videoVerified = true; changed = true;
     }
   }
@@ -192,15 +195,18 @@ function authorizeEvent(event, state, policy, platform, now = Date.now()) {
   if (type === "Stop") {
     const msg = event.last_assistant_message ?? (platform==="kimi"?event.response_text:undefined);
     const directive = parseScopeDirective(msg, policy);
-    const completed = isTaskCompleted(msg);
+    const completed = isTaskCompleted(msg) || event.delivery_attempt === true;
     if (!state.active) {
       return allow({ pending: directive.scopes, active: null, ...(state.pendingLearn ? {pendingLearn:true} : {}) });
     }
     if (completed) {
-      // Rule 7: an unverified completion is refused once (the Stop hook blocks with the list).
-      // Rule 1: a repeated "tamamlandı" still closes the grant, so the next task needs a new -go.
-      const unmet = unmetCompletionChecks(state.active);
-      if (unmet.length && event.stop_hook_active !== true) return allow({ pending: [], active: { ...state.active, unmet } }, "unverified");
+      const unmet = [...new Set([...unmetCompletionChecks(state.active), ...(Array.isArray(event.completion_issues)?event.completion_issues:[])])];
+      if (unmet.length) {
+        const key=JSON.stringify(unmet), attempts=Number(state.active.stopAttempts)||0;
+        const retry=attempts<3 && key!==state.active.lastStopIssues && !(platform==="kimi"&&event.stop_hook_active===true) && !(event.stop_hook_active===true&&attempts===0);
+        if(retry)return allow({pending:[],active:{...state.active,unmet,lastStopIssues:key,stopAttempts:attempts+1}},"unverified");
+        return {...allow({pending:directive.scopes,active:null},"verification_failed"),reason:unmet.join(" | ")};
+      }
       return allow({ pending: directive.scopes, active: null });
     }
     if (directive.scopes.length && directive.explicitNew) {
@@ -237,6 +243,15 @@ function authorizeEvent(event, state, policy, platform, now = Date.now()) {
     const turn = (platform === "codex" || platform === "antigravity") && (typeof event.turn_id === "string" && event.turn_id) ? event.turn_id : null;
     const evidence = mergeUploadedEvidence(null, event.uploaded_files);
     return allow({ pending: [], active: { scopes: [...NORMAL_SCOPES], turn, turns: turn ? [turn] : [], goTurn: true, ...(evidence ? { evidence } : {}) } }, "granted");
+  }
+  if(type==="PostToolUse"||type==="PostToolUseFailure"){
+    if(!state.active||!outcomeSucceeded(event,platform))return allow(state);
+    if(platform==="codex"||platform==="antigravity"){
+      const turns=[...getAllowedTurns(state.active),...Object.values(state.active.children??{}).filter(t=>typeof t==="string"&&t)];
+      if(turns.length&&!turns.includes(event.turn_id))return allow(state);
+    }
+    const next=recordToolEvidence(state.active,event.tool_name,event.tool_input??{});
+    return allow(next===state.active?state:{...state,active:next});
   }
   if (type !== "PreToolUse" && type !== "PreSkillShellCommand") return deny("Tanımsız denetim olayı.");
   // Asking the user a clarification is conversation, not an authorized production operation.

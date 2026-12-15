@@ -219,7 +219,7 @@ function tests(evaluate,policy) {
     const first=step("Stop",unv,{last_assistant_message:"Görev durumu: tamamlandı"});
     const second=step("Stop",first.state,{last_assistant_message:"Görev durumu: tamamlandı",stop_hook_active:true});
     const after=step("UserPromptSubmit",second.state,{prompt:"şimdi şunu yap",turn_id:"t1"}).state;
-    return done.active===null&&first.state.active&&first.context==="unverified"&&second.state.active===null&&!call(after,"Read");
+    return done.active===null&&first.state.active&&first.context==="unverified"&&second.state.active===null&&second.context==="verification_failed"&&!call(after,"Read");
   });
   run("fresh_go_clean_page",()=>{
     const s=grant("yerel çalışma");
@@ -1408,7 +1408,12 @@ function tests(evaluate,policy) {
     s=v1.state;
     const stopBlocked=evaluate(evt("Stop",{last_assistant_message:"Hazır.\nGörev durumu: tamamlandı"}),s,policy,"antigravity");
     if(!stopBlocked.state?.active||stopBlocked.context!=="unverified"||!stopBlocked.state.active.unmet?.length)return false;
-    const v2=evaluate(evt("PreToolUse",{tool_name:"run_command",tool_input:{CommandLine:"python tools/critic_pack.py work/a.mp4 work/critic"},turn_id:"t1"}),stopBlocked.state,policy,"antigravity");
+    const verify={tool_name:"run_command",tool_input:{CommandLine:"python tools/critic_pack.py work/a.mp4 work/critic"},turn_id:"t1"};
+    const before=evaluate(evt("PreToolUse",verify),stopBlocked.state,policy,"antigravity");
+    if(before.state.active.evidence.videoVerified)return false;
+    const failed=evaluate(evt("PostToolUse",{...verify,tool_response:"Command exited with code 1."}),before.state,policy,"antigravity");
+    if(failed.state.active.evidence.videoVerified)return false;
+    const v2=evaluate(evt("PostToolUse",{...verify,tool_response:"Command exited with code 0."}),failed.state,policy,"antigravity");
     if(!v2.allow||!v2.state?.active?.evidence?.videoVerified)return false;
     const stopOk=evaluate(evt("Stop",{last_assistant_message:"Hazır.\nGörev durumu: tamamlandı"}),v2.state,policy,"antigravity");
     return !stopOk.state?.active;
@@ -1418,7 +1423,10 @@ function tests(evaluate,policy) {
     if(!g.state?.active?.evidence?.uploaded?.length)return false;
     const stopBlocked=evaluate(evt("Stop",{last_assistant_message:"İnceledim.\nGörev durumu: tamamlandı"}),g.state,policy,"antigravity");
     if(!stopBlocked.state?.active||stopBlocked.context!=="unverified")return false;
-    const r=evaluate(evt("PreToolUse",{tool_name:"read_file",tool_input:{Path:"C:/tmp/ref1.mp4"},turn_id:"t1"}),stopBlocked.state,policy,"antigravity");
+    const read={tool_name:"read_file",tool_input:{Path:"C:/tmp/ref1.mp4"},turn_id:"t1"};
+    const pre=evaluate(evt("PreToolUse",read),stopBlocked.state,policy,"antigravity");
+    if(pre.state.active.evidence.read.includes("c:/tmp/ref1.mp4"))return false;
+    const r=evaluate(evt("PostToolUse",{...read,tool_response:"actual media content"}),pre.state,policy,"antigravity");
     if(!r.allow)return false;
     const stopOk=evaluate(evt("Stop",{last_assistant_message:"İnceledim.\nGörev durumu: tamamlandı"}),r.state,policy,"antigravity");
     return !stopOk.state?.active;

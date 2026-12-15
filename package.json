@@ -10,7 +10,7 @@
     "check-env": "python tools/check_env.py",
     "setup": "python tools/setup_env.py",
     "route": "python tools/route_project.py",
-    "test:supervisor": "python supervisor/test_launch.py && python supervisor/test_supervisor.py"
+    "test:media-control": "node control/native-evidence-test.cjs"
   },
   "dependencies": {
     "d3": "^7.9.0",

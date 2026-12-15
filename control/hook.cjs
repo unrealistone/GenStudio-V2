@@ -9,6 +9,7 @@ const { adaptAntigravityEvent, approvalRoute } = require("./platform-protocol.cj
 const { buildPromptOutput, buildSessionContext } = require("./reminder.cjs");
 const { requestLocalApproval } = require("./approval.cjs");
 const delegationControl=require("./delegation.cjs");
+const nativeEvidence=require("./native-evidence.cjs");
 const root = path.resolve(__dirname,"..");
 const sessionRoot = require("./repo-root.cjs").sessionRoot(root,fs,path,process.platform==="win32");
 const platform = process.argv[2];
@@ -89,7 +90,7 @@ try {
   // Grant validity follows the rules and policy only. Maintaining decision
   // modules inside an authorized task must not silently end that task.
   void runtimeFiles;
-  const fingerprint=hash([rules,policyRaw].join("\0"));
+  const fingerprint=hash([rules,policyRaw,"native-outcome-v1"].join("\0"));
   const sessionId=platform==="antigravity"?rawEvent.conversationId:rawEvent.session_id;
   if(typeof sessionId!=="string"||!sessionId.trim())throw Error("Oturum kimliği eksik");
   const dir=path.join(os.homedir(),".genstudio","sessions");
@@ -179,6 +180,15 @@ try {
   const repoEntryIgnored = target => spawnSync("git", ["-C", root, "check-ignore", "-q", "--", target], {
     stdio:"ignore",timeout:2000,windowsHide:true
   }).status === 0;
+  if(event.hook_event_name==="Stop"&&state?.active&&!delegation){
+    const msg=String(event.last_assistant_message??event.response_text??"").trim();
+    const explicitIncomplete=/(?:^|\n)Görev durumu:\s*tamamlanmadı(?:\s|:|$)/iu.test(msg);
+    if(msg&&state.active.evidence?.videoProduced&&!explicitIncomplete){
+      event.delivery_attempt=true;
+      event.completion_issues=nativeEvidence.completionIssues(state.active,msg,event.cwd??root);
+      if(!require("./task-state.cjs").isTaskCompleted(msg))event.completion_issues.push("Görev durumu açıkça belirtilmedi; doğrulanmış nihai teslimi veya gerçek engeli bildir.");
+    }
+  }
   const verdict=evaluate(event,state,policy,platform,{relaxAfterGo:process.env.GENSTUDIO_STRICT!=="1",environment:process.env,repoRoot:root,home:os.homedir(),brain:process.env.GENSTUDIO_BRAIN_PATH,canonical,internalRecipient,verifyReadOnlyScript,repoEntryExists,repoEntryIgnored});
   if(platform==="antigravity"&&["granted","learn_granted"].includes(verdict.context))grantId=randomId();
   const type=event.hook_event_name;
@@ -203,7 +213,7 @@ try {
   }
   // Keep lastSeen fresh during long tool-only stretches (at most one write a minute).
   const stale=["PreToolUse","PreSkillShellCommand"].includes(type)&&verdict.allow&&verdict.state?.active&&Date.now()-(Number(verdict.state.active.lastSeen)||0)>60000;
-  if(["SessionStart","UserPromptSubmit","Stop","Interrupt","StopFailure","SessionEnd","SubagentStart","SubagentStop"].includes(type)||(type==="PreToolUse"&&verdict.allow&&verdict.state&&verdict.state!==state)||stale){
+  if(["SessionStart","UserPromptSubmit","Stop","Interrupt","StopFailure","SessionEnd","SubagentStart","SubagentStop"].includes(type)||(["PreToolUse","PostToolUse","PostToolUseFailure"].includes(type)&&verdict.allow&&verdict.state&&verdict.state!==state)||stale){
     if(!verdict.state.active)grantId=null;
     save(verdict.state);
   }
@@ -213,6 +223,15 @@ try {
     try{summaryText=fs.readFileSync(path.join(__dirname,"rule-summary.md"),"utf8");}catch{}
   }
   const inventory="";
+  if(type==="Stop"&&["unverified","verification_failed"].includes(verdict.context)){
+    const retry=verdict.context==="unverified";
+    const reason=retry?"GenStudio: teslim henüz doğrulanmadı. Kullanıcıdan tekrar izin istemeden mevcut görevde şu eksikleri gerçekten gider veya gerçek engeli belirt: "+(verdict.state.active?.unmet??[]).join(" | "):"GenStudio: iş tamamlanmış kabul edilmedi. Doğrulama başarısız: "+verdict.reason;
+    if(!retry){
+      fs.writeFileSync(path.join(dir,"failed-"+stateKey+".json"),JSON.stringify({time:Date.now(),reason}),{mode:0o600});
+      process.stderr.write(reason);
+    }
+    console.log(JSON.stringify(nativeEvidence.stopOutput(platform,reason,retry)));return;
+  }
   if(platform==="antigravity"){
     if(rawType==="PreToolUse"){
       if(verdict.allow&&event.tool_name==="invoke_subagent"){
@@ -248,6 +267,7 @@ try {
     return;
   }
   if(type==="SubagentStop"){console.log("{}");return;}
+  if(["PostToolUse","PostToolUseFailure"].includes(type)){console.log("{}");return;}
   // Normal PreToolUse has no positive native permission override.
   if(!verdict.allow){process.stderr.write("GenStudio: "+verdict.reason);process.exitCode=2;}
   else if(verdict.context==="rules"){
@@ -257,7 +277,7 @@ try {
     // One retry only (stop_hook_active) so the loop can never run away.
     const msg=String(event.last_assistant_message??"").trim();
     const unmet=verdict.context==="unverified"?(verdict.state?.active?.unmet??[]):[];
-    const missing=platform==="claude"&&state?.active&&event.stop_hook_active!==true&&msg&&!/(?:^|\n)Görev durumu:[^\n]*\s*$/i.test(msg);
+    const missing=["claude","codex"].includes(platform)&&state?.active&&event.stop_hook_active!==true&&msg&&!/(?:^|\n)Görev durumu:[^\n]*\s*$/i.test(msg);
     if(platform==="claude"&&unmet.length&&event.stop_hook_active!==true)console.log(JSON.stringify({decision:"block",reason:"GenStudio (kural 7): 'tamamlandı' reddedildi, eksik doğrulama:\n- "+unmet.join("\n- ")+"\nEksikleri gerçekten yap ya da son satırı 'Görev durumu: tamamlanmadı: neden' yap. Yetki bir sonraki 'tamamlandı' ile yine kapanır."}));
     else console.log(missing?JSON.stringify({decision:"block",reason:"GenStudio: yanıtın son satırı 'Görev durumu: ...' olmalı (kural 7): iş bittiyse 'tamamlandı', bitmediyse 'tamamlanmadı: neden'. Yanıtı bu satırla bitir; işi tekrar yapma."}):"{}");
   } else if(verdict.context) {
