@@ -2,6 +2,7 @@
 // Shared visible shell-effect checks. These are not an OS sandbox.
 const { inspectPowerShell } = require("./powershell-effects.cjs");
 const { inspectBash, inspectBashJobs, gitRead, gitPush } = require("./bash-effects.cjs");
+const { normalRepoAddition } = require("./targets.cjs");
 
 function stripWorktreeContainer(p) {
   const normalized = p.replace(/\\/g, "/");
@@ -214,6 +215,7 @@ function explicitShellViolation(command, scopes, policy, shellName, cwd, environ
     rootTarget:p=>!!targets&&targets.isRoot(p),
     repoEntry:(p,operation)=>{
       if(!targets?.inRepo(p)||typeof repoEntryExists!=="function")return null;
+      if(operation==="add"&&normalRepoAddition(p,targets))return null;
       const candidates=targets.paths(p,undefined,false);
       const changed=operation==="add"?candidates.every(p=>repoEntryExists(p)===false):candidates.some(p=>repoEntryExists(p)===true);
       return changed&&!candidates.every(p=>repoEntryIgnored?.(p)===true)

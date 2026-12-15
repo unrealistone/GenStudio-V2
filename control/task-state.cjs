@@ -149,15 +149,16 @@ function unmetCompletionChecks(active) {
 // SessionStart (resume/startup) only when ALL hold: same session (state is keyed by
 // session id), same rules fingerprint (checked by the hook before the state is loaded),
 // the task was never closed (completion, DUR/İPTAL, Interrupt, SessionEnd delete it)
-// and the last activity is recent. goTurn is cleared, so rule/control changes, persistent
-// records and cross-chat messages still need a fresh -go message.
+// and the activity timestamp is valid. Explicit resume of that same open task
+// does not expire merely because a render ran for hours. Ambiguous startup still
+// uses a short window. Special effects retain their own approval checks.
 const RESUME_WINDOW_MS = 30 * 60 * 1000;
 function resumableAfterRestart(event, state, now) {
   if (!["resume", "startup"].includes(event.source)) return false;
   const a = state?.active;
   if (!a || state.pendingLearn || a.learningMode) return false;
   const seen = a.lastSeen;
-  return Number.isFinite(seen) && Number.isFinite(now) && now >= seen && now - seen <= RESUME_WINDOW_MS;
+  return Number.isFinite(seen) && Number.isFinite(now) && now >= seen && (event.source==="resume" || now - seen <= RESUME_WINDOW_MS);
 }
 
 function authorizeEvent(event, state, policy, platform, now = Date.now()) {
