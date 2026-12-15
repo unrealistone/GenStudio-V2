@@ -18,6 +18,9 @@ Commands
   sync-code               upload tools/ + engine/ to the code volume
   mcp-snippet <cmd...>    print self-contained code for MCP-only agents (first use / deploy)
   mcp-loader  <cmd...>    print a SHORT loader that reads the controller from the code volume
+  remote <cmd> [arg]      run plan/submit/status/reconcile/budget/kill-all in the CENTRAL gateway
+                          (server-side controller; device needs only Modal auth)
+  mcp-remote <cmd> [arg]  print a 4-line MCP snippet for the gateway (no controller code needed)
 
 Cost safety: production jobs need user-attested cost evidence (31 days, like
 control/costs.cjs; agents and MCP cannot attest). Only short diagnostic kinds
@@ -537,7 +540,40 @@ def build_loader(cmd_argv):
     )
 
 
-COMMANDS = {"plan": cmd_plan, "submit": cmd_submit, "status": cmd_status, "reconcile": cmd_reconcile,
+REMOTE_CMDS = ("plan", "submit", "status", "reconcile", "budget", "kill-all")
+
+
+def build_req(cmd, arg=None):
+    if cmd not in REMOTE_CMDS:
+        raise GuardError(f"gateway komutu izinli degil: {cmd} (izinliler: {', '.join(REMOTE_CMDS)})")
+    req = {"cmd": cmd}
+    if cmd in ("plan", "submit"):
+        if not arg:
+            raise GuardError(f"{cmd} icin spec.json gerekli")
+        req["spec"] = _load_spec(arg)
+    elif cmd == "status":
+        if not arg:
+            raise GuardError("status icin job_id gerekli")
+        req["job_id"] = arg
+    return req
+
+
+def cmd_remote(args, ctx):
+    import modal
+    req = build_req(args.rcmd, args.arg)
+    fn = modal.Function.from_name(APP_NAME, "api")
+    fn.hydrate()
+    return fn.remote(req)
+
+
+def build_remote_snippet(cmd, arg=None):
+    req = build_req(cmd, arg)
+    return ("import modal,json\n"
+            f"r=modal.Function.from_name('{APP_NAME}','api').remote(json.loads({json.dumps(req, ensure_ascii=False)!r}))\n"
+            "raise SystemExit('GS-RESULT '+json.dumps(r,ensure_ascii=False,indent=2))\n")
+
+
+COMMANDS = {"remote": cmd_remote, "plan": cmd_plan, "submit": cmd_submit, "status": cmd_status, "reconcile": cmd_reconcile,
             "budget": cmd_budget, "attest-cost": cmd_attest_cost, "kill-all": cmd_kill_all, "resume": cmd_resume,
             "deploy": cmd_deploy, "sync-code": cmd_sync_code}
 
@@ -565,6 +601,10 @@ def build_parser():
         sub.add_parser(n)
     for n in ("mcp-snippet", "mcp-loader"):
         sub.add_parser(n).add_argument("rest", nargs=argparse.REMAINDER)
+    for n in ("remote", "mcp-remote"):
+        sp = sub.add_parser(n)
+        sp.add_argument("rcmd")
+        sp.add_argument("arg", nargs="?")
     return ap
 
 
@@ -573,6 +613,12 @@ def main(argv=None, mcp=False):
     if args.cmd in ("mcp-snippet", "mcp-loader"):
         print((build_snippet if args.cmd == "mcp-snippet" else build_loader)(args.rest))
         return 0
+    if args.cmd == "mcp-remote":
+        try:
+            print(build_remote_snippet(args.rcmd, args.arg))
+            return 0
+        except GuardError as e:
+            return emit({"ok": False, "refused": str(e)}, False, 2)
     ctx = {"policy": load_policy(),
            "ledger": (lambda: FileLedger(args.ledger_file)) if args.ledger_file else VolumeLedger}
     try:

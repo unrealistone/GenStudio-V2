@@ -371,5 +371,51 @@ class EmitAndCliTests(unittest.TestCase):
         self.assertIn("_boot/", code)
 
 
+class GatewayTests(unittest.TestCase):
+    def test_build_req_whitelist(self):
+        self.assertEqual(mj.build_req("budget"), {"cmd": "budget"})
+        self.assertEqual(mj.build_req("status", "j1"), {"cmd": "status", "job_id": "j1"})
+        for bad in ("resume", "attest-cost", "deploy", "sync-code"):
+            with self.assertRaises(mj.GuardError):
+                mj.build_req(bad)
+        with self.assertRaises(mj.GuardError):
+            mj.build_req("submit")
+
+    def test_build_req_spec_is_embedded(self):
+        with tempfile.TemporaryDirectory() as d:
+            f = Path(d) / "s.json"
+            f.write_text(json.dumps(spec("probe")), encoding="utf-8")
+            self.assertEqual(mj.build_req("submit", str(f))["spec"]["kind"], "probe")
+
+    def test_remote_snippet_compiles_and_is_short(self):
+        code = mj.build_remote_snippet("budget")
+        compile(code, "<remote>", "exec")
+        self.assertLess(len(code), 400)
+        self.assertIn("GS-RESULT", code)
+
+    def test_server_dispatch_refuses_user_only_commands_and_runs_budget(self):
+        try:
+            import genstudio_cloud as g
+        except ImportError:
+            self.skipTest("modal SDK kurulu degil (pip install modal)")
+        for bad in ("resume", "attest-cost", "deploy"):
+            self.assertFalse(g.api_dispatch({"cmd": bad}, mj)["ok"])
+        self.assertFalse(g.api_dispatch({"cmd": "submit"}, mj)["ok"])
+        self.assertFalse(g.api_dispatch({"cmd": "status"}, mj)["ok"])
+        with tempfile.TemporaryDirectory() as d:
+            fake = type("M", (), {})()
+            fake.load_policy = mj.load_policy
+            fake.VolumeLedger = lambda: mj.FileLedger(str(Path(d) / "l.json"))
+            fake.GuardError = mj.GuardError
+            fake.COMMANDS = mj.COMMANDS
+            r = g.api_dispatch({"cmd": "budget"}, fake, tmpdir=d)
+            self.assertTrue(r["ok"])
+            self.assertEqual(r["spent_or_reserved_usd"], 0)
+            r = g.api_dispatch({"cmd": "plan", "spec": spec("probe")}, fake, tmpdir=d)
+            self.assertTrue(r["ok"])
+            r = g.api_dispatch({"cmd": "plan", "spec": spec("probe", resource="gpu_t4")}, fake, tmpdir=d)
+            self.assertFalse(r["ok"])  # the caller cannot pick or upgrade the resource
+
+
 if __name__ == "__main__":
     unittest.main(verbosity=2)

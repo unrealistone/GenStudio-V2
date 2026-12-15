@@ -59,6 +59,20 @@ Modal MCP'nin `modal_exec_python` / `modal_exec_bash` araçları **başarılı �
 
 İlk kurulum (bir kez): dosyaları `modal-volume-url upload genstudio-code /boot.tgz` ile yükle, sonra `modal_job.main(["deploy"], mcp=True)` çalıştır; `deploy` denetleyiciyi `genstudio-code` birimine de yazar. Sonraki çağrılar için kısa yükleyici: `python tools/modal_job.py mcp-loader <komut>` (700 karakterden kısa) çıktısını `modal_exec_python` içine yapıştır.
 
+## Merkezi geçit (cihaza kurulum yok)
+
+Denetleyici, politika ve maliyet defteri Modal'daki `api` fonksiyonunda çalışır. Cihazda yalnız Modal erişimi (MCP veya token) yeterlidir; ek anahtar, `.env` kaydı veya kod kopyası gerekmez. Bilgisayarlar kapalıyken de iş bulutta sürer.
+
+MCP ajanları için 4 satır (üretmek için: `python tools/modal_job.py mcp-remote budget`):
+
+```python
+import modal, json
+r = modal.Function.from_name('genstudio-cloud', 'api').remote({'cmd': 'budget'})
+raise SystemExit('GS-RESULT ' + json.dumps(r, ensure_ascii=False))
+```
+
+İzinli komutlar: `plan`, `submit`, `status`, `reconcile`, `budget`, `kill-all`. `attest-cost` ve `resume` geçitten açılmaz; yalnız kullanıcının kendi terminalinde çalışır. Maliyet kapıları (kanıt, tavan, GPU eşzamanlılığı, sabit yönlendirme) sunucu tarafında uygulanır.
+
 ## Google Drive
 
 Hazır ama **canlı doğrulanmadı** (kimlik bilgisi yok). Bulut tarafı `rclone copy` kullanır: **silme, taşıma, sync yok**; yalnız `Projects/` ve `GenStudio/Projects/` altı; `..`, mutlak yol, sürücü harfi reddedilir; push sonrası `rclone check` ile doğrulama yapılır, doğrulanmayan çıktı "Drive'a yazıldı" sayılmaz. Etkinleştirmek için kullanıcının yapması gerekenler aşağıda.

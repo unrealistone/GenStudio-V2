@@ -181,3 +181,55 @@ def run_cpu(spec: dict) -> dict:
 def run_gpu(spec: dict) -> dict:
     code_vol.reload()
     return _finish(run_job(spec))
+
+
+# ---------- central gateway (server-side controller) ----------
+# Devices call this function with their own Modal auth (MCP or token). The
+# controller, policy and ledger all live here, so there is no per-device
+# install and no extra key. attest-cost and resume are NOT exposed: they stay
+# user-only in the user's own terminal.
+API_COMMANDS = ("plan", "submit", "status", "reconcile", "budget", "kill-all")
+
+
+def _api_image():
+    img = modal.Image.debian_slim(python_version="3.12")
+    if modal.is_local():
+        root = Path(__file__).resolve().parent.parent
+        img = (img.add_local_file(str(root / "tools" / "modal_job.py"), "/app/tools/modal_job.py")
+                  .add_local_file(str(root / "modal_app" / "policy.json"), "/app/modal_app/policy.json"))
+    return img
+
+
+def api_dispatch(req, mj, tmpdir=None):
+    """Pure dispatcher (unit-tested offline with a fake controller module)."""
+    import tempfile
+    from types import SimpleNamespace
+    if not isinstance(req, dict) or req.get("cmd") not in API_COMMANDS:
+        return {"ok": False, "refused": f"komut izinli degil; izinliler: {', '.join(API_COMMANDS)}"}
+    cmd = req["cmd"]
+    ctx = {"policy": mj.load_policy(), "ledger": mj.VolumeLedger}
+    try:
+        if cmd in ("plan", "submit"):
+            if not isinstance(req.get("spec"), dict):
+                return {"ok": False, "refused": "spec (nesne) gerekli"}
+            with tempfile.NamedTemporaryFile("w", suffix=".json", delete=False, dir=tmpdir, encoding="utf-8") as f:
+                json.dump(req["spec"], f)
+            args = SimpleNamespace(spec=f.name)
+        elif cmd == "status":
+            if not isinstance(req.get("job_id"), str):
+                return {"ok": False, "refused": "job_id gerekli"}
+            args = SimpleNamespace(job_id=req["job_id"])
+        else:
+            args = SimpleNamespace()
+        return mj.COMMANDS[cmd](args, ctx)
+    except mj.GuardError as e:
+        return {"ok": False, "refused": str(e)}
+
+
+@app.function(image=_api_image(), cpu=0.25, memory=256, timeout=120, max_containers=2,
+              min_containers=0, scaledown_window=2, retries=0)
+def api(req: dict) -> dict:
+    import sys
+    sys.path.insert(0, "/app/tools")
+    import modal_job
+    return api_dispatch(req, modal_job)
