@@ -69,21 +69,23 @@ function tests(evaluate,policy) {
     const options={repoRoot:root,relaxAfterGo:true,repoEntryExists:p=>!p.endsWith("/new.txt")};
     const event=(tool_name,tool_input)=>evt("PreToolUse",{turn_id:"t1",cwd:root,tool_name,tool_input});
     const decide=e=>evaluate(e,state,policy,platform,options);
-    for(const spec of ["*** Add File: new.txt\n+x","*** Delete File: README.md","*** Update File: README.md\n*** Move to: ../renamed.md"]){
+    for(const spec of ["*** Add File: control/new.txt\n+x","*** Delete File: README.md","*** Update File: README.md\n*** Move to: ../renamed.md"]){
       const call=event("apply_patch",{patch:spec});
       const verdict=decide(call);
       if(verdict.allow||!verdict.repoEntryChange||!approvalRoute(call,verdict,platform))return false;
       if(evaluate(call,stopped,policy,platform,options).ask)return false;
     }
     return decide(event("Read",{file_path:"README.md"})).allow&&
+      decide(event("apply_patch",{patch:"*** Add File: new.txt\n+x"})).allow&&
+      !evaluate(event("apply_patch",{patch:"*** Add File: new.txt\n+x"}),stopped,policy,platform,options).allow&&
       decide(event("apply_patch",{patch:"*** Update File: README.md\n+x"})).allow&&
       decide(event("apply_patch",{patch:"*** Add File: ../outside.txt\n+x"})).allow&&
-      decide(event("Write",{file_path:"new.txt"})).repoEntryChange===true&&
+      decide(event("Write",{file_path:"new.txt"})).allow&&
       decide(event("Write",{file_path:"README.md"})).allow&&
       decide(event("Bash",{command:"rm README.md"})).repoEntryChange===true&&
-      decide(event("Bash",{command:"printf x > new.txt"})).repoEntryChange===true&&
+      decide(event("Bash",{command:"printf x > new.txt"})).allow&&
       decide(event("PowerShell",{command:"Remove-Item -LiteralPath README.md"})).repoEntryChange===true&&
-      decide(event("PowerShell",{command:"Set-Content -LiteralPath new.txt -Value x"})).repoEntryChange===true&&
+      decide(event("PowerShell",{command:"Set-Content -LiteralPath new.txt -Value x"})).allow&&
       decide(event("PowerShell",{command:"Set-Content -LiteralPath README.md -Value x"})).allow;
   }));
   run("quoted_go",()=>!step("UserPromptSubmit",proposal(stopped,"web araştırması"),{prompt:'"-go" nedir?'}).state.active);
@@ -113,13 +115,14 @@ function tests(evaluate,policy) {
     const special=evaluate(w,kept,policy,"claude",{relaxAfterGo:true});
     const normal=evaluate({...evt("PreToolUse",{tool_name:"Read"}),turn_id:"t1"},kept,policy,"claude",{relaxAfterGo:true});
     return !!kept.active&&kept.active.goTurn===false&&kept.active.resumed===true&&!!keptStartup.active
-      &&!ss("resume",open,T+RESUME_WINDOW_MS+1).state.active                       // too old
+      &&!!ss("resume",open,T+RESUME_WINDOW_MS+1).state.active                       // same open task, long render
+      &&!ss("startup",open,T+RESUME_WINDOW_MS+1).state.active                      // ambiguous stale startup
       &&!ss("resume",open,T-1).state.active                                        // clock went backwards
       &&!ss("resume",{...open,active:{...open.active,lastSeen:undefined}},T).state.active // never stamped
       &&!ss("clear",open,T+1000).state.active                                      // user cleared the session
       &&!ss("resume",{pending:[],active:{...open.active,learningMode:"review"}},T+1000).state.active
       &&!ss("resume",{pending:[],active:null},T+1000).state.active                 // closed task stays closed
-      &&special.allow===false&&special.ask!==true                                  // special ops still need a fresh -go
+      &&special.allow===false&&special.ask===true                                  // one-call special approval, not another GO
       &&normal.allow===true;
   });
   run("go_resume_real_hook_process",()=>{
@@ -179,10 +182,10 @@ function tests(evaluate,policy) {
     const strict=evaluate({...w,turn_id:"t1"},s,policy,"claude");
     const relaxed=evaluate({...w,turn_id:"t1"},s,policy,"claude",{relaxAfterGo:true});
     const noGo=evaluate({...w,turn_id:"t1"},stopped,policy,"claude",{relaxAfterGo:true});
-    return !strict.allow&&relaxed.allow===true&&!noGo.allow;
+    return !strict.allow&&strict.ask===true&&!relaxed.allow&&relaxed.ask===true&&!noGo.allow&&!noGo.ask;
   });
   run("special_needs_go_this_turn",()=>{
-    // Rule/control change, persistent record: allowed in the -go turn, denied (no dialog) after a follow-up without -go.
+    // Protected effects require their own explicit approval both before and after a normal follow-up; GO is not that approval.
     const s=grant("yerel çalışma");
     const w={...evt("PreToolUse",{tool_name:"Write",tool_input:{file_path:"RULES.md"}}),turn_id:"t1"};
     const inGo=evaluate(w,s,policy,"claude",{relaxAfterGo:true});
@@ -191,7 +194,7 @@ function tests(evaluate,policy) {
     const again=step("UserPromptSubmit",follow,{prompt:"tamam -go",turn_id:"t1"}).state;
     const withGo=evaluate(w,again,policy,"claude",{relaxAfterGo:true});
     const normal=evaluate({...evt("PreToolUse",{tool_name:"Read"}),turn_id:"t1"},follow,policy,"claude",{relaxAfterGo:true});
-    return inGo.allow===true&&!later.allow&&later.ask!==true&&approvalRoute(w,later,"claude")===null&&withGo.allow===true&&normal.allow===true;
+    return !inGo.allow&&inGo.ask===true&&!later.allow&&later.ask===true&&approvalRoute(w,later,"claude")==="claude"&&!withGo.allow&&withGo.ask===true&&normal.allow===true;
   });
   run("no_dialog_after_go",()=>{
     const s=grant("yerel çalışma");
@@ -202,7 +205,7 @@ function tests(evaluate,policy) {
     };
     const read=["grep -o 'permissionDecision[^,}]*' control/core.cjs | sort | uniq -c","ls -l control","grep -l GenStudio RULES.md"].map(call);
     const risky=call("sort -o RULES.md notlar.txt");
-    return read.every(r=>r.v.allow===true)&&!risky.v.allow&&risky.route===null;
+    return read.every(r=>r.v.allow===true)&&!risky.v.allow&&(!risky.v.ask||risky.route==="claude");
   });
   run("completion_closes_grant",()=>{
     const s=grant("yerel çalışma");
@@ -329,6 +332,14 @@ function tests(evaluate,policy) {
     const v=evaluate(e,s,policy,"claude");
     return v.allow && approvalRoute(e,v,"claude")===null && claudeToolDecision(e,v,policy)===null &&
       !call(s,"Bash",{command:"ffmpeg -version",IsDaemon:true}) && !call(stopped,"Bash",e.tool_input);
+  });
+  run("managed_oauth_after_go",()=>{
+    const s=grant("yerel çalışma");
+    const e=evt("PreToolUse",{tool_name:"Bash",tool_input:{command:"rclone authorize drive",run_in_background:true}});
+    const v=evaluate(e,s,policy,"claude",{relaxAfterGo:true});
+    const raw=evt("PreToolUse",{tool_name:"Bash",tool_input:{command:"rclone authorize drive &"}});
+    const blocked=evaluate(raw,s,policy,"claude",{relaxAfterGo:true});
+    return v.allow&&approvalRoute(e,v,"claude")===null&&!blocked.allow&&!blocked.ask&&/run_in_background/.test(blocked.reason)&&!evaluate(e,stopped,policy,"claude").allow;
   });
   run("builtin_discovery",()=>{
     const s=grant("yerel çalışma");

@@ -71,4 +71,10 @@ function makeTargets({root="",cwd="",home="",brain="",canonical,learningReview=f
     inRepo:p=>paths(p).some(v=>relativeRepo(v)!==null)
   };
 }
-module.exports={makeTargets,normalize};
+// Ordinary file creation is an implementation effect, not a destructive
+// repository topology change. Sensitive paths remain separately protected.
+function normalRepoAddition(p,targets){
+  return !!targets && targets.paths(p).length>0 && targets.inRepo(p) &&
+    !targets.isRoot(p) && !targets.protected(p) && !targets.persistent(p);
+}
+module.exports={makeTargets,normalize,normalRepoAddition};

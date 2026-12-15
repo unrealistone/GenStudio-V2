@@ -39,3 +39,9 @@ Windows'ta mevcut `C:\Repos\GenStudio` klasörünü Claude, Codex, Antigravity v
 - Kurallar/denetim değiştiğinde eski oturum yetkisi yeniden kullanılamaz; güncel kökten yeni oturum açılır. Kural metnini otomatik değiştirme yoktur. Kural özetinin hash ve 2000 UTF-8 bayt sınırı kontrolü korunur.
 
 Resmî kaynaklar: https://antigravity.google/docs/hooks/ ; https://antigravity.google/docs/subagents/ ; https://code.claude.com/docs/en/hooks ; https://learn.chatgpt.com/docs/hooks ; https://moonshotai.github.io/kimi-code/en/customization/hooks .
+
+### Görev yetkisi ve özel etkilerin ayrımı
+
+Normal görev içinde sıradan yeni repo dosyaları oluşturmak, mevcut dosyaları düzenlemek ve platformun oturuma bağlı arka plan işlerini kullanmak için ikinci GO veya GenStudio onayı gerekmez. Korunan/kalıcı hedefler, repo dosyası silme/taşıma ve uzak depoya gönderim ayrı kalır. Gerçek özel işlem native tek çağrılık onayına gider; GO bunu otomatik onaylamaz ve normal ara soru nedeniyle görev yetkisi düşmez. Belirsiz veya platform dışına koparılan süreç için kullanıcıdan tahmini onay istemek yerine ajan çağrısını düzeltir. Claude Bash uzun işler için `run_in_background: true` kullanır, kabukta `&`/nohup ile koparmaz. Platformun kendi izinlerini GenStudio geçersiz kılamaz.
+
+Aynı oturum kimliği ve kural özetiyle açık kalan görevin açık `resume` olayı uzun çalışmadan sonra da yetkiyi korur. Belirsiz `startup` için 30 dakikalık sınır, tamamlanma, iptal, oturum kapanışı ve kural değişimi kontrolleri korunur.

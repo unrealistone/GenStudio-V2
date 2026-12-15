@@ -2,7 +2,7 @@
 // Evaluate visible effects only after the task gate accepts the event.
 const { nativeRegistered, explicitEffect } = require("./native-effects.cjs");
 const { recordToolEvidence } = require("./task-state.cjs");
-const { makeTargets } = require("./targets.cjs");
+const { makeTargets, normalRepoAddition } = require("./targets.cjs");
 const { explicitShellViolation, patchPaths, writePaths, pathParts, matchesProtected, isPersistentPath } = require("./shell-policy.cjs");
 
 // Browser wrappers are not permissions in their own right. Classify the
@@ -68,7 +68,7 @@ function toolCategory(name, policy) {
 function evaluateTool(event, state, policy, platform, options={}) {
   const type=event.hook_event_name;
   const deny=reason=>({allow:false,reason,state});
-  const ask=reason=>({allow:false,ask:true,reason,state});
+  const ask=(reason,approvalKind="unverified")=>({allow:false,ask:true,approvalKind,reason,state});
   const allow=()=>({allow:true,state,context:""});
   const name = type === "PreSkillShellCommand" ? (event.tool_name === "PowerShell" ? "PowerShell" : "Bash") : event.tool_name;
   let category = toolCategory(name, policy);
@@ -86,7 +86,7 @@ function evaluateTool(event, state, policy, platform, options={}) {
     if(typeof to==="string"&&(Object.hasOwn(state.active.children??{},to)||options.internalRecipient===to))category="delegate";
   }
   const native=nativeRegistered(event,platform);
-  if(category==="message"||category==="memory")return ask("Bu özel işlem için açık onay gerekiyor.");
+  if(category==="message"||category==="memory")return ask("Bu özel işlem için açık onay gerekiyor.","special");
   // Keep old category names only as compatibility metadata. Native
   // dispatch is independent of a GenStudio catalog.
   const source=event.mcp_server?.source;
@@ -101,7 +101,7 @@ function evaluateTool(event, state, policy, platform, options={}) {
     if(violation)return ask(violation);
   }else if(!shell&&!policy.directWrites.includes(name)){
     const effect=explicitEffect(name,input,effectChecks,category,category==="delegate"&&policy.tools.message.includes(name));
-    if(effect)return ask(effect);
+    if(effect)return ask(effect,/^Korunan veya kalıcı hedef/.test(effect)?"special":"unverified");
   }
   if ((input.IsDaemon===true||input.detached===true||input.detach===true)&&category!=="delegate")return ask("Oturum dışına taşan arka plan işlemi için açık onay gerekli.");
   if (shell) {
@@ -110,9 +110,9 @@ function evaluateTool(event, state, policy, platform, options={}) {
     if (input.BypassSandbox === true && !nativeSandbox) return ask("Sandbox dışı erişim için platform onayı gerekli; web araştırması yetkisiyle ilgisi yok. Kullanıcıya belirtilen proje klasörü ve işlem için onay sun.");
     const command = input.command ?? input.CommandLine ?? event.command;
     const violation = explicitShellViolation(command, scopes, policy, name, cwd, options.environment,targets,options.verifyReadOnlyScript,options.repoEntryExists,options.repoEntryIgnored);
-    if (violation?.kind === "repo-entry") return {...ask(violation.message), repoEntryChange:true};
+    if (violation?.kind === "repo-entry") return {...ask(violation.message,"special"), repoEntryChange:true};
     if(violation?.kind==="retry-workdir"||violation?.kind==="retry-effect")return deny(violation.message);
-    if (violation) return violation === "Komut doğrulanamadı." ? deny(violation) : ask(violation);
+    if (violation) return violation === "Komut doğrulanamadı." ? deny(violation) : ask(violation,/^(?:Uzak depoya gönderim|Korunan veya kalıcı|Wiki indeksini|Skill çıktısının korunan)/.test(violation)?"special":"unverified");
   }
   if (policy.directWrites.includes(name)) {
     const paths = writePaths(name, input);
@@ -120,32 +120,37 @@ function evaluateTool(event, state, policy, platform, options={}) {
     if (targets) {
       const entries = name === "apply_patch" ? patchPaths(input) : [];
       const changes = entries.flatMap((entry, index) => {
-        if (entry.operation === "Move to") return [entries[index - 1]?.path, entry.path];
-        return entry.operation === "Update File" ? [] : [entry.path];
+        if (entry.operation === "Move to") return [
+          {path:entries[index - 1]?.path,operation:"move"},
+          {path:entry.path,operation:"move"}
+        ];
+        if (entry.operation === "Update File") return [];
+        return [{path:entry.path,operation:entry.operation === "Add File" ? "add" : "remove"}];
       });
       if (name !== "apply_patch" && typeof options.repoEntryExists === "function") {
         for (const p of paths) {
-          if (targets.inRepo(p) && targets.paths(p,undefined,false).every(candidate => options.repoEntryExists(candidate) === false)) changes.push(p);
+          if (targets.inRepo(p) && targets.paths(p,undefined,false).every(candidate => options.repoEntryExists(candidate) === false)) changes.push({path:p,operation:"add"});
         }
       }
-      const repoChanges = [...new Set(changes.filter(p => targets.inRepo(p) &&
-        !targets.paths(p,undefined,false).every(candidate => options.repoEntryIgnored?.(candidate) === true)))];
+      const repoChanges = [...new Set(changes.filter(({path:p,operation}) => targets.inRepo(p) &&
+        !(operation==="add" && normalRepoAddition(p,targets)) &&
+        !targets.paths(p,undefined,false).every(candidate => options.repoEntryIgnored?.(candidate) === true)).map(change=>change.path))];
       if (repoChanges.length) return {
-        ...ask("Repo dosyası ekleme, silme veya taşıma: " + repoChanges.join(", ")),
+        ...ask("Repo dosyası ekleme, silme veya taşıma: " + repoChanges.join(", "),"special"),
         repoEntryChange: true
       };
     }
     for (const p of paths) {
       if(targets){
         if(!targets.paths(p).length)return ask("Yazma hedefi doğrulanamadı.");
-        if(protectedTarget(p)||targets.isRoot(p))return ask("Kural ve denetim dosyası değişikliği için açık onay gerekli.");
-        if(persistentTarget(p)&&!scopes.includes("memory"))return ask("Kalıcı bilgi veya yetenek değişikliği için açık onay gerekli.");
+        if(protectedTarget(p)||targets.isRoot(p))return ask("Kural ve denetim dosyası değişikliği için açık onay gerekli.","special");
+        if(persistentTarget(p)&&!scopes.includes("memory"))return ask("Kalıcı bilgi veya yetenek değişikliği için açık onay gerekli.","special");
       }else{
         const parts=pathParts(p);
         const relative=!/^(?:[a-z]:[\\/]|[\\/])/i.test(p);
         const scopedPath=relative&&typeof cwd==="string"?cwd+"/"+p:p;
-        if(parts.includes("..")||matchesProtected(pathParts(scopedPath),policy.protected)||matchesProtected(parts,policy.protected))return ask("Kural ve denetim dosyası değişikliği için açık onay gerekli.");
-        if(isPersistentPath(scopedPath,policy)&&!scopes.includes("memory"))return ask("Kalıcı bilgi veya yetenek değişikliği için açık onay gerekli.");
+        if(parts.includes("..")||matchesProtected(pathParts(scopedPath),policy.protected)||matchesProtected(parts,policy.protected))return ask("Kural ve denetim dosyası değişikliği için açık onay gerekli.","special");
+        if(isPersistentPath(scopedPath,policy)&&!scopes.includes("memory"))return ask("Kalıcı bilgi veya yetenek değişikliği için açık onay gerekli.","special");
       }
     }
   }
