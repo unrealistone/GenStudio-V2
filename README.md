@@ -30,3 +30,5 @@ Yetkilendirilmiş ürün veya portfolyo showreel’i için konu ve kategori yete
 ## Bağımsız üretim denetleyicisi
 
 [Supervisor](supervisor/README.md): üretici, bağımsız denetçi ve teslim yetkilisinin ayrıldığı kontrollü çalışma modu. Mevcut hook'ların tek başına zorunlu uygulama garantisi vermediği durumlar için ayrı yürütme yolu. Gerçek işletim sistemi yetki ayrımı ve ajan bağlantısı kurulmadan mevcut uygulama oturumları bu modda çalışmaz. Kurulum, sınırlar ve test komutları Supervisor kılavuzundadır.
+
+Windows için ayrı üretici ve denetçi görevlerini tek sefer kaydeden ve sonraki her işi tek GO ile açan `supervisor/launch.py` başlatıcısı mevcuttur. [Kurulum ve kullanım](supervisor/README.md#windows-her-video-için-tek-başlangıç-önerilen-yol). Eski native sohbetler bu korumaya otomatik olarak dönüşmez.

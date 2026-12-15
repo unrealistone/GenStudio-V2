@@ -12,6 +12,8 @@ AI Brain ve diğer korunan klasörler okuma kaynağıdır, normal üretim komutl
 
 Öğrenme: tek başına -learn yeni inceleme isteğidir; -go gelene kadar işlem yapma. -learn -go yalnız inceleme/taslak yetkisi verir. knowledge/LEARNING.md akışını uygula; ayrı açık onay ve -go olmadan kalıcı bilgi/yetenek değişikliği yapma. Normal yeni görevde -go sonrası tür rotası, mevcut marka/skill ve aşama bazlı öğrenme seçimi (tools/learning.cjs) kullanılır; ilgili kapsamı/kanıtı yükle, önceki videoyu şablonlaştırma. Öğrenme seçimi aktifse mevcut plan.json ve alt görev kapsamına işle. Kullanıcıdan ek teknik komut veya etiket isteme.
 
+Zorunlu video denetimi için `supervisor/README.md` içindeki bağımsız üretim yolunu kullan. Ajan, owner hesabının başlatma komutunu, imzasını veya kullanıcı GO'sunu kendisi üretemez. Serbest native sohbet ve eski hook'lu iş akışı supervisor tarafından doğrulanmış iş değildir. Bu oturum supervisor görevi almıyorsa eski akıştan sessizce video teslim etme veya denetimli çalışmış gibi davranma. Kullanıcıya gerçek korumalı başlatma yolu ile normal sohbetin farkını kısa ve açık anlat. Repo bakımı, araştırma ve video dışı yetkili işler bu video teslim ayrımı nedeniyle engellenmez.
+
 # Değişmez genel ajan kuralları
 
 Bu kurallar ana ajan, alt ajan ve diğer modeller için ortaktır. Her video türünde, her konu ve oturumda geçerlidir. Video türüne özel kurallar, skill'ler, araç talimatları ve ajanların kendi tercihleri bu kuralları geçersiz kılamaz. Kullanıcı açıkça onaylamadıkça kurallar değiştirilemez, çıkarılamaz veya esnetilemez.

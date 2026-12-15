@@ -85,7 +85,7 @@ def run_assignment(config, assignment, workspace, adapter, timeout):
 def main():
     p = argparse.ArgumentParser(description=__doc__)
     p.add_argument("--credentials", type=Path, default=Path(__file__).with_name("credentials.json"))
-    p.add_argument("--workspace", type=Path, required=True)
+    p.add_argument("--workspace", type=Path, default=Path.home() / "GSWork")
     p.add_argument("--adapter", type=Path, required=True, help="JSON array of local adapter command arguments")
     p.add_argument("--timeout", type=int, default=7200)
     p.add_argument("--wait", type=int, default=14400)

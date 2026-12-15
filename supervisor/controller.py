@@ -190,6 +190,7 @@ class Job:
         self.stages = ["plan"] + (["script"] if brief["voice"] else []) + ["production"]
         self.index, self.attempt = 0, 1
         self.role, self.status = "producer", "running"
+        self.connected_roles = set()
         self.accepted = {}
         self.hashes = {path: digest(path) for path in self.references.values()}
         self.history = []
@@ -380,7 +381,7 @@ def verify_release(private, destination):
     return payload
 
 
-def handler(job, tokens):
+def handler(job, tokens, require_ready=False):
     class Handler(BaseHTTPRequestHandler):
         def log_message(self, *args):
             pass
@@ -411,7 +412,11 @@ def handler(job, tokens):
                 nonce = self.headers.get("X-Assignment")
                 with job.lock:
                     if self.command == "GET" and target == "/work":
-                        self.respond(200, job.assignment(role))
+                        job.connected_roles.add(role)
+                        if require_ready and job.connected_roles != set(ROLES):
+                            self.respond(200, {"status": job.status, "work": False})
+                        else:
+                            self.respond(200, job.assignment(role))
                     elif self.command == "GET" and target.startswith("/input/"):
                         job.check(role, nonce)
                         name = target.removeprefix("/input/")
@@ -477,14 +482,20 @@ def main():
     rules = (repo / "RULES.md").read_text(encoding="utf-8")
     route = subprocess.run([sys.executable, str(repo / "tools" / "route_project.py"), "--genre", brief["genre"], "--brand", brief["brand"], "--aspect", brief["aspect"], "--json"], capture_output=True, text=True, encoding="utf-8", timeout=60, check=True)
     job = Job(private, brief, a.message, a.destination.resolve(), rules, json.loads(route.stdout), Path(config["ffmpeg"]), Path(config["ffprobe"]))
-    server = ThreadingHTTPServer(("127.0.0.1", config["port"]), handler(job, config["tokens"]))
+    server = ThreadingHTTPServer(("127.0.0.1", config["port"]), handler(job, config["tokens"], require_ready=True))
     server.daemon_threads = True
     server.timeout = 1
     deadline = time.monotonic() + a.timeout
+    readiness_deadline = time.monotonic() + 60
     print("GenStudio job", job.id, flush=True)
     try:
         while job.status == "running" and time.monotonic() < deadline:
             server.handle_request()
+            with job.lock:
+                if job.status == "running" and time.monotonic() >= readiness_deadline and job.connected_roles != set(ROLES):
+                    job.status = "blocked"
+                    job.history.append({"stage": job.stage, "issues": ["both independent workers did not connect within 60 seconds"]})
+                    job.save()
         with job.lock:
             if job.status == "running":
                 job.status = "blocked"

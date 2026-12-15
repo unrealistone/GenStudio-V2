@@ -65,3 +65,29 @@ python supervisor/test_isolation.py
 ```
 
 Testler gerçek HTTP, gerçek FFmpeg video/ses, sahte MP4, eski onay, yanlış rol, atlanan aşama, eksik kaynak, ücretli plan, hatalı tür, referans ve ses denetim eksikliği, imza ve dosya değişikliği kontrolünü içerir. Ayrı kullanıcı testi gerçek dosya erişim engellerini ve bütün iş akışını sınar; test adaptörünün yaratıcı incelemesi fixture'dır. Gerçek Codex/Claude/Antigravity/Kimi/Gemini oturumu, kullanıcıya ait Drive eşitlemesi veya sağlayıcı hesabı offline testlerden çıkarılamaz. Kontrol katmanı bunları başarı diye raporlamaz.
+
+## Windows: her video için tek başlangıç (önerilen yol)
+
+Bir defalık yukarıdaki ayrı hesap/korunan kopya kurulumundan sonra owner terminalinde `launch.py register` ile iki Windows görevini kaydet. Windows parolaları yalnız yerel PowerShell girişinde girilir ve Task Scheduler tarafından saklanır; repoya veya model sohbetine verilmez. Bu işlem kullanıcı hesabına bağlıdır ve yönetici terminali gerekebilir. CLI'lar her rol hesabında önceden kurulu, kişisel abonelikle giriş yapılmış ve ücretli aşım kapalı olmalıdır. Native izinler devre dışı bırakılmaz.
+
+Örnek (yollar örnektir, kurulu gerçek dosyaları kullan):
+
+```powershell
+python C:\GenStudioAuthority\private\code\supervisor\launch.py --root C:\GenStudioAuthority register --engine codex --producer-exe C:\Tools\codex.exe --reviewer-exe C:\Tools\node.exe --reviewer-entry C:\Tools\gemini.js
+```
+
+Üretici seçenekleri: `codex`, `claude`, `antigravity`, `kimi`. Yerel Node.js tabanlı bir üretici için `--producer-entry` ile gerçek JS giriş dosyası kullanılabilir. Gemini zorunlu değildir; `--reviewer-adapter-json` ile mevcut multimodal denetçi sözleşmesine uyan, owner tarafından doğrulanmış başka bir adaptör seçilebilir. `--worker-python` iki rol tarafından çalıştırılabilir Python exe yolunu belirtir. Bat/cmd sarmalayıcıları yerine gerçek exe ve gerekirse JS giriş dosyası gerekir. Kayıt mevcut bir kurulumu üzerine yazmaz.
+
+Her yeni onaylı video brief'i için yalnız owner terminalinde:
+
+```powershell
+python C:\GenStudioAuthority\private\code\supervisor\launch.py --root C:\GenStudioAuthority run --brief C:\Users\Owner\brief.json --destination "G:\Drive'ım\GenStudio\Projects\YeniVideo"
+```
+
+Program brief ve hedefi gösterir. Bir kez `-go` yazıldığında iki rolü otomatik başlatır. İş öncesinde iki görevin kimliği ve komutları doğrulanır, paralel başlangıç engellenir, her iki rol bağlanmadan üretim açılmaz. İkisi 60 saniyede bağlanamazsa iş durur. İş kapandığında görevler durdurulmaya çalışılır; alt süreçlerin zorla kapatılması Windows'ta ayrıca doğrulanmalıdır. Üretici/denetçi aşamalarında ikinci kullanıcı GO'su yoktur. Controller çıkış kodu korunur, başarısızlık başarı sayılmaz.
+
+**Sınır:** Bu başlatıcı normal masaüstü ajan sohbetlerini güvenilir bir owner girişine dönüştürmez. Serbest sohbet içinden -go ile aynı korumayı almak için platformun ajan tarafından taklit edilemeyen kullanıcı yetkisi ve ayrı OS hesabı entegrasyonu gerekir. Native hook'lar bu sınırı tek başlarına sağlamaz. Bu nedenle serbest sohbeti güvenli mod diye raporlama. Yeni yöntem Windows üzerinde henüz canlı test edilmedi; yerel Python başlatıcı testleri scheduler çağrılarını taklit eder. Linux ayrı hesap testi gerçek broker, worker ve controller süreçleriyle çalışır fakat gerçek model üretimi fixture'dır. CLI abonelik/fatura ve gerçek ses/video erişimi ayrıca doğrulanmalıdır.
+
+Test: `python supervisor/test_launch.py` (7 test; taklit scheduler), `python supervisor/test_supervisor.py` (12 test; gerçek FFmpeg ve HTTP), Linux root test ortamında `python supervisor/test_isolation.py` (3 ayrı gerçek kullanıcı, uçtan uca fixture).
+
+Resmi CLI belgeleri: https://learn.chatgpt.com/docs/non-interactive-mode ; https://code.claude.com/docs/en/cli-reference ; https://antigravity.google/docs/cli/headless/ ; https://www.kimi.com/code/docs/en/kimi-code-cli/reference/kimi-command.html ; https://geminicli.com/docs/get-started/installation/ ; https://learn.microsoft.com/en-us/powershell/module/scheduledtasks/register-scheduledtask .

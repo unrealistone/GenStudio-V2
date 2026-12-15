@@ -57,7 +57,10 @@ def generic(a, command, request):
         prompt += " JSON kararını stdout'a döndür."
     args = [x.replace("{prompt}", prompt) for x in command]
     use_stdin = not any("{prompt}" in x for x in command)
-    p = subprocess.run(args, input=prompt if use_stdin else None, stdin=None if use_stdin else subprocess.DEVNULL,
+    env = os.environ.copy()
+    for name in ("OPENAI_API_KEY", "ANTHROPIC_API_KEY", "ANTHROPIC_AUTH_TOKEN", "GEMINI_API_KEY", "GOOGLE_API_KEY", "GOOGLE_APPLICATION_CREDENTIALS", "GOOGLE_GENAI_USE_VERTEXAI", "AGY_ADC_AUTH", "MOONSHOT_API_KEY", "KIMI_API_KEY"):
+        env.pop(name, None)
+    p = subprocess.run(args, env=env, input=prompt if use_stdin else None, stdin=None if use_stdin else subprocess.DEVNULL,
                        text=True, encoding="utf-8", errors="replace", capture_output=a["role"] == "reviewer")
     if p.returncode != 0:
         raise RuntimeError("agent CLI failed: " + str(p.returncode))
@@ -65,7 +68,7 @@ def generic(a, command, request):
         (request.parent / "outputs" / "review.json").write_text(json.dumps(parse_review(p.stdout), ensure_ascii=False), encoding="utf-8")
 
 
-def gemini_review(a, executable, request):
+def gemini_review(a, executable, request, entry=None):
     if a["role"] != "reviewer":
         raise RuntimeError("Gemini review adapter is reviewer-only")
     # Never provision an API key, switch auth methods or consume AI credits.
@@ -99,7 +102,7 @@ def gemini_review(a, executable, request):
     # Gemini CLI's custom-command file injection supplies actual multimodal bytes
     # for supported audio/video files. Do not substitute transcription or frames.
     (commands / "genstudio-review.toml").write_text("description = \"GenStudio independent review\"\nprompt = " + json.dumps(prompt, ensure_ascii=True) + "\n", encoding="utf-8")
-    p = subprocess.run([executable, "-p", "/genstudio-review", "--output-format", "json"], cwd=request.parent, env=env,
+    p = subprocess.run([executable, *([entry] if entry else []), "-p", "/genstudio-review", "--output-format", "json"], cwd=request.parent, env=env,
                        stdin=subprocess.DEVNULL, capture_output=True, text=True, encoding="utf-8", errors="replace")
     if p.returncode != 0:
         raise RuntimeError("Gemini headless review failed; no paid fallback")
@@ -120,6 +123,7 @@ def main():
     g.add_argument("--command-json", type=Path, required=True)
     m = sub.add_parser("gemini-review")
     m.add_argument("--executable", default="gemini")
+    m.add_argument("--entry", help="Absolute Node.js entry point if executable is node.exe")
     a = p.parse_args()
     request = a.request.resolve()
     assignment = json.loads(request.read_text(encoding="utf-8"))
@@ -129,7 +133,7 @@ def main():
             raise RuntimeError("invalid operator command")
         generic(assignment, command, request)
     else:
-        gemini_review(assignment, a.executable, request)
+        gemini_review(assignment, a.executable, request, a.entry)
 
 
 if __name__ == "__main__":
