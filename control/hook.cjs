@@ -111,7 +111,9 @@ try {
   const save=(next)=>{
     if(!next.active&&!next.pending.length&&!next.pendingLearn&&!delegation){fs.rmSync(statePath,{force:true});return;}
     const temp=statePath+"."+process.pid+".tmp";
-    fs.writeFileSync(temp,JSON.stringify({fingerprint,namespace,state:next,grantId,delegation}),{mode:0o600,flag:"wx"});
+    // lastSeen lets a restarted worker resume the SAME open task for a short window (task-state.cjs).
+    const stamped=next.active?{...next,active:{...next.active,lastSeen:Date.now()}}:next;
+    fs.writeFileSync(temp,JSON.stringify({fingerprint,namespace,state:stamped,grantId,delegation}),{mode:0o600,flag:"wx"});
     fs.renameSync(temp,statePath);
   };
   try {
@@ -199,7 +201,9 @@ try {
     process.exitCode=2;
     return;
   }
-  if(["SessionStart","UserPromptSubmit","Stop","Interrupt","StopFailure","SessionEnd","SubagentStart","SubagentStop"].includes(type)||(type==="PreToolUse"&&verdict.allow&&verdict.state&&verdict.state!==state)){
+  // Keep lastSeen fresh during long tool-only stretches (at most one write a minute).
+  const stale=["PreToolUse","PreSkillShellCommand"].includes(type)&&verdict.allow&&verdict.state?.active&&Date.now()-(Number(verdict.state.active.lastSeen)||0)>60000;
+  if(["SessionStart","UserPromptSubmit","Stop","Interrupt","StopFailure","SessionEnd","SubagentStart","SubagentStop"].includes(type)||(type==="PreToolUse"&&verdict.allow&&verdict.state&&verdict.state!==state)||stale){
     if(!verdict.state.active)grantId=null;
     save(verdict.state);
   }

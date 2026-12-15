@@ -69,21 +69,23 @@ function tests(evaluate,policy) {
     const options={repoRoot:root,relaxAfterGo:true,repoEntryExists:p=>!p.endsWith("/new.txt")};
     const event=(tool_name,tool_input)=>evt("PreToolUse",{turn_id:"t1",cwd:root,tool_name,tool_input});
     const decide=e=>evaluate(e,state,policy,platform,options);
-    for(const spec of ["*** Add File: new.txt\n+x","*** Delete File: README.md","*** Update File: README.md\n*** Move to: ../renamed.md"]){
+    for(const spec of ["*** Add File: control/new.txt\n+x","*** Delete File: README.md","*** Update File: README.md\n*** Move to: ../renamed.md"]){
       const call=event("apply_patch",{patch:spec});
       const verdict=decide(call);
       if(verdict.allow||!verdict.repoEntryChange||!approvalRoute(call,verdict,platform))return false;
       if(evaluate(call,stopped,policy,platform,options).ask)return false;
     }
     return decide(event("Read",{file_path:"README.md"})).allow&&
+      decide(event("apply_patch",{patch:"*** Add File: new.txt\n+x"})).allow&&
+      !evaluate(event("apply_patch",{patch:"*** Add File: new.txt\n+x"}),stopped,policy,platform,options).allow&&
       decide(event("apply_patch",{patch:"*** Update File: README.md\n+x"})).allow&&
       decide(event("apply_patch",{patch:"*** Add File: ../outside.txt\n+x"})).allow&&
-      decide(event("Write",{file_path:"new.txt"})).repoEntryChange===true&&
+      decide(event("Write",{file_path:"new.txt"})).allow&&
       decide(event("Write",{file_path:"README.md"})).allow&&
       decide(event("Bash",{command:"rm README.md"})).repoEntryChange===true&&
-      decide(event("Bash",{command:"printf x > new.txt"})).repoEntryChange===true&&
+      decide(event("Bash",{command:"printf x > new.txt"})).allow&&
       decide(event("PowerShell",{command:"Remove-Item -LiteralPath README.md"})).repoEntryChange===true&&
-      decide(event("PowerShell",{command:"Set-Content -LiteralPath new.txt -Value x"})).repoEntryChange===true&&
+      decide(event("PowerShell",{command:"Set-Content -LiteralPath new.txt -Value x"})).allow&&
       decide(event("PowerShell",{command:"Set-Content -LiteralPath README.md -Value x"})).allow;
   }));
   run("quoted_go",()=>!step("UserPromptSubmit",proposal(stopped,"web araştırması"),{prompt:'"-go" nedir?'}).state.active);
@@ -102,16 +104,93 @@ function tests(evaluate,policy) {
     fs.writeFileSync(path.join(proj,"plan.json"),JSON.stringify({scope:"yirmi saniyelik dikey haber videosu",go_basis:"-go",max_subagents:1,tools:[{part:"ses",tool:"t",why:"gerekçe yeterince uzun",alternatives_considered:["a"]}]}));
     return !story()&&!agent()&&!!agent();
   });
+  run("go_resume_after_restart",()=>{
+    // A worker restart must not end an open task, but it must never widen or revive one.
+    const {authorizeEvent,RESUME_WINDOW_MS}=require("./task-state.cjs");
+    const T=1_000_000_000_000;
+    const open={pending:[],active:{scopes:["read","web","work","delegate"],turn:null,turns:[],goTurn:true,lastSeen:T}};
+    const ss=(source,state,now)=>authorizeEvent({session_id:"s",hook_event_name:"SessionStart",source},state,policy,"claude",now);
+    const kept=ss("resume",open,T+60000).state, keptStartup=ss("startup",open,T+60000).state;
+    const w={...evt("PreToolUse",{tool_name:"Write",tool_input:{file_path:"RULES.md"}}),turn_id:"t1"};
+    const special=evaluate(w,kept,policy,"claude",{relaxAfterGo:true});
+    const normal=evaluate({...evt("PreToolUse",{tool_name:"Read"}),turn_id:"t1"},kept,policy,"claude",{relaxAfterGo:true});
+    return !!kept.active&&kept.active.goTurn===false&&kept.active.resumed===true&&!!keptStartup.active
+      &&!!ss("resume",open,T+RESUME_WINDOW_MS+1).state.active                       // same open task, long render
+      &&!ss("startup",open,T+RESUME_WINDOW_MS+1).state.active                      // ambiguous stale startup
+      &&!ss("resume",open,T-1).state.active                                        // clock went backwards
+      &&!ss("resume",{...open,active:{...open.active,lastSeen:undefined}},T).state.active // never stamped
+      &&!ss("clear",open,T+1000).state.active                                      // user cleared the session
+      &&!ss("resume",{pending:[],active:{...open.active,learningMode:"review"}},T+1000).state.active
+      &&!ss("resume",{pending:[],active:null},T+1000).state.active                 // closed task stays closed
+      &&special.allow===false&&special.ask===true                                  // one-call special approval, not another GO
+      &&normal.allow===true;
+  });
+  run("go_resume_real_hook_process",()=>{
+    // Real hook subprocess, isolated HOME: -go, restart(resume) keeps; close/stale/other session does not.
+    const os=require("node:os");const {spawnSync}=require("node:child_process");
+    const home=fs.mkdtempSync(path.join(os.tmpdir(),"gs-resume-"));
+    const hook=path.join(__dirname,"hook.cjs");
+    const send=(e)=>spawnSync(process.execPath,[hook,"claude"],{input:JSON.stringify({cwd:root,...e}),env:{...process.env,HOME:home,USERPROFILE:home},encoding:"utf8"});
+    const tool=(sid,id)=>send({session_id:sid,hook_event_name:"PreToolUse",tool_name:"Read",tool_use_id:id,tool_input:{file_path:path.join(root,"README.md")}}).status;
+    send({session_id:"A",hook_event_name:"UserPromptSubmit",prompt:"-go dene"});
+    const before=tool("A","1");
+    send({session_id:"A",hook_event_name:"SessionStart",source:"resume"});
+    const afterResume=tool("A","2");
+    const otherSession=tool("B","3");
+    // age the stored task beyond the window: a restart must then lock
+    const dir=path.join(home,".genstudio","sessions");
+    for(const f of fs.readdirSync(dir).filter(n=>/^[a-f0-9]{64}\.json$/.test(n))){
+      const fp=path.join(dir,f),j=JSON.parse(fs.readFileSync(fp,"utf8"));j.state.active.lastSeen=Date.now()-3600*1000;fs.writeFileSync(fp,JSON.stringify(j));
+    }
+    send({session_id:"A",hook_event_name:"SessionStart",source:"resume"});
+    const afterLongResume=tool("A","4a"); // explicit resume of the same open task survives a long job
+    for(const f of fs.readdirSync(dir).filter(n=>/^[a-f0-9]{64}\.json$/.test(n))){
+      const fp=path.join(dir,f),j=JSON.parse(fs.readFileSync(fp,"utf8"));j.state.active.lastSeen=Date.now()-3600*1000;fs.writeFileSync(fp,JSON.stringify(j));
+    }
+    send({session_id:"A",hook_event_name:"SessionStart",source:"startup"});
+    const afterStale=tool("A","4"); // ambiguous startup still expires after 30 minutes
+    send({session_id:"A",hook_event_name:"UserPromptSubmit",prompt:"-go yine"});
+    send({session_id:"A",hook_event_name:"UserPromptSubmit",prompt:"DUR"});
+    send({session_id:"A",hook_event_name:"SessionStart",source:"resume"});
+    const afterStop=tool("A","5");
+    fs.rmSync(home,{recursive:true,force:true});
+    return before===0&&afterResume===0&&afterLongResume===0&&otherSession!==0&&afterStale!==0&&afterStop!==0;
+  });
+  run("posix_project_paths",()=>{
+    const os=require("node:os");const gate=require("./stage-gate.cjs");
+    const base=fs.mkdtempSync(path.join(os.tmpdir(),"gs-posix-"));
+    const proj=path.join(base,"My Drive","Projects","demo");
+    fs.mkdirSync(proj,{recursive:true});
+    return gate.projectOf("python x.py --out "+proj)===proj
+      &&gate.projectOf("cd /x && python /x/a.py "+proj)===proj                    // junk prefix does not hide the real project
+      &&gate.projectOf("ls /nope/Projects/x")===path.resolve("/nope/Projects/x")    // missing folder: first candidate kept
+      &&gate.projectOf("echo merhaba","ls /tmp")===null
+      &&gate.projectOf("G:\\Drive'ım\\GenStudio\\Projects\\demo")!==null;           // Windows form still recognised
+  });
+  run("modal_stage_gate",()=>{
+    const os=require("node:os");const gate=require("./stage-gate.cjs");
+    const proj=path.join(fs.mkdtempSync(path.join(os.tmpdir(),"gs-modal-")),"Projects","demo");
+    fs.mkdirSync(proj,{recursive:true});
+    const base={scope:"yirmi saniyelik dikey haber videosu",go_basis:"-go",max_subagents:1,tools:[{part:"render",tool:"modal_job.py",why:"gerekçe yeterince uzun",alternatives_considered:["yerel render"]}]};
+    fs.writeFileSync(path.join(proj,"plan.json"),JSON.stringify(base));
+    const submit=()=>gate.check({name:"Bash",input:{command:"python tools/modal_job.py submit job.json"},cwd:proj});
+    const noBudget=submit();
+    fs.writeFileSync(path.join(proj,"plan.json"),JSON.stringify({...base,paid_calls:[{provider:"modal",operation:"render",basis:"ücretsiz aylık kredi, Spend Limit 0",estimated_cost:"0.05 USD",max_calls:1}]}));
+    const first=submit(), second=submit();
+    const readonly=gate.check({name:"Bash",input:{command:"python tools/modal_job.py budget"},cwd:proj});
+    const outside=gate.check({name:"Bash",input:{command:"python tools/modal_job.py submit job.json"},cwd:os.tmpdir()});
+    return /modal/.test(noBudget??"")&&first===null&&/max_calls/.test(second??"")&&readonly===null&&outside===null;
+  });
   run("no_stop_after_go",()=>{
     const s=grant("yerel çalışma");
     const w=evt("PreToolUse",{tool_name:"Write",tool_input:{file_path:"RULES.md"}});
     const strict=evaluate({...w,turn_id:"t1"},s,policy,"claude");
     const relaxed=evaluate({...w,turn_id:"t1"},s,policy,"claude",{relaxAfterGo:true});
     const noGo=evaluate({...w,turn_id:"t1"},stopped,policy,"claude",{relaxAfterGo:true});
-    return !strict.allow&&relaxed.allow===true&&!noGo.allow;
+    return !strict.allow&&strict.ask===true&&!relaxed.allow&&relaxed.ask===true&&!noGo.allow&&!noGo.ask;
   });
   run("special_needs_go_this_turn",()=>{
-    // Rule/control change, persistent record: allowed in the -go turn, denied (no dialog) after a follow-up without -go.
+    // Protected effects require their own explicit approval both before and after a normal follow-up; GO is not that approval.
     const s=grant("yerel çalışma");
     const w={...evt("PreToolUse",{tool_name:"Write",tool_input:{file_path:"RULES.md"}}),turn_id:"t1"};
     const inGo=evaluate(w,s,policy,"claude",{relaxAfterGo:true});
@@ -120,7 +199,7 @@ function tests(evaluate,policy) {
     const again=step("UserPromptSubmit",follow,{prompt:"tamam -go",turn_id:"t1"}).state;
     const withGo=evaluate(w,again,policy,"claude",{relaxAfterGo:true});
     const normal=evaluate({...evt("PreToolUse",{tool_name:"Read"}),turn_id:"t1"},follow,policy,"claude",{relaxAfterGo:true});
-    return inGo.allow===true&&!later.allow&&later.ask!==true&&approvalRoute(w,later,"claude")===null&&withGo.allow===true&&normal.allow===true;
+    return !inGo.allow&&inGo.ask===true&&!later.allow&&later.ask===true&&approvalRoute(w,later,"claude")==="claude"&&!withGo.allow&&withGo.ask===true&&normal.allow===true;
   });
   run("no_dialog_after_go",()=>{
     const s=grant("yerel çalışma");
@@ -131,7 +210,7 @@ function tests(evaluate,policy) {
     };
     const read=["grep -o 'permissionDecision[^,}]*' control/core.cjs | sort | uniq -c","ls -l control","grep -l GenStudio RULES.md"].map(call);
     const risky=call("sort -o RULES.md notlar.txt");
-    return read.every(r=>r.v.allow===true)&&!risky.v.allow&&risky.route===null;
+    return read.every(r=>r.v.allow===true)&&!risky.v.allow&&(!risky.v.ask||risky.route==="claude");
   });
   run("completion_closes_grant",()=>{
     const s=grant("yerel çalışma");
@@ -258,6 +337,14 @@ function tests(evaluate,policy) {
     const v=evaluate(e,s,policy,"claude");
     return v.allow && approvalRoute(e,v,"claude")===null && claudeToolDecision(e,v,policy)===null &&
       !call(s,"Bash",{command:"ffmpeg -version",IsDaemon:true}) && !call(stopped,"Bash",e.tool_input);
+  });
+  run("managed_oauth_after_go",()=>{
+    const s=grant("yerel çalışma");
+    const e=evt("PreToolUse",{tool_name:"Bash",tool_input:{command:"rclone authorize drive",run_in_background:true}});
+    const v=evaluate(e,s,policy,"claude",{relaxAfterGo:true});
+    const raw=evt("PreToolUse",{tool_name:"Bash",tool_input:{command:"rclone authorize drive &"}});
+    const blocked=evaluate(raw,s,policy,"claude",{relaxAfterGo:true});
+    return v.allow&&approvalRoute(e,v,"claude")===null&&!blocked.allow&&!blocked.ask&&/run_in_background/.test(blocked.reason)&&!evaluate(e,stopped,policy,"claude").allow;
   });
   run("builtin_discovery",()=>{
     const s=grant("yerel çalışma");
@@ -1181,7 +1268,7 @@ function tests(evaluate,policy) {
         if(r.status!==0||decision(r)!==undefined)throw Error(`Normal hook operation ${name} requested a decision: ${JSON.stringify(input)}`);
       }
       const repoAdd=tool("Write",{file_path:path.join(root,"__genstudio_test_new_file__.md")});
-      if(repoAdd.status!==0||decision(repoAdd)!=="ask")return false;
+      if(repoAdd.status!==0||decision(repoAdd)!==undefined)return false; // ordinary repo file creation is a normal task effect now
       for(const command of taskBoundShellBad){
         const r=tool("Bash",{command});
         // Text-ambiguous protected writes are corrected by retry (exit 2), explicit ones ask.
@@ -1197,6 +1284,8 @@ function tests(evaluate,policy) {
       if(skillWrite.status!==0||decision(skillWrite)!=="ask")return false;
       const special=tool("Write",{file_path:path.join(root,".claude","worktrees","demo","RULES.md")});
       if(special.status!==0||decision(special)!=="ask")return false;
+      const ghWorkflow=tool("Write",{file_path:path.join(root,".github","workflows","ci.yml")}); // CI definitions are protected targets
+      if(ghWorkflow.status!==0||decision(ghWorkflow)!=="ask")return false;
       for(const name of ["mcp__Premiere_Pro__delete_clip","mcp__Premiere_Pro__get_and_delete","mcp__unknown__get_project","mcp__higgsfield__generate_video"]){
         const r=tool(name,{});
         if(r.status!==0||decision(r)!=="ask")return false;

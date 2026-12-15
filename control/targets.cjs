@@ -52,7 +52,7 @@ function makeTargets({root="",cwd="",home="",brain="",canonical,learningReview=f
       if(/(?:^|\/)\.agents\/(?:hooks\.json|mcp_config\.json|rules)(?:\/|$)/.test(unwrapped))return true;
       if(/(?:^|\/)\.gemini\/(?:config|antigravity(?:-cli|-ide)?\/(?:settings\.json|config|skills|rules|hooks\.json))(?:\/|$)/.test(unwrapped)||/(?:^|\/)\.kimi-code\/(?:config\.toml|mcp\.json|skills)(?:\/|$)/.test(unwrapped))return true;
       if(h&&inside(v,h+"/.config")&&/(?:^|\/)(?:claude|codex|antigravity|kimi)(?:\/|$)/.test(v))return true;
-      return rel==="control"||rel?.startsWith("control/")===true;
+      return rel==="control"||rel?.startsWith("control/")===true||rel===".github"||rel?.startsWith(".github/")===true; // CI/workflow definitions run with repo secrets
     })
   }
   function persistentPath(p,at){
@@ -71,4 +71,10 @@ function makeTargets({root="",cwd="",home="",brain="",canonical,learningReview=f
     inRepo:p=>paths(p).some(v=>relativeRepo(v)!==null)
   };
 }
-module.exports={makeTargets,normalize};
+// Ordinary file creation is an implementation effect, not a destructive
+// repository topology change. Sensitive paths remain separately protected.
+function normalRepoAddition(p,targets){
+  return !!targets && targets.paths(p).length>0 && targets.inRepo(p) &&
+    !targets.isRoot(p) && !targets.protected(p) && !targets.persistent(p);
+}
+module.exports={makeTargets,normalize,normalRepoAddition};
