@@ -143,13 +143,18 @@ function tests(evaluate,policy) {
       const fp=path.join(dir,f),j=JSON.parse(fs.readFileSync(fp,"utf8"));j.state.active.lastSeen=Date.now()-3600*1000;fs.writeFileSync(fp,JSON.stringify(j));
     }
     send({session_id:"A",hook_event_name:"SessionStart",source:"resume"});
-    const afterStale=tool("A","4");
+    const afterLongResume=tool("A","4a"); // explicit resume of the same open task survives a long job
+    for(const f of fs.readdirSync(dir).filter(n=>/^[a-f0-9]{64}\.json$/.test(n))){
+      const fp=path.join(dir,f),j=JSON.parse(fs.readFileSync(fp,"utf8"));j.state.active.lastSeen=Date.now()-3600*1000;fs.writeFileSync(fp,JSON.stringify(j));
+    }
+    send({session_id:"A",hook_event_name:"SessionStart",source:"startup"});
+    const afterStale=tool("A","4"); // ambiguous startup still expires after 30 minutes
     send({session_id:"A",hook_event_name:"UserPromptSubmit",prompt:"-go yine"});
     send({session_id:"A",hook_event_name:"UserPromptSubmit",prompt:"DUR"});
     send({session_id:"A",hook_event_name:"SessionStart",source:"resume"});
     const afterStop=tool("A","5");
     fs.rmSync(home,{recursive:true,force:true});
-    return before===0&&afterResume===0&&otherSession!==0&&afterStale!==0&&afterStop!==0;
+    return before===0&&afterResume===0&&afterLongResume===0&&otherSession!==0&&afterStale!==0&&afterStop!==0;
   });
   run("posix_project_paths",()=>{
     const os=require("node:os");const gate=require("./stage-gate.cjs");
@@ -1263,7 +1268,7 @@ function tests(evaluate,policy) {
         if(r.status!==0||decision(r)!==undefined)throw Error(`Normal hook operation ${name} requested a decision: ${JSON.stringify(input)}`);
       }
       const repoAdd=tool("Write",{file_path:path.join(root,"__genstudio_test_new_file__.md")});
-      if(repoAdd.status!==0||decision(repoAdd)!=="ask")return false;
+      if(repoAdd.status!==0||decision(repoAdd)!==undefined)return false; // ordinary repo file creation is a normal task effect now
       for(const command of taskBoundShellBad){
         const r=tool("Bash",{command});
         // Text-ambiguous protected writes are corrected by retry (exit 2), explicit ones ask.
@@ -1279,6 +1284,8 @@ function tests(evaluate,policy) {
       if(skillWrite.status!==0||decision(skillWrite)!=="ask")return false;
       const special=tool("Write",{file_path:path.join(root,".claude","worktrees","demo","RULES.md")});
       if(special.status!==0||decision(special)!=="ask")return false;
+      const ghWorkflow=tool("Write",{file_path:path.join(root,".github","workflows","ci.yml")}); // CI definitions are protected targets
+      if(ghWorkflow.status!==0||decision(ghWorkflow)!=="ask")return false;
       for(const name of ["mcp__Premiere_Pro__delete_clip","mcp__Premiere_Pro__get_and_delete","mcp__unknown__get_project","mcp__higgsfield__generate_video"]){
         const r=tool(name,{});
         if(r.status!==0||decision(r)!=="ask")return false;

@@ -129,7 +129,8 @@
     ".codex",
     ".agents/hooks.json",
     ".agents/rules",
-    ".genstudio"
+    ".genstudio",
+    ".github"
   ],
   "directWrites": [
     "Edit",
