@@ -1,0 +1,42 @@
+{
+  "version": 1,
+  "currency": "USD",
+  "monthly_credit_usd": 30.0,
+  "monthly_soft_cap_usd": 25.0,
+  "per_job_cap_usd": 0.5,
+  "reserve_margin": 1.5,
+  "boot_overhead_seconds": 45,
+  "gpu_concurrency_limit": 1,
+  "reservation_expiry_extra_seconds": 600,
+  "rates": {
+    "t4_per_s": 0.00015,
+    "cpu_core_per_s": 0.0000131,
+    "mem_gib_per_s": 0.00000222,
+    "uncertain_multiplier": 3.0,
+    "verified_on": "2026-12-15",
+    "source": "https://modal.com/pricing",
+    "notes": "T4/CPU/bellek: sayfanin birebir okunan kisminda. Starter 30 USD kredi ve Spend Limit 0 USD kullanici tarafindan dogrulandi. uncertain_multiplier: kesintisiz kaynak fiyati dogrulanamadigi icin CPU/bellege guvenli taraf carpani."
+  },
+  "resources": {
+    "cpu": {"cores": 2, "mem_gib": 4, "gpu": null, "function_timeout_s": 1800},
+    "gpu_t4": {"cores": 2, "mem_gib": 8, "gpu": "T4", "function_timeout_s": 300}
+  },
+  "kinds": {
+    "probe":      {"resource": "cpu",    "max_seconds": 60,   "implemented": true},
+    "ffmpeg":     {"resource": "cpu",    "max_seconds": 900,  "implemented": true},
+    "script_cpu": {"resource": "cpu",    "max_seconds": 900,  "implemented": true},
+    "gpu_probe":  {"resource": "gpu_t4", "max_seconds": 60,   "implemented": true},
+    "script_gpu": {"resource": "gpu_t4", "max_seconds": 240,  "implemented": true},
+    "whisper_small": {"resource": "cpu", "max_seconds": 900, "implemented": false},
+    "audio_master":  {"resource": "cpu", "max_seconds": 600, "implemented": false},
+    "render_html":   {"resource": "cpu", "max_seconds": 900, "implemented": false},
+    "blender_cycles": {"resource": "gpu_t4", "max_seconds": 240, "implemented": false},
+    "depth_map":      {"resource": "gpu_t4", "max_seconds": 240, "implemented": false},
+    "whisper_large":  {"resource": "gpu_t4", "max_seconds": 240, "implemented": false}
+  },
+  "drive": {
+    "allowed_root_prefixes": ["Projects/", "GenStudio/Projects/"],
+    "operations": ["copy"],
+    "secret_name": "genstudio-drive"
+  }
+}
