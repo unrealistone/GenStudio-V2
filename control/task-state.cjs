@@ -145,7 +145,22 @@ function unmetCompletionChecks(active) {
   return unmet;
 }
 
-function authorizeEvent(event, state, policy, platform) {
+// A worker/CLI restart is not a user decision. An open task is carried across a
+// SessionStart (resume/startup) only when ALL hold: same session (state is keyed by
+// session id), same rules fingerprint (checked by the hook before the state is loaded),
+// the task was never closed (completion, DUR/İPTAL, Interrupt, SessionEnd delete it)
+// and the last activity is recent. goTurn is cleared, so rule/control changes, persistent
+// records and cross-chat messages still need a fresh -go message.
+const RESUME_WINDOW_MS = 30 * 60 * 1000;
+function resumableAfterRestart(event, state, now) {
+  if (!["resume", "startup"].includes(event.source)) return false;
+  const a = state?.active;
+  if (!a || state.pendingLearn || a.learningMode) return false;
+  const seen = a.lastSeen;
+  return Number.isFinite(seen) && Number.isFinite(now) && now >= seen && now - seen <= RESUME_WINDOW_MS;
+}
+
+function authorizeEvent(event, state, policy, platform, now = Date.now()) {
   const empty = { pending: [], active: null };
   const deny = (reason, next = state) => ({ allow: false, reason, state: next });
   const allow = (next = state, context = "") => ({ allow: true, state: next, context });
@@ -162,7 +177,10 @@ function authorizeEvent(event, state, policy, platform) {
     return allow({...state,active:{...state.active,children}});
   }
   const childEvent=typeof event.agent_id==="string"&&Object.hasOwn(state.active?.children??{},event.agent_id);
-  if (type === "SessionStart") return allow(event.source === "compact"||childEvent ? state : empty, "rules");
+  if (type === "SessionStart") {
+    if (resumableAfterRestart(event, state, now)) return allow({ pending: [], active: { ...state.active, goTurn: false, resumed: true } }, "rules");
+    return allow(event.source === "compact"||childEvent ? state : empty, "rules");
+  }
   if(childEvent&&["Stop","Interrupt","StopFailure","SessionEnd"].includes(type))return allow(state);
   if (["SessionEnd", "Interrupt", "StopFailure"].includes(type)) return allow(empty);
   if (type === "ConfigChange") {
@@ -231,4 +249,4 @@ function authorizeEvent(event, state, policy, platform) {
   return { ...allow(), checkTool: true };
 }
 
-module.exports = { authorizeEvent, isRevokeCommand, isTaskCompleted, hasGoMarker, recordToolEvidence, learnCommand };
+module.exports = { authorizeEvent, isRevokeCommand, isTaskCompleted, hasGoMarker, recordToolEvidence, learnCommand, resumableAfterRestart, RESUME_WINDOW_MS };

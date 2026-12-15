@@ -25,8 +25,19 @@ def spec(kind="probe", **kw):
     return dict(kind=kind, **kw)
 
 
-def fresh():
-    return mj.new_ledger()
+def evidence(now=NOW, **over):
+    ev = {"provider": "modal", "noExtraCharge": True, "overageDisabled": True, "userApproved": True,
+          "evidence": "kullanici onayi", "verifiedAt": now.isoformat(),
+          "validUntil": (now + dt.timedelta(days=31)).isoformat()}
+    ev.update(over)
+    return ev
+
+
+def fresh(attested=True):
+    d = mj.new_ledger()
+    if attested:
+        d["cost_evidence"] = evidence()
+    return d
 
 
 class PolicyTests(unittest.TestCase):
@@ -47,6 +58,51 @@ class PolicyTests(unittest.TestCase):
     def test_function_timeouts_bound_every_kind(self):
         for kind, k in POLICY["kinds"].items():
             self.assertLessEqual(k["max_seconds"], POLICY["resources"][k["resource"]]["function_timeout_s"], kind)
+
+
+class CostEvidenceTests(unittest.TestCase):
+    PROD = dict(kind="ffmpeg", args=["-i", "in/a.mp4", "out/a.mp4"])
+
+    def test_production_job_refused_without_evidence(self):
+        with self.assertRaises(mj.GuardError) as c:
+            mj.reserve(fresh(attested=False), dict(self.PROD), POLICY, NOW)
+        self.assertIn("attest-cost", str(c.exception))
+
+    def test_diagnostics_run_without_evidence(self):
+        for k in ("probe", "gpu_probe"):
+            mj.reserve(fresh(attested=False), spec(k), POLICY, NOW)
+
+    def test_valid_evidence_allows_production(self):
+        mj.reserve(fresh(), dict(self.PROD), POLICY, NOW)
+
+    def test_expired_or_forged_evidence_refused(self):
+        later = NOW + dt.timedelta(days=32)
+        with self.assertRaises(mj.GuardError):
+            mj.reserve(fresh(), dict(self.PROD), POLICY, later)
+        bad = [dict(noExtraCharge=False), dict(overageDisabled=False), dict(userApproved=False),
+               dict(evidence="  "), dict(provider="gemini-api"),
+               dict(validUntil=(NOW + dt.timedelta(days=90)).isoformat()), dict(verifiedAt="bozuk")]
+        for over in bad:
+            d = fresh(attested=False)
+            d["cost_evidence"] = evidence(**over)
+            with self.assertRaises(mj.GuardError, msg=over):
+                mj.reserve(d, dict(self.PROD), POLICY, NOW)
+
+    def test_agents_cannot_attest(self):
+        ctx = {"ledger": lambda: None}
+        with self.assertRaises(mj.GuardError) as c:
+            mj.cmd_attest_cost(None, ctx, tty=False)
+        self.assertIn("TTY", str(c.exception))
+
+    def test_attest_requires_typed_confirmation_and_records(self):
+        with tempfile.TemporaryDirectory() as t:
+            led = mj.FileLedger(Path(t) / "l.json")
+            ctx = {"ledger": lambda: led}
+            with contextlib.redirect_stdout(io.StringIO()):
+                self.assertFalse(mj.cmd_attest_cost(None, ctx, tty=True, ask=lambda _: "evet")["recorded"])
+                self.assertFalse((Path(t) / "l.json").exists())
+                self.assertTrue(mj.cmd_attest_cost(None, ctx, tty=True, ask=lambda _: "ONAYLA")["recorded"])
+            self.assertTrue(mj.evidence_valid(led.load(None), dt.datetime.now(dt.timezone.utc)))
 
 
 class RoutingTests(unittest.TestCase):

@@ -24,13 +24,21 @@ const PAID = [
   [/api\.openai\.com/i, "openai"],
   [/api\.replicate\.com/i, "replicate"],
   [/(?:^|[^a-z])fal\.run/i, "fal"],
+  // Modal cloud jobs: in a project the plan.json paid_calls budget applies; the central ledger
+  // (tools/modal_job.py: user-attested evidence, monthly cap, per-job cap) always applies too.
+  [/modal_job\.py["']?\s+submit\b/i, "modal"],
 ];
 const RENDER = /(render_scene|render_webgl|render_webcodecs|hyperframes\s+render|remotion\s+render|manim\s)/i;
 const FFMPEG_EXPORT = /ffmpeg[^\n]*[\\/]exports[\\/][^\s"']+\.(?:mp4|mov|mkv|webm)/i;
 const VIDEO_EXT = /\.(?:mp4|mov|mkv|webm)$/i;
-const PROJECT_RE = /((?:[A-Za-z]:|\/[a-z])[\\/](?:[^\\/\n]+[\\/])*?Projects[\\/][^\\/\s"'`;|&]+)/;
+// Windows drive paths (C:\..., /c/... in Git Bash) AND plain POSIX paths (Linux, macOS, cloud
+// sessions: /tmp/x/Projects/demo, ~/Drive/GenStudio/Projects/demo).
+const PROJECT_RE = /((?:(?:[A-Za-z]:|\/[a-z])[\\/]|\/)(?:[^\\/\n]+[\\/])*?Projects[\\/][^\\/\s"'`;|&]+)/;
 
+// Git-Bash style /c/Users/... means C:/Users/... only on Windows; on POSIX a one-letter first
+// directory is just a directory.
 function toFsPath(p) {
+  if (process.platform !== "win32") return p;
   const m = /^\/([a-z])[\\/]/i.exec(p);
   return m ? m[1].toUpperCase() + ":/" + p.slice(3) : p;
 }
@@ -43,12 +51,21 @@ function sha256(file) {
   return h.digest("hex");
 }
 function projectOf(...texts) {
+  // A POSIX match can start at any slash of a command line, so try every start and prefer a
+  // project folder that exists; otherwise keep the first candidate (previous behaviour).
+  let first = null;
   for (const t of texts) {
     if (typeof t !== "string") continue;
-    const m = PROJECT_RE.exec(t);
-    if (m) return path.resolve(toFsPath(m[1]));
+    const re = new RegExp(PROJECT_RE.source, "g");
+    let m;
+    while ((m = re.exec(t))) {
+      const p = path.resolve(toFsPath(m[1]));
+      if (first === null) first = p;
+      try { if (fs.statSync(p).isDirectory()) return p; } catch {}
+      re.lastIndex = m.index + 1;
+    }
   }
-  return null;
+  return first;
 }
 function scriptPaths(command, cwd, root) {
   const out = [];
@@ -202,13 +219,13 @@ function check({ name, input = {}, cwd }) {
       // The gate's own test files mention paid URLs as fixtures; they are not calls.
       const isControl = p => /[\\/]control[\\/][^\\/]+\.cjs$/i.test(p);
       let paidAny = null;
-      for (const [re, name] of PAID) if (re.test(command)) { paidAny = name; break; }
+      for (const [re, name] of PAID) if (name !== "modal" && re.test(command)) { paidAny = name; break; }
       if (!paidAny) for (const p of scriptPaths(command, cwd, cwd)) {
         if (isControl(p)) continue;
         let src = "";
         try { if (fs.statSync(p).size < 400000) src = fs.readFileSync(p, "utf8"); } catch { continue; }
         if (/require_no_extra_cost|cost_guard/.test(src)) continue;
-        for (const [re, name] of PAID) if (re.test(src)) { paidAny = name; break; }
+        for (const [re, name] of PAID) if (name !== "modal" && re.test(src)) { paidAny = name; break; }
         if (paidAny) break;
       }
       return paidAny ? "GenStudio kapı (kural 5): ücretli çağrı (" + paidAny + ") yalnız bir proje klasöründe, plan.json paid_calls bütçesiyle yapılır. Proje klasöründe plan.json'a maliyeti yaz, sonra çağır." : null;

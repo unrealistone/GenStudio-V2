@@ -102,6 +102,77 @@ function tests(evaluate,policy) {
     fs.writeFileSync(path.join(proj,"plan.json"),JSON.stringify({scope:"yirmi saniyelik dikey haber videosu",go_basis:"-go",max_subagents:1,tools:[{part:"ses",tool:"t",why:"gerekçe yeterince uzun",alternatives_considered:["a"]}]}));
     return !story()&&!agent()&&!!agent();
   });
+  run("go_resume_after_restart",()=>{
+    // A worker restart must not end an open task, but it must never widen or revive one.
+    const {authorizeEvent,RESUME_WINDOW_MS}=require("./task-state.cjs");
+    const T=1_000_000_000_000;
+    const open={pending:[],active:{scopes:["read","web","work","delegate"],turn:null,turns:[],goTurn:true,lastSeen:T}};
+    const ss=(source,state,now)=>authorizeEvent({session_id:"s",hook_event_name:"SessionStart",source},state,policy,"claude",now);
+    const kept=ss("resume",open,T+60000).state, keptStartup=ss("startup",open,T+60000).state;
+    const w={...evt("PreToolUse",{tool_name:"Write",tool_input:{file_path:"RULES.md"}}),turn_id:"t1"};
+    const special=evaluate(w,kept,policy,"claude",{relaxAfterGo:true});
+    const normal=evaluate({...evt("PreToolUse",{tool_name:"Read"}),turn_id:"t1"},kept,policy,"claude",{relaxAfterGo:true});
+    return !!kept.active&&kept.active.goTurn===false&&kept.active.resumed===true&&!!keptStartup.active
+      &&!ss("resume",open,T+RESUME_WINDOW_MS+1).state.active                       // too old
+      &&!ss("resume",open,T-1).state.active                                        // clock went backwards
+      &&!ss("resume",{...open,active:{...open.active,lastSeen:undefined}},T).state.active // never stamped
+      &&!ss("clear",open,T+1000).state.active                                      // user cleared the session
+      &&!ss("resume",{pending:[],active:{...open.active,learningMode:"review"}},T+1000).state.active
+      &&!ss("resume",{pending:[],active:null},T+1000).state.active                 // closed task stays closed
+      &&special.allow===false&&special.ask!==true                                  // special ops still need a fresh -go
+      &&normal.allow===true;
+  });
+  run("go_resume_real_hook_process",()=>{
+    // Real hook subprocess, isolated HOME: -go, restart(resume) keeps; close/stale/other session does not.
+    const os=require("node:os");const {spawnSync}=require("node:child_process");
+    const home=fs.mkdtempSync(path.join(os.tmpdir(),"gs-resume-"));
+    const hook=path.join(__dirname,"hook.cjs");
+    const send=(e)=>spawnSync(process.execPath,[hook,"claude"],{input:JSON.stringify({cwd:root,...e}),env:{...process.env,HOME:home,USERPROFILE:home},encoding:"utf8"});
+    const tool=(sid,id)=>send({session_id:sid,hook_event_name:"PreToolUse",tool_name:"Read",tool_use_id:id,tool_input:{file_path:path.join(root,"README.md")}}).status;
+    send({session_id:"A",hook_event_name:"UserPromptSubmit",prompt:"-go dene"});
+    const before=tool("A","1");
+    send({session_id:"A",hook_event_name:"SessionStart",source:"resume"});
+    const afterResume=tool("A","2");
+    const otherSession=tool("B","3");
+    // age the stored task beyond the window: a restart must then lock
+    const dir=path.join(home,".genstudio","sessions");
+    for(const f of fs.readdirSync(dir).filter(n=>/^[a-f0-9]{64}\.json$/.test(n))){
+      const fp=path.join(dir,f),j=JSON.parse(fs.readFileSync(fp,"utf8"));j.state.active.lastSeen=Date.now()-3600*1000;fs.writeFileSync(fp,JSON.stringify(j));
+    }
+    send({session_id:"A",hook_event_name:"SessionStart",source:"resume"});
+    const afterStale=tool("A","4");
+    send({session_id:"A",hook_event_name:"UserPromptSubmit",prompt:"-go yine"});
+    send({session_id:"A",hook_event_name:"UserPromptSubmit",prompt:"DUR"});
+    send({session_id:"A",hook_event_name:"SessionStart",source:"resume"});
+    const afterStop=tool("A","5");
+    fs.rmSync(home,{recursive:true,force:true});
+    return before===0&&afterResume===0&&otherSession!==0&&afterStale!==0&&afterStop!==0;
+  });
+  run("posix_project_paths",()=>{
+    const os=require("node:os");const gate=require("./stage-gate.cjs");
+    const base=fs.mkdtempSync(path.join(os.tmpdir(),"gs-posix-"));
+    const proj=path.join(base,"My Drive","Projects","demo");
+    fs.mkdirSync(proj,{recursive:true});
+    return gate.projectOf("python x.py --out "+proj)===proj
+      &&gate.projectOf("cd /x && python /x/a.py "+proj)===proj                    // junk prefix does not hide the real project
+      &&gate.projectOf("ls /nope/Projects/x")===path.resolve("/nope/Projects/x")    // missing folder: first candidate kept
+      &&gate.projectOf("echo merhaba","ls /tmp")===null
+      &&gate.projectOf("G:\\Drive'ım\\GenStudio\\Projects\\demo")!==null;           // Windows form still recognised
+  });
+  run("modal_stage_gate",()=>{
+    const os=require("node:os");const gate=require("./stage-gate.cjs");
+    const proj=path.join(fs.mkdtempSync(path.join(os.tmpdir(),"gs-modal-")),"Projects","demo");
+    fs.mkdirSync(proj,{recursive:true});
+    const base={scope:"yirmi saniyelik dikey haber videosu",go_basis:"-go",max_subagents:1,tools:[{part:"render",tool:"modal_job.py",why:"gerekçe yeterince uzun",alternatives_considered:["yerel render"]}]};
+    fs.writeFileSync(path.join(proj,"plan.json"),JSON.stringify(base));
+    const submit=()=>gate.check({name:"Bash",input:{command:"python tools/modal_job.py submit job.json"},cwd:proj});
+    const noBudget=submit();
+    fs.writeFileSync(path.join(proj,"plan.json"),JSON.stringify({...base,paid_calls:[{provider:"modal",operation:"render",basis:"ücretsiz aylık kredi, Spend Limit 0",estimated_cost:"0.05 USD",max_calls:1}]}));
+    const first=submit(), second=submit();
+    const readonly=gate.check({name:"Bash",input:{command:"python tools/modal_job.py budget"},cwd:proj});
+    const outside=gate.check({name:"Bash",input:{command:"python tools/modal_job.py submit job.json"},cwd:os.tmpdir()});
+    return /modal/.test(noBudget??"")&&first===null&&/max_calls/.test(second??"")&&readonly===null&&outside===null;
+  });
   run("no_stop_after_go",()=>{
     const s=grant("yerel çalışma");
     const w=evt("PreToolUse",{tool_name:"Write",tool_input:{file_path:"RULES.md"}});

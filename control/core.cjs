@@ -15,7 +15,7 @@ function evaluate(event, state, policy, platform, options={}) {
 }
 
 function decide(event, state, policy, platform, options) {
-  const verdict=authorizeEvent(event,state,policy,platform);
+  const verdict=authorizeEvent(event,state,policy,platform,options.now);
   if(!verdict.checkTool)return verdict;
   const result=evaluateTool(event,verdict.state,policy,platform,options);
   // A learning-review grant can never authorize a visible permanent edit or publication.
