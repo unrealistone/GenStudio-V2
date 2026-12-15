@@ -26,3 +26,7 @@ Yetkilendirilmiş ürün veya portfolyo showreel’i için konu ve kategori yete
 - [Proje devamlılığı ve Google Drive disiplini](projects/README.md)
 - [Ortak AI Second Brain bağlantısı](knowledge/README.md)
 - [Kalıcı öğrenme (-learn), kapsam ve aşama bazlı kullanım](knowledge/LEARNING.md)
+
+## Bağımsız üretim denetleyicisi
+
+[Supervisor](supervisor/README.md): üretici, bağımsız denetçi ve teslim yetkilisinin ayrıldığı kontrollü çalışma modu. Mevcut hook'ların tek başına zorunlu uygulama garantisi vermediği durumlar için ayrı yürütme yolu. Gerçek işletim sistemi yetki ayrımı ve ajan bağlantısı kurulmadan mevcut uygulama oturumları bu modda çalışmaz. Kurulum, sınırlar ve test komutları Supervisor kılavuzundadır.
