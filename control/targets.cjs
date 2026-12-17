@@ -12,7 +12,10 @@ function normalize(p,foldCase=true){
   return prefix+out.join("/");
 }
 const inside=(p,r)=>!!r&&(p===r||p.startsWith(r.endsWith("/")?r:r+"/"));
-function makeTargets({root="",cwd="",home="",brain="",canonical,learningReview=false}={}){
+// repoGrant: the user approved the task-scoped "repo editing" grant (tool-policy.cjs GRANT_REASON).
+// It lifts ONLY control/ from the protected set. Rule files, git metadata, agent/hook configuration,
+// CI workflows and persistent knowledge keep their own approval.
+function makeTargets({root="",cwd="",home="",brain="",canonical,learningReview=false,repoGrant=false}={}){
   const repo=normalize(root),session=repo?.replace(/\/\.claude\/worktrees\/[^/]+$/,"");
   const h=normalize(home),vault=normalize(brain);
   const roots=[repo,session].filter(Boolean);
@@ -52,7 +55,7 @@ function makeTargets({root="",cwd="",home="",brain="",canonical,learningReview=f
       if(/(?:^|\/)\.agents\/(?:hooks\.json|mcp_config\.json|rules)(?:\/|$)/.test(unwrapped))return true;
       if(/(?:^|\/)\.gemini\/(?:config|antigravity(?:-cli|-ide)?\/(?:settings\.json|config|skills|rules|hooks\.json))(?:\/|$)/.test(unwrapped)||/(?:^|\/)\.kimi-code\/(?:config\.toml|mcp\.json|skills)(?:\/|$)/.test(unwrapped))return true;
       if(h&&inside(v,h+"/.config")&&/(?:^|\/)(?:claude|codex|antigravity|kimi)(?:\/|$)/.test(v))return true;
-      return rel==="control"||rel?.startsWith("control/")===true||rel===".github"||rel?.startsWith(".github/")===true; // CI/workflow definitions run with repo secrets
+      return (!repoGrant&&(rel==="control"||rel?.startsWith("control/")===true))||rel===".github"||rel?.startsWith(".github/")===true; // CI/workflow definitions run with repo secrets
     })
   }
   function persistentPath(p,at){
@@ -68,6 +71,7 @@ function makeTargets({root="",cwd="",home="",brain="",canonical,learningReview=f
     protected:protectedPath,
     persistent:persistentPath,
     isRoot:p=>paths(p).some(v=>roots.includes(v)),
+    inControl:p=>paths(p).some(v=>{const r=relativeRepo(v);return r==="control"||r?.startsWith("control/")===true}),
     inRepo:p=>paths(p).some(v=>relativeRepo(v)!==null)
   };
 }

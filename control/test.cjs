@@ -1474,6 +1474,35 @@ function tests(evaluate,policy) {
     const stubborn=[1,2,3].every(()=>blocked("Tamam.\nGörev durumu: tamamlandı"))&&!blocked("Tamam.\nGörev durumu: tamamlandı");
     return noReceipt&&grantKept&&noStatus&&accepted&&stubborn;
   });
+  // One approval per task for repo editing (control/ + commit + push to the work branch), not one per file.
+  run("repo_grant_one_approval_per_task",()=>{
+    const os=require("node:os");const {spawnSync}=require("node:child_process");
+    const home=fs.mkdtempSync(path.join(os.tmpdir(),"gs-grant-"));
+    const hook=path.join(__dirname,"hook.cjs");
+    const send=e=>spawnSync(process.execPath,[hook,"claude"],{input:JSON.stringify({cwd:root,session_id:"G",...e}),env:{...process.env,HOME:home,USERPROFILE:home},encoding:"utf8"});
+    const asks=r=>/"permissionDecision":"ask"/.test(r.stdout);
+    const pre=(id,tool_name,tool_input)=>send({hook_event_name:"PreToolUse",tool_name,tool_use_id:id,tool_input});
+    const write=(id,rel)=>pre(id,"Write",{file_path:path.join(root,rel),content:"x"});
+    const branch=spawnSync("git",["-C",root,"rev-parse","--abbrev-ref","HEAD"],{encoding:"utf8"}).stdout.trim();
+    send({hook_event_name:"UserPromptSubmit",prompt:"Bu işi yap -go"});
+    const firstAsks=asks(write("w1","control/zz_probe.txt"));                              // first grantable call: the ONE question
+    const beforeApproval=asks(write("w2","control/zz_probe.txt"));                          // not approved (never ran): still asks
+    send({hook_event_name:"PostToolUse",tool_name:"Write",tool_use_id:"w1",tool_input:{file_path:path.join(root,"control","zz_probe.txt")},tool_response:{}}); // it RAN => approved
+    const afterControl=!asks(write("w3","control/zz_probe2.txt"));                          // no more asking for control/
+    const afterNewFile=!asks(write("w4","tools/zz_probe.txt"));
+    const rules=asks(write("w5","RULES.md"));                                              // rule text keeps its own approval
+    const claude=asks(write("w6","CLAUDE.md"));
+    const hooks=asks(write("w7",".claude/settings.json"));                                 // hook configuration too
+    const knowledge=asks(write("w8","knowledge/zz_probe.md"));                             // persistent knowledge (rule 8)
+    const push=b=>asks(pre("p"+b,"Bash",{command:"git push -u origin "+b}));
+    const pushMain=push("main"), force=asks(pre("pf","Bash",{command:"git push --force origin "+branch})), chained=asks(pre("pc","Bash",{command:"git push origin "+branch+" && echo x"}));
+    const pushWork=/^[\w./-]+$/.test(branch)&&!/^(?:main|master|HEAD)$/.test(branch)?!push(branch):true;
+    // A new task starts without the grant.
+    send({hook_event_name:"Stop",last_assistant_message:"Bitti.\n"+require("./receipt.cjs").example([1,2,3,4,5,6,7,8,9,10])+"\nGörev durumu: tamamlandı"});
+    send({hook_event_name:"UserPromptSubmit",prompt:"Yeni iş -go"});
+    const newTask=asks(write("w9","control/zz_probe.txt"));
+    return firstAsks&&beforeApproval&&afterControl&&afterNewFile&&rules&&claude&&hooks&&knowledge&&pushMain&&force&&chained&&pushWork&&newTask;
+  });
   run("tts_cost_guard",()=>{
     const src=fs.readFileSync(path.join(root,"tools","tts_natural.py"),"utf8");
     return /require_no_extra_cost\("gemini-api",\s*model\)/.test(src)

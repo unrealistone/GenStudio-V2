@@ -190,11 +190,16 @@ try {
       if(!require("./task-state.cjs").isTaskCompleted(msg))event.completion_issues.push("Görev durumu açıkça belirtilmedi; doğrulanmış nihai teslimi veya gerçek engeli bildir.");
     }
   }
-  const verdict=evaluate(event,state,policy,platform,{relaxAfterGo:process.env.GENSTUDIO_STRICT!=="1",environment:process.env,repoRoot:root,home:os.homedir(),brain:process.env.GENSTUDIO_BRAIN_PATH,canonical,internalRecipient,verifyReadOnlyScript,repoEntryExists,repoEntryIgnored});
+  // Current branch, only to recognise the plain "git push origin <work branch>" inside the repo grant.
+  const workBranch=event.hook_event_name==="PreToolUse"&&state?.active?(()=>{const r=spawnSync("git",["-C",root,"rev-parse","--abbrev-ref","HEAD"],{encoding:"utf8",timeout:2000,windowsHide:true});return r.status===0?r.stdout.trim():""})():"";
+  const verdict=evaluate(event,state,policy,platform,{relaxAfterGo:process.env.GENSTUDIO_STRICT!=="1",environment:process.env,repoRoot:root,workBranch,home:os.homedir(),brain:process.env.GENSTUDIO_BRAIN_PATH,canonical,internalRecipient,verifyReadOnlyScript,repoEntryExists,repoEntryIgnored});
   if(platform==="antigravity"&&["granted","learn_granted"].includes(verdict.context))grantId=randomId();
   const type=event.hook_event_name;
   const route=approvalRoute(event,verdict,platform);
   if(route==="claude"){
+    // Remember which asked call could open the task's repo grant; it opens only if that call then RUNS
+    // (PostToolUse with the same tool_use_id), i.e. the user approved it.
+    if(verdict.grantable&&verdict.state?.active&&event.tool_use_id)save({...verdict.state,active:{...verdict.state.active,pendingRepoGrant:[...(Array.isArray(verdict.state.active.pendingRepoGrant)?verdict.state.active.pendingRepoGrant:[]),String(event.tool_use_id)].slice(-8)}});
     console.log(JSON.stringify({hookSpecificOutput:{hookEventName:"PreToolUse",permissionDecision:"ask",permissionDecisionReason:"GenStudio: "+verdict.reason}}));
     return;
   }
@@ -212,6 +217,8 @@ try {
     process.exitCode=2;
     return;
   }
+  if(type==="PostToolUse"&&Array.isArray(verdict.state?.active?.pendingRepoGrant)&&verdict.state.active.pendingRepoGrant.includes(String(event.tool_use_id)))
+    verdict.state={...verdict.state,active:{...verdict.state.active,repoGrant:true,pendingRepoGrant:null}};
   // Keep lastSeen fresh during long tool-only stretches (at most one write a minute).
   const stale=["PreToolUse","PreSkillShellCommand"].includes(type)&&verdict.allow&&verdict.state?.active&&Date.now()-(Number(verdict.state.active.lastSeen)||0)>60000;
   // Rule 9 receipt (control/receipt.cjs) is judged BEFORE the grant is saved: a reply rejected for its

@@ -18,6 +18,17 @@ Görev durumu: tamamlandı
 
 **Sınır (dürüstçe):** Kapı yalnız makbuzun *biçimini* denetler. Hükümlerin doğru olduğunu bir hook kanıtlayamaz; bir dil modelinin anlamsal uyumu garanti edilemez. Makbuz, modeli her yanıtta 10 maddeyi tek tek geçmeye ve hükmünü kullanıcının göreceği yere yazmaya zorlar; yalan hükmü yakalayan mekanizma değildir. Nesnel olarak denetlenebilenler ayrıca kodla zorlanır: GO (madde 1), özel işlemler (8-9), ücretli çağrılar (madde 5: `tools/cost_guard.py`; `tools/tts_natural.py` Gemini çağrısından önce `require_no_extra_cost` ister, kaydı kullanıcı kendi terminalinde `node control/costs.cjs --confirm-gemini-tts` ile yapar), aşama kapısı (3-7).
 
+## Görev boyunca tek seferlik repo düzenleme izni
+
+Eskiden `control/` dosyalarına her yazış, her repo dosyası ekleme/silme ve her push ayrı onay penceresi açıyordu. Şimdi görevdeki ilk uygun çağrıda **tek** pencere çıkar ve kapsamı düz Türkçe yazar (`GRANT_REASON`, `tool-policy.cjs`). Çağrı onaylanıp gerçekten çalışırsa (PostToolUse aynı `tool_use_id` ile gelir) görev boyunca şunlar için bir daha sorulmaz:
+
+- Repodaki dosyaları ekleme, silme, taşıma ve düzenleme; `control/` dahil.
+- Commit ve yalnız `git push [-u] origin <çalışma dalı>` biçimindeki push (zincirleme, force, refspec yok; `main`/`master` hariç).
+
+**Hariç, yine ayrı onay ister:** `RULES.md`, `CLAUDE.md`, `AGENTS.md`; `.claude`, `.codex`, `.agents/hooks.json` gibi hook ve ajan ayarları; `.git`; `.github`; kalıcı bilgi (brands, playbooks, knowledge, skill; madde 8); başka dal ve force push; gizli dosyalar; ücretli işlem (madde 5); başka sohbete mesaj (madde 2). İzin görev tamamlanınca veya iptal edilince kapanır, yeni göreve taşınmaz. Reddedilen veya hiç çalışmayan çağrı izni açmaz.
+
+**Bilinen sınır:** `control/` bu izinle düzenlenebildiği için, onay veren kullanıcı hook kodunun görev içinde değişebileceğini bilmelidir. `control/` içindeki her dosya (`policy.json` ve hook kodu dahil) izin kapsamındadır; yalnız `RULES.md`/`CLAUDE.md`/`AGENTS.md` metni ve hook yapılandırması (`.claude`, `.codex`, `.agents/hooks.json`) ayrıca korunur. `policy.json` veya kural değişince eski görev yetkisi zaten düşer (parmak izi). Claude'un kendi platform izin pencereleri ayrı bir sistemdir; GenStudio onları kapatamaz.
+
 ## Yetki ve normal çalışma
 
 - Kullanıcıyla görev netleşmeden ve GO/-go gelmeden işlem yapılmaz. GO/-go anlaşılan görevi, normal araştırmayı, araç kullanımını ve alt görevleri yetkilendirir. Teknik araç etiketi gerekmez. Normal araç, skill, MCP, üretim motoru, kodlama yöntemi veya model değişimi yeni izin değildir.
