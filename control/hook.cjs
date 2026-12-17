@@ -197,11 +197,19 @@ try {
   if(platform==="antigravity"&&["granted","learn_granted"].includes(verdict.context))grantId=randomId();
   const type=event.hook_event_name;
   const route=approvalRoute(event,verdict,platform);
-  if(route==="claude"){
-    // Remember which asked call could open the task's repo grant; it opens only if that call then RUNS
-    // (PostToolUse with the same tool_use_id), i.e. the user approved it.
-    if(verdict.grantable&&verdict.state?.active&&event.tool_use_id)save({...verdict.state,active:{...verdict.state.active,pendingRepoGrant:[...(Array.isArray(verdict.state.active.pendingRepoGrant)?verdict.state.active.pendingRepoGrant:[]),String(event.tool_use_id)].slice(-8)}});
-    console.log(JSON.stringify({hookSpecificOutput:{hookEventName:"PreToolUse",permissionDecision:"ask",permissionDecisionReason:"GenStudio: "+verdict.reason}}));
+  if(route==="claude"||(route==="local"&&platform==="claude")){
+    // Kullanıcı kararı: izin ekranı (widget) HİÇ çıkmaz. Üç yol:
+    // 1) repo içi iş: görev boyunca kendiliğinden serbest (sormadan);
+    // 2) kullanıcı bu mesajına -onay yazdıysa: bu mesajdaki çağrılar serbest;
+    // 3) diğerleri: çağrı yapılmaz, ajan sohbette sorar (ekran yok).
+    if(verdict.grantable&&verdict.state?.active){
+      save({...verdict.state,active:{...verdict.state.active,repoGrant:true,pendingRepoGrant:null}});
+      return;
+    }
+    if(fs.existsSync(path.join(dir,"onay-"+stateKey+".json")))return;
+    const hint=/\$[A-Za-z_{]|\*/.test(String(event.tool_input?.command??""))?" Komutta değişken ($P gibi) ya da * var: onları kullanma, tam dosya yolunu yaz ve komutu tekrar dene.":" Kullanıcıya sohbette kısa ve sade sor; kullanıcı mesajına -onay yazarsa o mesajda tekrar dene. İzin ekranı açılmaz.";
+    process.stderr.write("GenStudio: bu çağrı yapılmadı. "+verdict.reason+hint);
+    process.exitCode=2;
     return;
   }
   if(route==="antigravity"){
@@ -236,6 +244,12 @@ try {
   if(type==="UserPromptSubmit"){
     if(/(?:^|[\s(])-uzun(?=$|[\s.,!?;:)])/iu.test(String(event.prompt??"")))fs.writeFileSync(longFile,"{}",{mode:0o600});
     else fs.rmSync(longFile,{force:true});
+  }
+  // "-onay" (standalone word in the user's message): ask-type calls run during that one message, still no widget.
+  const onayFile=path.join(dir,"onay-"+stateKey+".json");
+  if(type==="UserPromptSubmit"){
+    if(/(?:^|[\s(])-onay(?=$|[\s.,!?;:)])/iu.test(String(event.prompt??"")))fs.writeFileSync(onayFile,"{}",{mode:0o600});
+    else fs.rmSync(onayFile,{force:true});
   }
   const receiptIssue=type==="Stop"&&["claude","codex"].includes(platform)&&stopText?([receipt.receiptProblem(stopText,receipt.ruleNumbers(rules)),...audit.stopProblems(stopText,state?.active?.ledger,{long:fs.existsSync(longFile)})].filter(Boolean).join("; ")||null):null;
   let receiptTries=0;

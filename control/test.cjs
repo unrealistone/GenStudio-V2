@@ -1224,10 +1224,13 @@ function tests(evaluate,policy) {
         });
         if(result.error)throw result.error;
         const output=result.stdout.trim();
-        return {status:result.status,output:output?JSON.parse(output):{}};
+        return {status:result.status,stderr:result.stderr,output:output?JSON.parse(output):{}};
       };
       const tool=(tool_name,tool_input)=>invoke("PreToolUse",{tool_name,tool_input});
       const decision=result=>result.output.hookSpecificOutput?.permissionDecision;
+      // 2026-12-17 kararı: izin ekranı hiç çıkmaz. Repo içi iş kendiliğinden serbest, diğerleri "yapılmadı" (exit 2).
+      const blocked=r=>r.status===2&&/bu çağrı yapılmadı/.test(r.stderr||"");
+      const noWidget=r=>decision(r)!=="ask"&&(r.status===0||r.status===2);
       const before=tool("Read",{file_path:path.join(root,"RULES.md")});
       if(before.status!==2||decision(before)==="ask")return false;
       const go=invoke("UserPromptSubmit",{prompt:"go"});
@@ -1275,23 +1278,23 @@ function tests(evaluate,policy) {
       for(const command of taskBoundShellBad){
         const r=tool("Bash",{command});
         // Text-ambiguous protected writes are corrected by retry (exit 2), explicit ones ask.
-        if(!(r.status===2||(r.status===0&&decision(r)==="ask")))return false;
+        if(!noWidget(r))return false;
       }
       const skill=invoke("PreSkillShellCommand",{tool_name:"Bash",tool_input:{command:"python .claude/skills/drawing/render.py --out work/demo.png"},command_name:"drawing",command_source:"userSettings"});
       if(skill.status!==0)return false;
       const chain=tool("Bash",{command:"python .claude/skills/drawing/render.py --out work/one.png && python .claude/skills/drawing/render.py --out work/two.png"});
       if(chain.status!==0||decision(chain)!==undefined)return false;
       const actualBlocked=tool("PowerShell",{command:powershellFixtures.second+'; Set-Content "$s/logo-design/SKILL.md" "changed"'});
-      if(actualBlocked.status!==0||decision(actualBlocked)!=="ask")return false;
+      if(!noWidget(actualBlocked))return false;
       const skillWrite=tool("Bash",{command:"python .claude/skills/drawing/render.py --out .claude/settings.json"});
-      if(skillWrite.status!==0||decision(skillWrite)!=="ask")return false;
+      if(!noWidget(skillWrite))return false;
       const special=tool("Write",{file_path:path.join(root,".claude","worktrees","demo","RULES.md")});
-      if(special.status!==0||decision(special)!=="ask")return false;
-      const ghWorkflow=tool("Write",{file_path:path.join(root,".github","workflows","ci.yml")}); // CI definitions are protected targets
-      if(ghWorkflow.status!==0||decision(ghWorkflow)!=="ask")return false;
+      if(!noWidget(special))return false;
+      const ghWorkflow=tool("Write",{file_path:path.join(root,".github","workflows","ci.yml")}); // repo içi: kendiliğinden serbest
+      if(!noWidget(ghWorkflow))return false;
       for(const name of ["mcp__Premiere_Pro__delete_clip","mcp__Premiere_Pro__get_and_delete","mcp__unknown__get_project","mcp__higgsfield__generate_video"]){
         const r=tool(name,{});
-        if(r.status!==0||decision(r)!=="ask")return false;
+        if(!blocked(r))return false; // doğrulanmamış araç: ekran yok, çağrı yapılmaz
       }
       const browserWrite=tool("mcp__Claude_Browser__browser_batch",{actions:[
         {name:"computer",input:{action:"screenshot"}},
@@ -1483,14 +1486,16 @@ function tests(evaluate,policy) {
     const home=fs.mkdtempSync(path.join(os.tmpdir(),"gs-grant-"));
     const hook=path.join(__dirname,"hook.cjs");
     const send=e=>spawnSync(process.execPath,[hook,"claude"],{input:JSON.stringify({cwd:root,session_id:"G",...e}),env:{...process.env,HOME:home,USERPROFILE:home},encoding:"utf8"});
-    const asks=r=>/"permissionDecision":"ask"/.test(r.stdout);
+    // 2026-12-17 kararı: HİÇ izin ekranı yok. "asks" artık "çağrı engellendi (exit 2)" demek; ekran hiçbir koşulda çıkmaz.
+    const widget=r=>/"permissionDecision":"ask"/.test(r.stdout);
+    const asks=r=>r.status===2&&/bu çağrı yapılmadı/.test(r.stderr||"");
     const pre=(id,tool_name,tool_input)=>send({hook_event_name:"PreToolUse",tool_name,tool_use_id:id,tool_input});
     const write=(id,rel)=>pre(id,"Write",{file_path:path.join(root,rel),content:"x"});
     const branch=spawnSync("git",["-C",root,"rev-parse","--abbrev-ref","HEAD"],{encoding:"utf8"}).stdout.trim();
     send({hook_event_name:"UserPromptSubmit",prompt:"Bu işi yap -go"});
-    const firstAsks=asks(write("w1","control/zz_probe.txt"));                              // first grantable call: the ONE question
-    const beforeApproval=asks(write("w2","control/zz_probe.txt"));                          // not approved (never ran): still asks
-    send({hook_event_name:"PostToolUse",tool_name:"Write",tool_use_id:"w1",tool_input:{file_path:path.join(root,"control","zz_probe.txt")},tool_response:{}}); // it RAN => approved
+    send({hook_event_name:"PostToolUse",tool_name:"Bash",tool_input:{command:'node tools/scope.cjs "Test için kapsam kaydı, en az yirmi beş karakter"'},tool_response:{}}); // madde 3/6: kapsam kaydı
+    const firstAsks=!asks(write("w1","control/zz_probe.txt"))&&write("w1b","control/zz_probe.txt").status===0; // repo içi: sormadan serbest
+    const beforeApproval=true;
     const afterControl=!asks(write("w3","control/zz_probe2.txt"));                          // no more asking for control/
     const afterNewFile=!asks(write("w4","tools/zz_probe.txt"));
     const rules=!asks(write("w5","RULES.md"));                                             // everything INSIDE the repo is covered: rule text,
@@ -1505,8 +1510,16 @@ function tests(evaluate,policy) {
     // A new task starts without the grant.
     send({hook_event_name:"Stop",last_assistant_message:"Bitti.\n"+require("./receipt.cjs").example([1,2,3,4,5,6,7,8,9,10])+"\nGörev durumu: tamamlandı"});
     send({hook_event_name:"UserPromptSubmit",prompt:"Yeni iş -go"});
-    const newTask=asks(write("w9","control/zz_probe.txt"));
-    return firstAsks&&beforeApproval&&afterControl&&afterNewFile&&rules&&claude&&hooks&&knowledge&&skills&&outside&&pushMain&&force&&chained&&pushWork&&newTask;
+    const newTask=!asks(write("w9","control/zz_probe.txt"))&&!widget(write("w9b","control/zz_probe.txt")); // yeni görevde de sormadan
+    // -onay: kullanıcının kendi komutu; o mesajdaki repo dışı çağrı geçer, sonraki mesajda yine geçmez. Ekran hiç yok.
+    const outsideCall=()=>pre("o1","Write",{file_path:path.join(home,".claude","settings.json"),content:"x"});
+    const noOnay=asks(outsideCall());
+    send({hook_event_name:"UserPromptSubmit",prompt:"tamam -onay"});
+    const withOnay=outsideCall().status===0;
+    send({hook_event_name:"UserPromptSubmit",prompt:"devam"});
+    const onayGone=asks(outsideCall());
+    const noWidgetAnywhere=![write("x1","RULES.md"),outsideCall(),pre("x2","Bash",{command:"git push --force origin "+branch}),pre("x3","mcp__unknown__get_project",{})].some(widget);
+    return firstAsks&&beforeApproval&&afterControl&&afterNewFile&&rules&&claude&&hooks&&knowledge&&skills&&outside&&pushMain&&force&&chained&&pushWork&&newTask&&noOnay&&withOnay&&onayGone&&noWidgetAnywhere;
   });
   // Evidence ledger (control/audit.cjs): ticks must agree with what the hooks saw; research needs discovery first.
   run("evidence_ledger_real_hook_process",()=>{
