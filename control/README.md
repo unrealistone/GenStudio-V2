@@ -92,3 +92,7 @@ Aynı oturum kimliği ve kural özetiyle açık kalan görevin açık `resume` o
 ### Doğrulanmış sonuç ve normal sohbetten teslim
 
 Dört adaptör mevcut doğal dil/GO akışını korur. PreToolUse üretim girişimini kaydeder; başarı olarak saymaz. PostToolUse yalnız native başarılı sonuçtan doğrulama kanıtı toplar. Stop, gözlenen video üretiminde gerçek dosya ve güncel proje denetim kayıtlarını bağımsız olarak kontrol eder. Kayıt eksikse aynı görevde otomatik devam kararı üretir; aynı sorunun sonsuz tekrarına izin vermez. Sonuç başarısızsa yerel oturumda failed-*.json kaydı oluşturulur. Kimi ve Antigravity'nin son devam/uyarı davranışı platforma bağlıdır. Gerçek dosya, kayıt ve hash denetimi yaratıcı kalitenin veya modelin gerçekten izleyip dinlediğinin garantisi değildir; bağımsız inceleme gereklidir. Desteklenmeyen native/hosted araçlar ve hook'un platformda çalışmaması için tam güvence yoktur. Kimi'nin cihaz düzeyindeki mevcut şablonu güncellenmelidir. Test: npm run test:media-control (FFmpeg/FFprobe gerekir); npm test mevcut genel kural testlerini çalıştırır. Windows istemci oturumları ayrıca doğrulanmalıdır.
+
+## -uzun komutu
+
+Kullanıcı mesajında tek başına `-uzun` yazarsa o mesajın yanıtında kelime sınırı kalkar. Sonraki mesajda yoksa sınır geri gelir. "uzun" kelimesi tek başına bunu açmaz.
