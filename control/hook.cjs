@@ -193,7 +193,7 @@ try {
   }
   // Current branch, only to recognise the plain "git push origin <work branch>" inside the repo grant.
   const workBranch=event.hook_event_name==="PreToolUse"&&state?.active?(()=>{const r=spawnSync("git",["-C",root,"rev-parse","--abbrev-ref","HEAD"],{encoding:"utf8",timeout:2000,windowsHide:true});return r.status===0?r.stdout.trim():""})():"";
-  const verdict=evaluate(event,state,policy,platform,{relaxAfterGo:process.env.GENSTUDIO_STRICT!=="1",environment:process.env,repoRoot:root,workBranch,discoveryGate:true,home:os.homedir(),brain:process.env.GENSTUDIO_BRAIN_PATH,canonical,internalRecipient,verifyReadOnlyScript,repoEntryExists,repoEntryIgnored});
+  const verdict=evaluate(event,state,policy,platform,{relaxAfterGo:process.env.GENSTUDIO_STRICT!=="1",environment:process.env,repoRoot:root,workBranch,discoveryGate:["claude","codex"].includes(platform),home:os.homedir(),brain:process.env.GENSTUDIO_BRAIN_PATH,canonical,internalRecipient,verifyReadOnlyScript,repoEntryExists,repoEntryIgnored});
   if(platform==="antigravity"&&["granted","learn_granted"].includes(verdict.context))grantId=randomId();
   const type=event.hook_event_name;
   const route=approvalRoute(event,verdict,platform);

@@ -1234,6 +1234,7 @@ function tests(evaluate,policy) {
       if(go.status!==0||!go.output.hookSpecificOutput?.additionalContext?.includes("Görev yetkili"))return false;
       // Madde 4 gate: research/browser tools need a skill/tool discovery first (control/audit.cjs); record one.
       invoke("PostToolUse",{tool_name:"Read",tool_input:{file_path:path.join(root,".agents","skills","genstudio-script","SKILL.md")},tool_response:{}});
+      invoke("PostToolUse",{tool_name:"Bash",tool_input:{command:'node control/scope.cjs "Test için kapsam kaydı, en az yirmi beş karakter"'},tool_response:{}});
       const cases=[
         ["Write",{file_path:path.join(home,"out.md")}],
         ["PowerShell",{command:"& ffmpeg -version"}],
@@ -1519,7 +1520,13 @@ function tests(evaluate,policy) {
     const rc=require("./receipt.cjs").example([1,2,3,4,5,6,7,8,9,10]);
     const stopBlocked=m=>/"decision":"block"/.test(send({hook_event_name:"Stop",last_assistant_message:m}).stdout);
     send({hook_event_name:"UserPromptSubmit",prompt:"Bu işi yap -go"});
-    const noDiscovery=denied(pre("a1","WebSearch",{query:"x"}))&&denied(pre("a2","WebFetch",{url:"https://example.com",prompt:"x"}));   // research before discovery: impossible
+    // Madde 3/6: nothing that acts runs before the task scope was recorded; plain reads and the scope command are free.
+    const scopeDenied=r=>r.status===2&&/madde 3 ve 6/.test(r.stderr);
+    const noScope=scopeDenied(pre("s1","Write",{file_path:path.join(home,"x.md"),content:"x"}))&&scopeDenied(pre("s2","WebSearch",{query:"x"}))&&scopeDenied(pre("s3","Bash",{command:"python3 build.py"}));
+    const freeBeforeScope=pre("s4","Bash",{command:"ls"}).status===0&&pre("s5","Bash",{command:'node control/scope.cjs "Test için kapsam kaydı, en az yirmi beş karakter"'}).status===0;
+    post("s6","Bash",{command:'node control/scope.cjs "Test için kapsam kaydı, en az yirmi beş karakter"'});
+    const afterScope=pre("s7","Write",{file_path:path.join(home,"x.md"),content:"x"}).status===0;
+    const noDiscovery=noScope&&freeBeforeScope&&afterScope&&denied(pre("a1","WebSearch",{query:"x"}))&&denied(pre("a2","WebFetch",{url:"https://example.com",prompt:"x"}));   // research before discovery: impossible
     const readOk=pre("a3","Read",{file_path:path.join(root,"README.md")}).status===0;                    // plain reads stay free
     post("a4","Read",{file_path:path.join(root,".agents","skills","genstudio-script","SKILL.md")});      // a skill was actually read
     const afterDiscovery=pre("a5","WebSearch",{query:"x"}).status===0;
@@ -1534,6 +1541,28 @@ function tests(evaluate,policy) {
     const honest=!stopBlocked("Bitti.\n"+rc.replace("7✓","7✗")+"\nİhlal: 7. madde, bir araç hatası çözülmedi.\nGörev durumu: tamamlandı");
     post("a9","Bash",{command:"true"});                                                                 // same tool succeeded later: resolved
     return noDiscovery&&readOk&&afterDiscovery&&noSources&&withSources&&failedDone&&honest;
+  });
+  // Madde 5: a NEW script that calls an AI SDK without a cost guard is stopped, a guarded one passes.
+  run("sdk_paid_call_gate",()=>{
+    const os=require("node:os"),gate=require("./stage-gate.cjs");
+    const dir=fs.mkdtempSync(path.join(os.tmpdir(),"gs-sdk-")),bad=path.join(dir,"new_tts.py");
+    fs.writeFileSync(bad,"from google import genai\nclient = genai.Client(api_key='x')\n");
+    const denied=gate.check({name:"Bash",input:{command:"python3 "+bad},cwd:dir});
+    const inline=gate.check({name:"Bash",input:{command:"python3 -c \"import openai\""},cwd:dir});
+    const guarded=gate.check({name:"Bash",input:{command:"python3 tools/tts_natural.py --text x --out "+path.join(dir,"o.wav")},cwd:root});
+    fs.rmSync(dir,{recursive:true,force:true});
+    return /ücretli çağrı \(gemini-api\)/.test(denied??"")&&/ücretli çağrı \(openai\)/.test(inline??"")&&guarded===null;
+  });
+  // Madde 7: long or jargon-heavy replies are bounced; honest disclosure or a delivered script is not.
+  run("plain_reply_gate",()=>{
+    const a=require("./audit.cjs"),tail="\nKural kontrolü: 1✓ 2✓ 3✓ 4✓ 5✓ 6✓ 7✓ 8✓ 9✓ 10✓\nGörev durumu: tamamlandı";
+    const words=n=>Array.from({length:n},(_,i)=>"kelime"+i).join(" ");
+    return a.stopProblems("Yaptım, test geçti."+tail,{}).length===0
+      &&a.stopProblems(words(200)+tail,{}).length===1                                   // too long
+      &&a.stopProblems("Teslim:\n"+words(300)+tail,{}).length===0                       // delivered script may be long
+      &&a.stopProblems("Hook ve ledger ile json yazdım."+tail,{}).length===1            // jargon
+      &&a.stopProblems("```\n"+words(400)+"\n```\nTamam."+tail,{}).length===0           // code blocks are not counted
+      &&a.stopProblems(words(200)+"\nİhlal: 7. madde, uzun yazdım."+tail,{}).length===0;// honest disclosure passes
   });
   run("tts_cost_guard",()=>{
     const src=fs.readFileSync(path.join(root,"tools","tts_natural.py"),"utf8");

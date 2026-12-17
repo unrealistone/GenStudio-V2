@@ -25,6 +25,13 @@ const PAID = [
   [/api\.openai\.com/i, "openai"],
   [/api\.replicate\.com/i, "replicate"],
   [/(?:^|[^a-z])fal\.run/i, "fal"],
+  // SDK use is a paid call even without a URL in the text (a Gemini TTS call slipped through this way).
+  // Scripts that call require_no_extra_cost / cost_guard are skipped by paidProvider below.
+  [/(?:from\s+google\s+import\s+genai|google\.genai|google\.generativeai|genai\.Client)/i, "gemini-api"],
+  [/(?:import\s+openai|from\s+openai\s+import|OpenAI\s*\()/, "openai"],
+  [/(?:import\s+elevenlabs|from\s+elevenlabs\s+import)/i, "elevenlabs"],
+  [/(?:import\s+replicate|replicate\.run\s*\()/i, "replicate"],
+  [/(?:import\s+anthropic|from\s+anthropic\s+import)/, "anthropic"],
   // Modal cloud jobs: in a project the plan.json paid_calls budget applies; the central ledger
   // (tools/modal_job.py: user-attested evidence, monthly cap, per-job cap) always applies too.
   [/modal_job\.py["']?\s+submit\b/i, "modal"],

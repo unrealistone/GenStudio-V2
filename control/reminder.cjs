@@ -24,7 +24,7 @@ function buildRuleReminder(rules, summaryText) {
 }
 function buildContextText(policy) {
   const request = "İşi doğal dilde netleştir; GO veya -go bekle. Teknik kapsam etiketi isteme.";
-  const active = "Onaylı görevde normal araçlar serbest. Uygun aracı kullan, maliyeti ve çıktıyı doğrula; gerekirse node tools/capabilities.cjs. Engeli gizleme. Özel işlem ayrı onay. Son satır: 'Görev durumu: tamamlandı'. Yeni işte yeni GO/-go. Her yanıtta sondan bir önceki satır: 'Kural kontrolü: 1✓ 2✓ 3✓ 4✓ 5✓ 6✓ 7✓ 8✓ 9✓ 10✓' (ihlalde ✗ ve 'İhlal:' satırı).";
+  const active = "Onaylı görevde normal araçlar serbest. Uygun aracı kullan, maliyeti ve çıktıyı doğrula; gerekirse node tools/capabilities.cjs. Engeli gizleme. Özel işlem ayrı onay. Son satır: 'Görev durumu: tamamlandı'. Yeni işte yeni GO/-go. İşe başlamadan: node control/scope.cjs \"kapsam\". Yanıt kısa ve sade (en çok 130 kelime). Her yanıtta sondan bir önceki satır: 'Kural kontrolü: 1✓ 2✓ 3✓ 4✓ 5✓ 6✓ 7✓ 8✓ 9✓ 10✓' (ihlalde ✗ ve 'İhlal:' satırı).";
   return {
     learn_wait: "Öğrenme incelemesi istendi; -go bekle. Kalıcı kayıt veya araştırma yetkisi yok.",
     learn_granted: "Öğrenme incelemesi yetkili. knowledge/LEARNING.md akışını oku; kanıt ve taslak hazırla, kalıcı değişiklik yapma. Bilgi/yetenek için ayrı açık onay ve -go gerekir.",

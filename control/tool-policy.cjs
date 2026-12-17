@@ -181,7 +181,8 @@ function evaluateTool(event, state, policy, platform, options={}) {
   // when the project's plan/claims/gate records are missing. Never asks the user.
   // Madde 4: no research or delegation before installed skills/tools were actually looked at (control/audit.cjs).
   // Runtime hook turns it on (options.discoveryGate); the permission fixtures call evaluate() without it.
-  const discoveryDeny = options.discoveryGate === true ? require("./audit.cjs").discoveryDeny(name, category, state.active.ledger) : null;
+  // It also requires the recorded task scope before anything that acts (madde 3 ve 6).
+  const discoveryDeny = options.discoveryGate === true ? require("./audit.cjs").gate(name, category, input, state.active.ledger, policy.directWrites) : null;
   if (discoveryDeny) return deny(discoveryDeny);
   const stageDeny = require("./stage-gate.cjs").check({ name, input, cwd });
   if (stageDeny) return deny(stageDeny);
