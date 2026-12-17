@@ -27,7 +27,7 @@ Hook'lar her araç çağrısını ve sonucunu kendisi görür; `audit.cjs` bunu 
 - **Madde 7:** Çözülmemiş araç hatası varken "tamamlandı" yazan yanıt geri döner (aynı araç sonradan başarılı çalışırsa hata çözülmüş sayılır).
 - Yanıt sorunu kendisi beyan ederse (`İhlal:` satırında ilgili madde numarasıyla) geçer. Yani çelişki yakalanır, dürüst beyan engellenmez.
 
-- **Madde 3 ve 6 (kapsam):** İşe başlamadan önce `node control/scope.cjs "<kullanıcının istediği iş>"` çalışmadan web araştırması, dosya yazma, komut ve alt ajan reddedilir. Düz okuma komutları ve bu komutun kendisi serbesttir.
+- **Madde 3 ve 6 (kapsam):** İşe başlamadan önce `node tools/scope.cjs "<kullanıcının istediği iş>"` çalışmadan web araştırması, dosya yazma, komut ve alt ajan reddedilir. Düz okuma komutları ve bu komutun kendisi serbesttir.
 - **Madde 5 (maliyet):** Maliyet korumasız her yapay zekâ SDK/API çağrısı (Gemini, OpenAI, ElevenLabs, Replicate, Anthropic) `stage-gate.cjs` tarafından durdurulur; korumalı betikler (`require_no_extra_cost`) geçer.
 - **Madde 7 (sadelik):** 130 kelimeyi aşan veya teknik terim dolu yanıt geri döner (kod blokları ve makbuz satırları sayılmaz; teslim metni `Teslim:` ile başlarsa 4 kat). `İhlal: 7...` ile beyan edilirse geçer.
 - **Madde 10 (platform) sınırı:** Kapsam, keşif, makbuz ve sadelik kapıları Claude ve Codex için çalışır. Antigravity ve Kimi'de aynı Stop/PreToolUse yüzeyi doğrulanmadığı için bu kapılar kapalıdır; temel -go, özel işlem ve maliyet kapıları dört platformda geçerlidir.

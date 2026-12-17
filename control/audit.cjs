@@ -3,7 +3,8 @@
 // A rule receipt tick must agree with this ledger, and some actions are impossible without ledger evidence.
 //
 //   madde 3/6 scope     -> nothing that acts (web, write, shell, delegation) runs before the task scope was
-//                          recorded with `node control/scope.cjs "<kapsam>"`.
+//                          recorded with `node tools/scope.cjs "<kapsam>"` (tools/, NOT control/: a protected
+//                          folder would raise an approval prompt in every new task).
 //   madde 4   discovery -> web research is denied until installed skills/tools were actually looked at
 //                          (a SKILL.md or playbook was read, or tools/capabilities.cjs ran).
 //   madde 6   sources   -> a reply after web research must carry at least one source link.
@@ -15,10 +16,10 @@ const DISCOVERY_PATH = /(?:^|[\\/])(?:SKILL\.md|playbooks[\\/][^\s]*\.md|\.agent
 const READ_TOOLS = new Set(["Read", "Grep", "Glob", "read_file", "view_file", "LS"]);
 const WEB_TOOLS = new Set(["WebSearch", "WebFetch", "search_web", "SearchWeb", "FetchURL"]);
 const SHELLS = new Set(["Bash", "PowerShell", "exec_command", "shell_command", "run_command", "Shell"]);
-const SCOPE_CMD = /^\s*node\s+(?:\.\/)?control[\\/]scope\.cjs\s+(["'])([\s\S]{25,}?)\1\s*$/;
+const SCOPE_CMD = /^\s*node\s+(?:\.\/)?tools[\\/]scope\.cjs\s+(["'])([\s\S]{25,}?)\1\s*$/;
 // Plain read-only commands and the two bootstrap commands are free before the scope exists.
 const FREE_SHELL = /^\s*(?:ls|cat|head|tail|grep|rg|find|pwd|echo|wc|file|stat|which|date|ffprobe|git\s+(?:status|log|diff|show|branch|rev-parse|remote))\b[^;&|<>`$()\n]*$/;
-const FREE_NODE = /^\s*node\s+(?:\.\/)?(?:tools[\\/]capabilities\.cjs|control[\\/]scope\.cjs)\b[^;&|<>`$()\n]*$/;
+const FREE_NODE = /^\s*node\s+(?:\.\/)?(?:tools[\\/](?:capabilities|scope)\.cjs)\b[^;&|<>`$()\n]*$/;
 
 function isDiscovery(name, input = {}) {
   if (READ_TOOLS.has(name)) {
@@ -54,7 +55,7 @@ function newReply(ledger) {
 
 function scopeDeny() {
   return "GenStudio (madde 3 ve 6): işe başlamadan önce kapsamı kaydet. Şunu çalıştır: "
-    + "`node control/scope.cjs \"Kullanıcının istediği iş, tek cümle (en az 25 karakter)\"`; sonra aynı çağrıyı tekrarla. Kullanıcıdan onay isteme.";
+    + "`node tools/scope.cjs \"Kullanıcının istediği iş, tek cümle (en az 25 karakter)\"`; sonra aynı çağrıyı tekrarla. Kullanıcıdan onay isteme.";
 }
 
 // PreToolUse gate (never asks the user: it tells the agent what to do first).
