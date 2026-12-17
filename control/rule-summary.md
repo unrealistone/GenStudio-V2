@@ -1,4 +1,4 @@
-<!-- RULES.md SHA256: 15cef2a8cbec23b09ed81724b75621052c15d56251be0419d63c06ca5a537d2e -->
+<!-- RULES.md SHA256: 91dd8de52623aa3b44b63a39ae1b31fc61587637db56af89e1dbd453d1f7c3d5 -->
 1. GO/-go olmadan araştırma, işlem, taslak/nihai çıktı yok. Onaylı görevde normal araçlar serbest; kapsamı aşma. Özel işlemde tek çağrılık onay; normal işte ikinci widget yok, platform izni korunur; erişimi başta dene.
 2. Başka sohbete izinsiz mesaj yok; hedef/metin onay kartı.
 3. İsteği netleştir; etraflıca düşün, alternatifleri ve bağımlılıkları tart. İstenmeyeni yapma, varsayma.

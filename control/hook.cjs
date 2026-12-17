@@ -252,7 +252,7 @@ try {
     if(/(?:^|[\s(])-onay(?=$|[\s.,!?;:)])/iu.test(String(event.prompt??"")))fs.writeFileSync(onayFile,"{}",{mode:0o600});
     else fs.rmSync(onayFile,{force:true});
   }
-  const receiptIssue=type==="Stop"&&["claude","codex"].includes(platform)&&stopText?([receipt.receiptProblem(stopText,receipt.ruleNumbers(rules)),...audit.stopProblems(stopText,state?.active?.ledger,{long:fs.existsSync(longFile)})].filter(Boolean).join("; ")||null):null;
+  const receiptIssue=type==="Stop"&&["claude","codex"].includes(platform)&&stopText?([...audit.stopProblems(stopText,state?.active?.ledger,{long:fs.existsSync(longFile)})].filter(Boolean).join("; ")||null):null;
   let receiptTries=0;
   try{receiptTries=Number(JSON.parse(fs.readFileSync(receiptFile,"utf8")).count)||0}catch{}
   const receiptBlock=!!receiptIssue&&receiptTries<3;
@@ -329,7 +329,7 @@ try {
       const numbers=receipt.ruleNumbers(rules);
       const reasons=[];
       if(missing)reasons.push("GenStudio: yanıtın son satırı 'Görev durumu: ...' olmalı (kural 7): iş bittiyse 'tamamlandı', bitmediyse 'tamamlanmadı: neden'.");
-      if(receiptBlock)reasons.push("GenStudio (kural 9): her yanıtta 10 maddenin tamamı için kural kontrolü yazılı olmalı; "+receiptIssue+". Gerçekten kontrol et ve son satırdan bir önceki satıra şunu yaz: '"+receipt.example(numbers)+"'. Bir maddeyi ihlal ettiysen ✓ yerine ✗ yaz ve 'İhlal: <hangi kural, nasıl>' satırı ekle; ihlali gizleme.");
+      if(receiptBlock)reasons.push("GenStudio (kural ihlali engellendi): "+receiptIssue+". Yanıtı bu kurala uyacak biçimde yeniden yaz; ihlali açıklayarak geçemezsin.");
       console.log(reasons.length?JSON.stringify({decision:"block",reason:reasons.join(" ")+" Yanıtı bu biçimle bitir; işi tekrar yapma."}):"{}");
     }
   } else if(verdict.context) {

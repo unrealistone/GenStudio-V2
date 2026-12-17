@@ -93,7 +93,7 @@ function stopProblems(message, ledger, options = {}) {
   const out = [];
   const text = String(message ?? "");
   // The reply may also OWN the problem: an "İhlal:" line that names the rule is an honest disclosure.
-  const disclosed = n => new RegExp("(?:^|\\n)[ \\t>*_`]*İhlal\\s*:[^\\n]*\\b" + n + "\\b", "iu").test(text);
+  const disclosed = () => false; // ihlali yazıyla itiraf etmek onu geçirmez: kurala ya uyulur ya yanıt reddedilir
   if (ledger?.web === true && !disclosed(6) && !/https?:\/\/\S+/i.test(text))
     out.push("web araştırması yaptın ama yanıtta kaynak bağlantısı yok (madde 6: kaynakları göster, bulguyu varsayımdan ayır)");
   const claimsDone = /(?:^|\n)Görev durumu:\s*tamamlandı/iu.test(text);
