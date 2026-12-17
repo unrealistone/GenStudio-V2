@@ -18,6 +18,17 @@ Görev durumu: tamamlandı
 
 **Sınır (dürüstçe):** Kapı yalnız makbuzun *biçimini* denetler. Hükümlerin doğru olduğunu bir hook kanıtlayamaz; bir dil modelinin anlamsal uyumu garanti edilemez. Makbuz, modeli her yanıtta 10 maddeyi tek tek geçmeye ve hükmünü kullanıcının göreceği yere yazmaya zorlar; yalan hükmü yakalayan mekanizma değildir. Nesnel olarak denetlenebilenler ayrıca kodla zorlanır: GO (madde 1), özel işlemler (8-9), ücretli çağrılar (madde 5: `tools/cost_guard.py`; `tools/tts_natural.py` Gemini çağrısından önce `require_no_extra_cost` ister, kaydı kullanıcı kendi terminalinde `node control/costs.cjs --confirm-gemini-tts` ile yapar), aşama kapısı (3-7).
 
+## Kanıt defteri (tik kanıtla çelişemez)
+
+Hook'lar her araç çağrısını ve sonucunu kendisi görür; `audit.cjs` bunu görev durumunda tutar. Makbuz kendi kendine beyan değil, bu defterle çapraz denetlenir:
+
+- **Madde 4:** Kurulu skill/araçlar gerçekten taranmadan (SKILL.md veya playbook okunmadan ya da `tools/capabilities.cjs` çalışmadan) web araştırması **yapılamaz**; hook çağrıyı reddeder ve ne yapılacağını söyler.
+- **Madde 6:** Web araştırması yapılan yanıtta kaynak bağlantısı yoksa yanıt geri döner.
+- **Madde 7:** Çözülmemiş araç hatası varken "tamamlandı" yazan yanıt geri döner (aynı araç sonradan başarılı çalışırsa hata çözülmüş sayılır).
+- Yanıt sorunu kendisi beyan ederse (`İhlal:` satırında ilgili madde numarasıyla) geçer. Yani çelişki yakalanır, dürüst beyan engellenmez.
+
+**Hâlâ kodla ölçülemeyenler:** "konu üzerinde gerçekten anlaştık mı", çıktının kalitesi, makbuzdaki geri kalan hükümlerin doğruluğu. Bunun için başka model çalıştıran `type: "prompt"/"agent"` Stop hook'u var, ancak resmî belge bu hook'ların kota/maliyetini söylemiyor; madde 5 gereği maliyet doğrulanmadan varsayılan açılmadı.
+
 ## Görev boyunca tek seferlik repo düzenleme izni
 
 Eskiden `control/` dosyalarına her yazış, her repo dosyası ekleme/silme ve her push ayrı onay penceresi açıyordu. Şimdi görevdeki ilk uygun çağrıda **tek** pencere çıkar ve kapsamı düz Türkçe yazar (`GRANT_REASON`, `tool-policy.cjs`). Çağrı onaylanıp gerçekten çalışırsa (PostToolUse aynı `tool_use_id` ile gelir) görev boyunca şunlar için bir daha sorulmaz:

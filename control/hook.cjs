@@ -11,6 +11,7 @@ const { requestLocalApproval } = require("./approval.cjs");
 const delegationControl=require("./delegation.cjs");
 const nativeEvidence=require("./native-evidence.cjs");
 const receipt=require("./receipt.cjs");
+const audit=require("./audit.cjs");
 const root = path.resolve(__dirname,"..");
 const sessionRoot = require("./repo-root.cjs").sessionRoot(root,fs,path,process.platform==="win32");
 const platform = process.argv[2];
@@ -192,7 +193,7 @@ try {
   }
   // Current branch, only to recognise the plain "git push origin <work branch>" inside the repo grant.
   const workBranch=event.hook_event_name==="PreToolUse"&&state?.active?(()=>{const r=spawnSync("git",["-C",root,"rev-parse","--abbrev-ref","HEAD"],{encoding:"utf8",timeout:2000,windowsHide:true});return r.status===0?r.stdout.trim():""})():"";
-  const verdict=evaluate(event,state,policy,platform,{relaxAfterGo:process.env.GENSTUDIO_STRICT!=="1",environment:process.env,repoRoot:root,workBranch,home:os.homedir(),brain:process.env.GENSTUDIO_BRAIN_PATH,canonical,internalRecipient,verifyReadOnlyScript,repoEntryExists,repoEntryIgnored});
+  const verdict=evaluate(event,state,policy,platform,{relaxAfterGo:process.env.GENSTUDIO_STRICT!=="1",environment:process.env,repoRoot:root,workBranch,discoveryGate:true,home:os.homedir(),brain:process.env.GENSTUDIO_BRAIN_PATH,canonical,internalRecipient,verifyReadOnlyScript,repoEntryExists,repoEntryIgnored});
   if(platform==="antigravity"&&["granted","learn_granted"].includes(verdict.context))grantId=randomId();
   const type=event.hook_event_name;
   const route=approvalRoute(event,verdict,platform);
@@ -219,6 +220,9 @@ try {
   }
   if(type==="PostToolUse"&&Array.isArray(verdict.state?.active?.pendingRepoGrant)&&verdict.state.active.pendingRepoGrant.includes(String(event.tool_use_id)))
     verdict.state={...verdict.state,active:{...verdict.state.active,repoGrant:true,pendingRepoGrant:null}};
+  // Evidence ledger: what the hooks themselves saw (tool results, failures, skill/tool discovery, web use).
+  if(["PostToolUse","PostToolUseFailure"].includes(type)&&verdict.state?.active)verdict.state={...verdict.state,active:{...verdict.state.active,ledger:audit.update(verdict.state.active.ledger,event,type)}};
+  if(type==="UserPromptSubmit"&&verdict.state?.active)verdict.state={...verdict.state,active:{...verdict.state.active,ledger:audit.newReply(verdict.state.active.ledger)}};
   // Keep lastSeen fresh during long tool-only stretches (at most one write a minute).
   const stale=["PreToolUse","PreSkillShellCommand"].includes(type)&&verdict.allow&&verdict.state?.active&&Date.now()-(Number(verdict.state.active.lastSeen)||0)>60000;
   // Rule 9 receipt (control/receipt.cjs) is judged BEFORE the grant is saved: a reply rejected for its
@@ -226,7 +230,8 @@ try {
   // unlike stop_hook_active which would let the model skip the receipt on its second attempt.
   const receiptFile=path.join(dir,"receipt-"+stateKey+".json");
   const stopText=type==="Stop"?String(event.last_assistant_message??"").trim():"";
-  const receiptIssue=type==="Stop"&&["claude","codex"].includes(platform)&&stopText?receipt.receiptProblem(stopText,receipt.ruleNumbers(rules)):null;
+  // Form of the receipt PLUS agreement with the evidence ledger (control/audit.cjs): a tick cannot contradict what the hooks saw.
+  const receiptIssue=type==="Stop"&&["claude","codex"].includes(platform)&&stopText?([receipt.receiptProblem(stopText,receipt.ruleNumbers(rules)),...audit.stopProblems(stopText,state?.active?.ledger)].filter(Boolean).join("; ")||null):null;
   let receiptTries=0;
   try{receiptTries=Number(JSON.parse(fs.readFileSync(receiptFile,"utf8")).count)||0}catch{}
   const receiptBlock=!!receiptIssue&&receiptTries<3;

@@ -1232,6 +1232,8 @@ function tests(evaluate,policy) {
       if(before.status!==2||decision(before)==="ask")return false;
       const go=invoke("UserPromptSubmit",{prompt:"go"});
       if(go.status!==0||!go.output.hookSpecificOutput?.additionalContext?.includes("Görev yetkili"))return false;
+      // Madde 4 gate: research/browser tools need a skill/tool discovery first (control/audit.cjs); record one.
+      invoke("PostToolUse",{tool_name:"Read",tool_input:{file_path:path.join(root,".agents","skills","genstudio-script","SKILL.md")},tool_response:{}});
       const cases=[
         ["Write",{file_path:path.join(home,"out.md")}],
         ["PowerShell",{command:"& ffmpeg -version"}],
@@ -1504,6 +1506,34 @@ function tests(evaluate,policy) {
     send({hook_event_name:"UserPromptSubmit",prompt:"Yeni iş -go"});
     const newTask=asks(write("w9","control/zz_probe.txt"));
     return firstAsks&&beforeApproval&&afterControl&&afterNewFile&&rules&&claude&&hooks&&knowledge&&skills&&outside&&pushMain&&force&&chained&&pushWork&&newTask;
+  });
+  // Evidence ledger (control/audit.cjs): ticks must agree with what the hooks saw; research needs discovery first.
+  run("evidence_ledger_real_hook_process",()=>{
+    const os=require("node:os");const {spawnSync}=require("node:child_process");
+    const home=fs.mkdtempSync(path.join(os.tmpdir(),"gs-ledger-"));
+    const hook=path.join(__dirname,"hook.cjs");
+    const send=e=>spawnSync(process.execPath,[hook,"claude"],{input:JSON.stringify({cwd:root,session_id:"L",...e}),env:{...process.env,HOME:home,USERPROFILE:home},encoding:"utf8"});
+    const denied=r=>r.status===2&&/madde 4/.test(r.stderr);
+    const pre=(id,tool_name,tool_input)=>send({hook_event_name:"PreToolUse",tool_name,tool_use_id:id,tool_input});
+    const post=(id,tool_name,tool_input,type="PostToolUse")=>send({hook_event_name:type,tool_name,tool_use_id:id,tool_input,tool_response:{}});
+    const rc=require("./receipt.cjs").example([1,2,3,4,5,6,7,8,9,10]);
+    const stopBlocked=m=>/"decision":"block"/.test(send({hook_event_name:"Stop",last_assistant_message:m}).stdout);
+    send({hook_event_name:"UserPromptSubmit",prompt:"Bu işi yap -go"});
+    const noDiscovery=denied(pre("a1","WebSearch",{query:"x"}))&&denied(pre("a2","WebFetch",{url:"https://example.com",prompt:"x"}));   // research before discovery: impossible
+    const readOk=pre("a3","Read",{file_path:path.join(root,"README.md")}).status===0;                    // plain reads stay free
+    post("a4","Read",{file_path:path.join(root,".agents","skills","genstudio-script","SKILL.md")});      // a skill was actually read
+    const afterDiscovery=pre("a5","WebSearch",{query:"x"}).status===0;
+    post("a6","WebSearch",{query:"x"});
+    const noSources=stopBlocked("Buldum.\n"+rc+"\nGörev durumu: tamamlandı");                          // web used, no link in the reply
+    send({hook_event_name:"UserPromptSubmit",prompt:"devam"});                                          // next reply: web flag resets
+    post("a7","WebSearch",{query:"x"});
+    const withSources=!stopBlocked("Buldum: https://example.com/a\n"+rc+"\nGörev durumu: tamamlanmadı: sürüyor");   // keeps the task open for the next checks
+    post("a8","Bash",{command:"false"},"PostToolUseFailure");
+    send({hook_event_name:"UserPromptSubmit",prompt:"devam 2"});
+    const failedDone=stopBlocked("Bitti.\n"+rc+"\nGörev durumu: tamamlandı");                          // failure unresolved but "tamamlandı"
+    const honest=!stopBlocked("Bitti.\n"+rc.replace("7✓","7✗")+"\nİhlal: 7. madde, bir araç hatası çözülmedi.\nGörev durumu: tamamlandı");
+    post("a9","Bash",{command:"true"});                                                                 // same tool succeeded later: resolved
+    return noDiscovery&&readOk&&afterDiscovery&&noSources&&withSources&&failedDone&&honest;
   });
   run("tts_cost_guard",()=>{
     const src=fs.readFileSync(path.join(root,"tools","tts_natural.py"),"utf8");

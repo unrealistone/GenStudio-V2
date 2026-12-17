@@ -179,6 +179,10 @@ function evaluateTool(event, state, policy, platform, options={}) {
   }
   // Stage-entry gate (rules 3-7): deny BEFORE paid calls, renders and delivery
   // when the project's plan/claims/gate records are missing. Never asks the user.
+  // Madde 4: no research or delegation before installed skills/tools were actually looked at (control/audit.cjs).
+  // Runtime hook turns it on (options.discoveryGate); the permission fixtures call evaluate() without it.
+  const discoveryDeny = options.discoveryGate === true ? require("./audit.cjs").discoveryDeny(name, category, state.active.ledger) : null;
+  if (discoveryDeny) return deny(discoveryDeny);
   const stageDeny = require("./stage-gate.cjs").check({ name, input, cwd });
   if (stageDeny) return deny(stageDeny);
   const nextActive = noteAttempt(state.active, {...event,tool_name:name,tool_input:input,cwd});
