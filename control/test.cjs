@@ -1440,6 +1440,46 @@ function tests(evaluate,policy) {
     return sessionRoot("/repo/work",mockFs,mockPath)==="/repo"&&sessionRoot("/other",mockFs,mockPath)==="/other";
   });
 
+  // Rule 9 mechanism: a reply may not end without a verdict for every numbered rule.
+  run("receipt_form",()=>{
+    const r=require("./receipt.cjs"),n=r.ruleNumbers(fs.readFileSync(path.join(root,"RULES.md"),"utf8"));
+    const ok="Yaptım.\n"+r.example(n)+"\nGörev durumu: tamamlandı";
+    const swap=s=>r.receiptProblem(s,n);
+    return n.length===10
+      &&swap(ok)===null
+      &&swap("Yaptım.\nGörev durumu: tamamlandı")!==null                                   // no receipt line
+      &&swap("Kural kontrolü: 1✓ 2✓ 3✓ 4✓ 5✓ 6✓ 7✓ 8✓ 9✓")!==null                          // rule 10 missing
+      &&swap("Kural kontrolü: 1✓ 2✓ 3✓ 4✓ 5✓ 6✓ 7✓ 8✓ 9✓ 10✓ 10✓")!==null                  // duplicate
+      &&swap("Kural kontrolü: 1✓ 2✓ 3✓ 4✓ 5✓ 6✓ 7✓ 8✓ 9✓ 10✓ 11✓")!==null                  // unknown rule
+      &&swap(r.example(n).replace("5✓","5✗"))!==null                                       // ✗ without explanation
+      &&swap(r.example(n).replace("5✓","5✗")+"\nİhlal: 5. madde, ücret doğrulanmadan API çağırdım.")===null
+      &&swap("**Kural kontrolü:** 1✓ 2✓ 3✓ 4✓ 5✓ 6✓ 7✓ 8✓ 9✓ 10✓")===null                  // markdown bold is fine
+      &&r.receiptProblem("x",[])===null;                                                   // unparsable rules never block
+  });
+  run("receipt_real_hook_process",()=>{
+    const os=require("node:os");const {spawnSync}=require("node:child_process");
+    const home=fs.mkdtempSync(path.join(os.tmpdir(),"gs-receipt-"));
+    const hook=path.join(__dirname,"hook.cjs");
+    const send=e=>spawnSync(process.execPath,[hook,"claude"],{input:JSON.stringify({cwd:root,session_id:"R",...e}),env:{...process.env,HOME:home,USERPROFILE:home},encoding:"utf8"});
+    send({hook_event_name:"UserPromptSubmit",prompt:"Bu işi yap -go"});
+    const blocked=m=>/"decision":"block"/.test(send({hook_event_name:"Stop",last_assistant_message:m}).stdout);
+    const n=[1,2,3,4,5,6,7,8,9,10],good="Tamam.\n"+require("./receipt.cjs").example(n)+"\nGörev durumu: tamamlandı";
+    const readOk=()=>send({hook_event_name:"PreToolUse",tool_name:"Read",tool_use_id:"r"+Math.random(),tool_input:{file_path:path.join(root,"README.md")}}).status===0;
+    const noReceipt=blocked("Tamam.\nGörev durumu: tamamlandı");                      // rejected ...
+    const grantKept=readOk();                                                           // ... and the rejected reply did NOT close the task
+    const noStatus=blocked("Tamam.\n"+require("./receipt.cjs").example(n));           // receipt ok, closing status line missing
+    const accepted=!blocked(good);                                                      // complete reply passes
+    // The model cannot skip the receipt by retrying (stop_hook_active), but the loop is bounded: 3 blocks, then through.
+    send({hook_event_name:"UserPromptSubmit",prompt:"Yeni iş -go"});
+    const stubborn=[1,2,3].every(()=>blocked("Tamam.\nGörev durumu: tamamlandı"))&&!blocked("Tamam.\nGörev durumu: tamamlandı");
+    return noReceipt&&grantKept&&noStatus&&accepted&&stubborn;
+  });
+  run("tts_cost_guard",()=>{
+    const src=fs.readFileSync(path.join(root,"tools","tts_natural.py"),"utf8");
+    return /require_no_extra_cost\("gemini-api",\s*model\)/.test(src)
+      &&src.indexOf("require_no_extra_cost(\"gemini-api\"")<src.indexOf("genai.Client");                 // guard runs before any API client exists
+  });
+
   run("coverage",()=>Object.keys(policy.rules).length===10&&Object.values(policy.rules).every(r=>(r.tests??[]).every(t=>out.includes(t))));
   return out;
 }

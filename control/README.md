@@ -2,6 +2,22 @@
 
 Tek genel kural kaynağı `RULES.md` dosyasıdır. 10 maddenin tam metni değiştirilmez. `CLAUDE.md` tam metni içe aktarır; `AGENTS.md` aynı metni içerir. Oturum başlangıcında tam kurallar yüklenir, her kullanıcı turunda kısa kural hatırlatması ve yetki durumu iletilir. Ajan her yanıt ve işlem öncesi kuralların tamamını kendi içinde kontrol eder. Dil modelinin anlamsal uyumu bir hook ile matematiksel olarak garanti edilemez.
 
+## Kural makbuzu (madde 9 mekanizması)
+
+Her yanıt, bitmeden önce 10 maddenin **her biri için** yazılı bir hüküm taşır; Stop hook'u (`hook.cjs` + `receipt.cjs`) bunu zorlar:
+
+```
+Kural kontrolü: 1✓ 2✓ 3✓ 4✓ 5✓ 6✓ 7✓ 8✓ 9✓ 10✓
+Görev durumu: tamamlandı
+```
+
+- Madde numaraları `RULES.md` başlıklarından okunur; kural eklenirse makbuz da uzar.
+- Eksik, tekrar eden veya bilinmeyen madde ya da makbuz satırının yokluğu yanıtı geri çevirir. Bir madde ✗ ise `İhlal: <hangi kural, nasıl>` satırı gerekir; ihlal gizlenemez, açıkça beyan edilir.
+- Reddedilen yanıt görev yetkisini kapatmaz. Yeniden deneme oturum başına 3 ile sınırlıdır (sonsuz döngü yok); `stop_hook_active` ile makbuz atlanamaz.
+- Kapsam: Claude ve Codex Stop hook'u. Antigravity ve Kimi'de Stop çıktısı bu biçimi zorlamaz (mevcut "Görev durumu" satırıyla aynı sınır).
+
+**Sınır (dürüstçe):** Kapı yalnız makbuzun *biçimini* denetler. Hükümlerin doğru olduğunu bir hook kanıtlayamaz; bir dil modelinin anlamsal uyumu garanti edilemez. Makbuz, modeli her yanıtta 10 maddeyi tek tek geçmeye ve hükmünü kullanıcının göreceği yere yazmaya zorlar; yalan hükmü yakalayan mekanizma değildir. Nesnel olarak denetlenebilenler ayrıca kodla zorlanır: GO (madde 1), özel işlemler (8-9), ücretli çağrılar (madde 5: `tools/cost_guard.py`; `tools/tts_natural.py` Gemini çağrısından önce `require_no_extra_cost` ister, kaydı kullanıcı kendi terminalinde `node control/costs.cjs --confirm-gemini-tts` ile yapar), aşama kapısı (3-7).
+
 ## Yetki ve normal çalışma
 
 - Kullanıcıyla görev netleşmeden ve GO/-go gelmeden işlem yapılmaz. GO/-go anlaşılan görevi, normal araştırmayı, araç kullanımını ve alt görevleri yetkilendirir. Teknik araç etiketi gerekmez. Normal araç, skill, MCP, üretim motoru, kodlama yöntemi veya model değişimi yeni izin değildir.

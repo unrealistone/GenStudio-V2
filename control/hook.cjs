@@ -10,6 +10,7 @@ const { buildPromptOutput, buildSessionContext } = require("./reminder.cjs");
 const { requestLocalApproval } = require("./approval.cjs");
 const delegationControl=require("./delegation.cjs");
 const nativeEvidence=require("./native-evidence.cjs");
+const receipt=require("./receipt.cjs");
 const root = path.resolve(__dirname,"..");
 const sessionRoot = require("./repo-root.cjs").sessionRoot(root,fs,path,process.platform==="win32");
 const platform = process.argv[2];
@@ -213,7 +214,18 @@ try {
   }
   // Keep lastSeen fresh during long tool-only stretches (at most one write a minute).
   const stale=["PreToolUse","PreSkillShellCommand"].includes(type)&&verdict.allow&&verdict.state?.active&&Date.now()-(Number(verdict.state.active.lastSeen)||0)>60000;
-  if(["SessionStart","UserPromptSubmit","Stop","Interrupt","StopFailure","SessionEnd","SubagentStart","SubagentStop"].includes(type)||(["PreToolUse","PostToolUse","PostToolUseFailure"].includes(type)&&verdict.allow&&verdict.state&&verdict.state!==state)||stale){
+  // Rule 9 receipt (control/receipt.cjs) is judged BEFORE the grant is saved: a reply rejected for its
+  // receipt must not close the task. Retries are counted per session and bounded (never an endless loop),
+  // unlike stop_hook_active which would let the model skip the receipt on its second attempt.
+  const receiptFile=path.join(dir,"receipt-"+stateKey+".json");
+  const stopText=type==="Stop"?String(event.last_assistant_message??"").trim():"";
+  const receiptIssue=type==="Stop"&&["claude","codex"].includes(platform)&&stopText?receipt.receiptProblem(stopText,receipt.ruleNumbers(rules)):null;
+  let receiptTries=0;
+  try{receiptTries=Number(JSON.parse(fs.readFileSync(receiptFile,"utf8")).count)||0}catch{}
+  const receiptBlock=!!receiptIssue&&receiptTries<3;
+  if(receiptBlock)fs.writeFileSync(receiptFile,JSON.stringify({count:receiptTries+1}),{mode:0o600});
+  else if(type==="UserPromptSubmit"||type==="Stop")fs.rmSync(receiptFile,{force:true});
+  if((!receiptBlock&&["SessionStart","UserPromptSubmit","Stop","Interrupt","StopFailure","SessionEnd","SubagentStart","SubagentStop"].includes(type))||(["PreToolUse","PostToolUse","PostToolUseFailure"].includes(type)&&verdict.allow&&verdict.state&&verdict.state!==state)||stale){
     if(!verdict.state.active)grantId=null;
     save(verdict.state);
   }
@@ -279,7 +291,14 @@ try {
     const unmet=verdict.context==="unverified"?(verdict.state?.active?.unmet??[]):[];
     const missing=["claude","codex"].includes(platform)&&state?.active&&event.stop_hook_active!==true&&msg&&!/(?:^|\n)Görev durumu:[^\n]*\s*$/i.test(msg);
     if(platform==="claude"&&unmet.length&&event.stop_hook_active!==true)console.log(JSON.stringify({decision:"block",reason:"GenStudio (kural 7): 'tamamlandı' reddedildi, eksik doğrulama:\n- "+unmet.join("\n- ")+"\nEksikleri gerçekten yap ya da son satırı 'Görev durumu: tamamlanmadı: neden' yap. Yetki bir sonraki 'tamamlandı' ile yine kapanır."}));
-    else console.log(missing?JSON.stringify({decision:"block",reason:"GenStudio: yanıtın son satırı 'Görev durumu: ...' olmalı (kural 7): iş bittiyse 'tamamlandı', bitmediyse 'tamamlanmadı: neden'. Yanıtı bu satırla bitir; işi tekrar yapma."}):"{}");
+    else {
+      // Rule 9 mechanism: every reply carries a verdict for EACH numbered rule (control/receipt.cjs).
+      const numbers=receipt.ruleNumbers(rules);
+      const reasons=[];
+      if(missing)reasons.push("GenStudio: yanıtın son satırı 'Görev durumu: ...' olmalı (kural 7): iş bittiyse 'tamamlandı', bitmediyse 'tamamlanmadı: neden'.");
+      if(receiptBlock)reasons.push("GenStudio (kural 9): her yanıtta 10 maddenin tamamı için kural kontrolü yazılı olmalı; "+receiptIssue+". Gerçekten kontrol et ve son satırdan bir önceki satıra şunu yaz: '"+receipt.example(numbers)+"'. Bir maddeyi ihlal ettiysen ✓ yerine ✗ yaz ve 'İhlal: <hangi kural, nasıl>' satırı ekle; ihlali gizleme.");
+      console.log(reasons.length?JSON.stringify({decision:"block",reason:reasons.join(" ")+" Yanıtı bu biçimle bitir; işi tekrar yapma."}):"{}");
+    }
   } else if(verdict.context) {
     console.log(JSON.stringify(buildPromptOutput(platform,verdict.context,policy,rules,summaryText,inventory)));
   }
