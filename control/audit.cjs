@@ -89,7 +89,7 @@ function plainText(text) {
 }
 
 // Stop: problems visible in the ledger or in the reply's form that the reply must deal with (empty = none).
-function stopProblems(message, ledger) {
+function stopProblems(message, ledger, options = {}) {
   const out = [];
   const text = String(message ?? "");
   // The reply may also OWN the problem: an "İhlal:" line that names the rule is an honest disclosure.
@@ -103,7 +103,8 @@ function stopProblems(message, ledger) {
     const plain = plainText(text);
     const words = (plain.match(/[\p{L}\p{N}'’-]+/gu) ?? []).length;
     const limit = /(?:^|\n)Teslim:/u.test(text) ? MAX_WORDS * 4 : MAX_WORDS;
-    if (words > limit)
+    // "-uzun" in the user's message lifts the length limit for that reply (like -go it is the user's own command).
+    if (words > limit && options.long !== true)
       out.push("yanıt çok uzun (" + words + " kelime, en fazla " + limit + ") (madde 7: basit ve gerektiği kadar kısa anlat). Kısalt; teslim edilen metin/senaryo ise yanıtı 'Teslim:' satırıyla başlat");
     const lower = plain.toLowerCase();
     const found = JARGON.filter(t => lower.includes(t));

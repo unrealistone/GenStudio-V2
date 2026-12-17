@@ -231,7 +231,13 @@ try {
   const receiptFile=path.join(dir,"receipt-"+stateKey+".json");
   const stopText=type==="Stop"?String(event.last_assistant_message??"").trim():"";
   // Form of the receipt PLUS agreement with the evidence ledger (control/audit.cjs): a tick cannot contradict what the hooks saw.
-  const receiptIssue=type==="Stop"&&["claude","codex"].includes(platform)&&stopText?([receipt.receiptProblem(stopText,receipt.ruleNumbers(rules)),...audit.stopProblems(stopText,state?.active?.ledger)].filter(Boolean).join("; ")||null):null;
+  // "-uzun" (a standalone word in the user's message, like -go) lifts the reply length limit for that one reply.
+  const longFile=path.join(dir,"long-"+stateKey+".json");
+  if(type==="UserPromptSubmit"){
+    if(/(?:^|[\s(])-uzun(?=$|[\s.,!?;:)])/iu.test(String(event.prompt??"")))fs.writeFileSync(longFile,"{}",{mode:0o600});
+    else fs.rmSync(longFile,{force:true});
+  }
+  const receiptIssue=type==="Stop"&&["claude","codex"].includes(platform)&&stopText?([receipt.receiptProblem(stopText,receipt.ruleNumbers(rules)),...audit.stopProblems(stopText,state?.active?.ledger,{long:fs.existsSync(longFile)})].filter(Boolean).join("; ")||null):null;
   let receiptTries=0;
   try{receiptTries=Number(JSON.parse(fs.readFileSync(receiptFile,"utf8")).count)||0}catch{}
   const receiptBlock=!!receiptIssue&&receiptTries<3;

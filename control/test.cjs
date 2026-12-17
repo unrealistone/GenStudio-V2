@@ -1564,6 +1564,14 @@ function tests(evaluate,policy) {
       &&a.stopProblems("```\n"+words(400)+"\n```\nTamam."+tail,{}).length===0           // code blocks are not counted
       &&a.stopProblems(words(200)+"\nİhlal: 7. madde, uzun yazdım."+tail,{}).length===0;// honest disclosure passes
   });
+  run("long_command_lifts_length_limit",()=>{
+    const a=require("./audit.cjs"),tail="\nKural kontrolü: 1✓ 2✓ 3✓ 4✓ 5✓ 6✓ 7✓ 8✓ 9✓ 10✓\nGörev durumu: tamamlandı";
+    const long=Array.from({length:300},(_,i)=>"kelime"+i).join(" ")+tail;
+    const src=fs.readFileSync(path.join(root,"control","hook.cjs"),"utf8");
+    return a.stopProblems(long,{}).length===1
+      &&a.stopProblems(long,{},{long:true}).length===0
+      &&/-uzun/.test(src)&&/long:fs\.existsSync\(longFile\)/.test(src);
+  });
   run("tts_cost_guard",()=>{
     const src=fs.readFileSync(path.join(root,"tools","tts_natural.py"),"utf8");
     return /require_no_extra_cost\("gemini-api",\s*model\)/.test(src)
