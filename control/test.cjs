@@ -69,7 +69,7 @@ function tests(evaluate,policy) {
     const options={repoRoot:root,relaxAfterGo:true,repoEntryExists:p=>!p.endsWith("/new.txt")};
     const event=(tool_name,tool_input)=>evt("PreToolUse",{turn_id:"t1",cwd:root,tool_name,tool_input});
     const decide=e=>evaluate(e,state,policy,platform,options);
-    for(const spec of ["*** Add File: control/new.txt\n+x","*** Delete File: README.md","*** Update File: README.md\n*** Move to: ../renamed.md"]){
+    for(const spec of ["*** Add File: .github/new.txt\n+x","*** Delete File: README.md","*** Update File: README.md\n*** Move to: ../renamed.md"]){
       const call=event("apply_patch",{patch:spec});
       const verdict=decide(call);
       if(verdict.allow||!verdict.repoEntryChange||!approvalRoute(call,verdict,platform))return false;
@@ -1460,6 +1460,8 @@ function tests(evaluate,policy) {
       &&swap(r.example(n).replace("5✓","5✗"))!==null                                       // ✗ without explanation
       &&swap(r.example(n).replace("5✓","5✗")+"\nİhlal: 5. madde, ücret doğrulanmadan API çağırdım.")===null
       &&swap("**Kural kontrolü:** 1✓ 2✓ 3✓ 4✓ 5✓ 6✓ 7✓ 8✓ 9✓ 10✓")===null                  // markdown bold is fine
+      &&swap("Kuralı çiğnedim, kusura bakma.\n"+r.example(n))!==null                       // itiraf varken hepsi ✓ olamaz
+      &&swap("Kuralı çiğnedim.\n"+r.example(n).replace("5✓","5✗")+"\nİhlal: 5. madde, ücret doğrulanmadan API çağırdım.")===null
       &&r.receiptProblem("x",[])===null;                                                   // unparsable rules never block
   });
   run("receipt_real_hook_process",()=>{
@@ -1471,14 +1473,16 @@ function tests(evaluate,policy) {
     const blocked=m=>/"decision":"block"/.test(send({hook_event_name:"Stop",last_assistant_message:m}).stdout);
     const n=[1,2,3,4,5,6,7,8,9,10],good="Tamam.\n"+require("./receipt.cjs").example(n)+"\nGörev durumu: tamamlandı";
     const readOk=()=>send({hook_event_name:"PreToolUse",tool_name:"Read",tool_use_id:"r"+Math.random(),tool_input:{file_path:path.join(root,"README.md")}}).status===0;
-    const noReceipt=blocked("Tamam.\nGörev durumu: tamamlandı");                      // rejected ...
+    // 2026-12-17: makbuz satırı artık yazılmaz. Kural ihlali (çok uzun yanıt) yazıyla itiraf edilse bile geçmez.
+    const longMsg="kelime ".repeat(200)+"\nGörev durumu: tamamlandı";
+    const violation=blocked(longMsg)&&blocked(longMsg+"\nİhlal: 7. madde, uzun yazdım.");  // ihlal engellenir, itiraf kurtarmaz
     const grantKept=readOk();                                                           // ... and the rejected reply did NOT close the task
-    const noStatus=blocked("Tamam.\n"+require("./receipt.cjs").example(n));           // receipt ok, closing status line missing
-    const accepted=!blocked(good);                                                      // complete reply passes
-    // The model cannot skip the receipt by retrying (stop_hook_active), but the loop is bounded: 3 blocks, then through.
+    const noStatus=blocked("Tamam.");                                                   // closing status line missing
+    const noReceipt=!blocked("Tamam.\nGörev durumu: tamamlandı");                     // makbuz istenmiyor
+    const accepted=!blocked(good);
     send({hook_event_name:"UserPromptSubmit",prompt:"Yeni iş -go"});
-    const stubborn=[1,2,3].every(()=>blocked("Tamam.\nGörev durumu: tamamlandı"))&&!blocked("Tamam.\nGörev durumu: tamamlandı");
-    return noReceipt&&grantKept&&noStatus&&accepted&&stubborn;
+    const stubborn=[1,2,3].every(()=>blocked(longMsg))&&!blocked(longMsg);
+    return noReceipt&&violation&&grantKept&&noStatus&&accepted&&stubborn;
   });
   // One approval per task for repo editing (control/ + commit + push to the work branch), not one per file.
   run("repo_grant_one_approval_per_task",()=>{
@@ -1494,6 +1498,10 @@ function tests(evaluate,policy) {
     const branch=spawnSync("git",["-C",root,"rev-parse","--abbrev-ref","HEAD"],{encoding:"utf8"}).stdout.trim();
     send({hook_event_name:"UserPromptSubmit",prompt:"Bu işi yap -go"});
     send({hook_event_name:"PostToolUse",tool_name:"Bash",tool_input:{command:'node tools/scope.cjs "Test için kapsam kaydı, en az yirmi beş karakter"'},tool_response:{}}); // madde 3/6: kapsam kaydı
+    // Kilit: kural/denetim/maliyet dosyalarının kapısını yalnız kullanıcının -repo komutu açar.
+    const lockedBefore=asks(write("lk1","control/zz_probe.txt"))&&asks(write("lk2","RULES.md"))&&asks(write("lk2b","tools/cost_guard.py"))&&!asks(write("lk3","tools/zz_probe.txt"));
+    send({hook_event_name:"UserPromptSubmit",prompt:"-repo devam"});
+    const openedByUser=!asks(write("lk4","control/zz_probe.txt"));
     const firstAsks=!asks(write("w1","control/zz_probe.txt"))&&write("w1b","control/zz_probe.txt").status===0; // repo içi: sormadan serbest
     const beforeApproval=true;
     const afterControl=!asks(write("w3","control/zz_probe2.txt"));                          // no more asking for control/
@@ -1510,7 +1518,7 @@ function tests(evaluate,policy) {
     // A new task starts without the grant.
     send({hook_event_name:"Stop",last_assistant_message:"Bitti.\n"+require("./receipt.cjs").example([1,2,3,4,5,6,7,8,9,10])+"\nGörev durumu: tamamlandı"});
     send({hook_event_name:"UserPromptSubmit",prompt:"Yeni iş -go"});
-    const newTask=!asks(write("w9","control/zz_probe.txt"))&&!widget(write("w9b","control/zz_probe.txt")); // yeni görevde de sormadan
+    const newTask=!asks(write("w9","tools/zz_probe.txt"))&&!widget(write("w9b","tools/zz_probe.txt"))&&asks(write("w9c","control/zz_probe.txt")); // yeni görevde -repo yoksa kural/denetim dosyaları yine kilitli
     // -onay: kullanıcının kendi komutu; o mesajdaki repo dışı çağrı geçer, sonraki mesajda yine geçmez. Ekran hiç yok.
     const outsideCall=()=>pre("o1","Write",{file_path:path.join(home,".claude","settings.json"),content:"x"});
     const noOnay=asks(outsideCall());
@@ -1519,7 +1527,7 @@ function tests(evaluate,policy) {
     send({hook_event_name:"UserPromptSubmit",prompt:"devam"});
     const onayGone=asks(outsideCall());
     const noWidgetAnywhere=![write("x1","RULES.md"),outsideCall(),pre("x2","Bash",{command:"git push --force origin "+branch}),pre("x3","mcp__unknown__get_project",{})].some(widget);
-    return firstAsks&&beforeApproval&&afterControl&&afterNewFile&&rules&&claude&&hooks&&knowledge&&skills&&outside&&pushMain&&force&&chained&&pushWork&&newTask&&noOnay&&withOnay&&onayGone&&noWidgetAnywhere;
+    return lockedBefore&&openedByUser&&firstAsks&&beforeApproval&&afterControl&&afterNewFile&&rules&&claude&&hooks&&knowledge&&skills&&outside&&pushMain&&force&&chained&&pushWork&&newTask&&noOnay&&withOnay&&onayGone&&noWidgetAnywhere;
   });
   // Evidence ledger (control/audit.cjs): ticks must agree with what the hooks saw; research needs discovery first.
   run("evidence_ledger_real_hook_process",()=>{
@@ -1551,7 +1559,7 @@ function tests(evaluate,policy) {
     post("a8","Bash",{command:"false"},"PostToolUseFailure");
     send({hook_event_name:"UserPromptSubmit",prompt:"devam 2"});
     const failedDone=stopBlocked("Bitti.\n"+rc+"\nGörev durumu: tamamlandı");                          // failure unresolved but "tamamlandı"
-    const honest=!stopBlocked("Bitti.\n"+rc.replace("7✓","7✗")+"\nİhlal: 7. madde, bir araç hatası çözülmedi.\nGörev durumu: tamamlandı");
+    const honest=stopBlocked("Bitti.\n"+rc.replace("7✓","7✗")+"\nİhlal: 7. madde, bir araç hatası çözülmedi.\nGörev durumu: tamamlandı"); // itiraf kurtarmaz
     post("a9","Bash",{command:"true"});                                                                 // same tool succeeded later: resolved
     return noDiscovery&&readOk&&afterDiscovery&&noSources&&withSources&&failedDone&&honest;
   });
@@ -1575,7 +1583,7 @@ function tests(evaluate,policy) {
       &&a.stopProblems("Teslim:\n"+words(300)+tail,{}).length===0                       // delivered script may be long
       &&a.stopProblems("Hook ve ledger ile json yazdım."+tail,{}).length===1            // jargon
       &&a.stopProblems("```\n"+words(400)+"\n```\nTamam."+tail,{}).length===0           // code blocks are not counted
-      &&a.stopProblems(words(200)+"\nİhlal: 7. madde, uzun yazdım."+tail,{}).length===0;// honest disclosure passes
+      &&a.stopProblems(words(200)+"\nİhlal: 7. madde, uzun yazdım."+tail,{}).length>0;// itiraf ihlali kurtarmaz
   });
   run("long_command_lifts_length_limit",()=>{
     const a=require("./audit.cjs"),tail="\nKural kontrolü: 1✓ 2✓ 3✓ 4✓ 5✓ 6✓ 7✓ 8✓ 9✓ 10✓\nGörev durumu: tamamlandı";

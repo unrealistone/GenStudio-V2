@@ -76,3 +76,9 @@ Bu kurallar ana ajan, alt ajan ve diğer modeller için ortaktır. Her video tü
 - GenStudio herhangi bir yapay zekâ modeline, sağlayıcısına veya ajan platformuna bağımlı olmayacak şekilde tasarlanır. Claude Code, Codex, Antigravity, Kimi ve gelecekte kullanılabilecek diğer sistemler zorunlu veya ayrıcalıklı değildir.
 - Genel kurallar, yetenekler, video türlerine özel yöntemler ve üretim altyapısı ortak tutulur. Modele veya platforma özgü bağlantı ve uyumluluk dosyaları ayrı tutulur; ortak kuralların yerine geçmez.
 - Model veya platform değiştiğinde sistemin tamamını yeniden kurmayı gerektiren bağımlılıklar oluşturma. Bir platformun desteklemediği işlevleri veya kural uygulama mekanizmalarını açıkça belirt; uyumluluğu doğrulamadan varmış gibi gösterme.
+
+## Uygulama garantisi (2026-12-17)
+- Yukarıdaki 10 madde aynen geçerlidir; bu bölüm yalnız nasıl zorlandığını yazar, maddeleri değiştirmez.
+- Kancalar makine tarafında zorlar: -go yoksa işlem yok, kapsam kaydı yoksa işlem yok, ücretli çağrı doğrulanmadan yok, kalıcı kayıt ve kural/denetim dosyası değişikliği kullanıcının komutu olmadan yok (-repo), uzak depoya gönderimde dal denetimi var.
+- Yanıt kuralları (kaynak bağlantısı, kısalık, sadelik, durum satırı) yanıt bitmeden denetlenir; kural dışı yanıt reddedilir ve yeniden yazılır. İhlali yanıtta itiraf etmek onu geçirmez. Kural kontrolü satırı artık yazılmaz.
+- Makineyle denetlenemeyen maddeler (doğru anlama, yalnız istenen işi yapma, doğruluk) için ayrı bir denetleyici model kullanılabilir; maliyeti doğrulanıp kullanıcı onaylamadan açılmaz (madde 5).

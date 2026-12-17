@@ -230,7 +230,8 @@ try {
     verdict.state={...verdict.state,active:{...verdict.state.active,repoGrant:true,pendingRepoGrant:null}};
   // Evidence ledger: what the hooks themselves saw (tool results, failures, skill/tool discovery, web use).
   if(["PostToolUse","PostToolUseFailure"].includes(type)&&verdict.state?.active)verdict.state={...verdict.state,active:{...verdict.state.active,ledger:audit.update(verdict.state.active.ledger,event,type)}};
-  if(type==="UserPromptSubmit"&&verdict.state?.active)verdict.state={...verdict.state,active:{...verdict.state.active,ledger:audit.newReply(verdict.state.active.ledger)}};
+  // Kullanıcının bu görevdeki kendi sözleri (kural/maliyet dosyası kilidi bunlara bakar; model bunu yazamaz).
+  if(type==="UserPromptSubmit"&&verdict.state?.active)verdict.state={...verdict.state,active:{...verdict.state.active,ledger:audit.newReply(verdict.state.active.ledger),userText:((verdict.state.active.userText?verdict.state.active.userText+"\n":"")+String(event.prompt??"")).slice(-8000)}};
   // Keep lastSeen fresh during long tool-only stretches (at most one write a minute).
   const stale=["PreToolUse","PreSkillShellCommand"].includes(type)&&verdict.allow&&verdict.state?.active&&Date.now()-(Number(verdict.state.active.lastSeen)||0)>60000;
   // Rule 9 receipt (control/receipt.cjs) is judged BEFORE the grant is saved: a reply rejected for its
@@ -251,7 +252,7 @@ try {
     if(/(?:^|[\s(])-onay(?=$|[\s.,!?;:)])/iu.test(String(event.prompt??"")))fs.writeFileSync(onayFile,"{}",{mode:0o600});
     else fs.rmSync(onayFile,{force:true});
   }
-  const receiptIssue=type==="Stop"&&["claude","codex"].includes(platform)&&stopText?([receipt.receiptProblem(stopText,receipt.ruleNumbers(rules)),...audit.stopProblems(stopText,state?.active?.ledger,{long:fs.existsSync(longFile)})].filter(Boolean).join("; ")||null):null;
+  const receiptIssue=type==="Stop"&&["claude","codex"].includes(platform)&&stopText?([...audit.stopProblems(stopText,state?.active?.ledger,{long:fs.existsSync(longFile)})].filter(Boolean).join("; ")||null):null;
   let receiptTries=0;
   try{receiptTries=Number(JSON.parse(fs.readFileSync(receiptFile,"utf8")).count)||0}catch{}
   const receiptBlock=!!receiptIssue&&receiptTries<3;
@@ -328,7 +329,7 @@ try {
       const numbers=receipt.ruleNumbers(rules);
       const reasons=[];
       if(missing)reasons.push("GenStudio: yanıtın son satırı 'Görev durumu: ...' olmalı (kural 7): iş bittiyse 'tamamlandı', bitmediyse 'tamamlanmadı: neden'.");
-      if(receiptBlock)reasons.push("GenStudio (kural 9): her yanıtta 10 maddenin tamamı için kural kontrolü yazılı olmalı; "+receiptIssue+". Gerçekten kontrol et ve son satırdan bir önceki satıra şunu yaz: '"+receipt.example(numbers)+"'. Bir maddeyi ihlal ettiysen ✓ yerine ✗ yaz ve 'İhlal: <hangi kural, nasıl>' satırı ekle; ihlali gizleme.");
+      if(receiptBlock)reasons.push("GenStudio (kural ihlali engellendi): "+receiptIssue+". Yanıtı bu kurala uyacak biçimde yeniden yaz; ihlali açıklayarak geçemezsin.");
       console.log(reasons.length?JSON.stringify({decision:"block",reason:reasons.join(" ")+" Yanıtı bu biçimle bitir; işi tekrar yapma."}):"{}");
     }
   } else if(verdict.context) {

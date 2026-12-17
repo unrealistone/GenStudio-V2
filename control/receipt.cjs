@@ -13,6 +13,8 @@
 const RECEIPT_LINE = /^[ \t>*_`]*Kural kontrolü\s*:(.*)$/gimu;
 const VIOLATION_LINE = /^[ \t>*_`]*İhlal\s*:(.*)$/imu;
 
+const ADMISSION = /(?:çiğnedim|çiğnedik|çiğnemişim|ihlal\s+ettim|ihlal\s+yaptım|ihlal\s+etmişim|kuralı\s+ihlal|kurala\s+uymadım|kurallara\s+uymadım|uydurdum|izinsiz\s+ekledim|kendiliğimden\s+ekledim)/iu;
+
 function ruleNumbers(rulesText) {
   return [...String(rulesText).replace(/\r\n/g, "\n").matchAll(/^## (\d+)\. /gm)].map(m => Number(m[1]));
 }
@@ -38,6 +40,11 @@ function receiptProblem(message, numbers) {
   const extra = [...verdicts.keys()].filter(n => !numbers.includes(n));
   if (extra.length) return "'Kural kontrolü:' satırında RULES.md'de olmayan madde: " + extra.join(", ");
   const failed = numbers.filter(n => verdicts.get(n) === false);
+  // Itiraf kilidi: yanıt metni kendi ihlalini itiraf ediyorsa makbuzda en az bir ✗ olmak zorunda.
+  // (Yalan ✓ ile itirafı yan yana yazmak mekanik olarak engellenir.)
+  const prose = String(message).replace(RECEIPT_LINE, "").replace(VIOLATION_LINE, "");
+  if (!failed.length && ADMISSION.test(prose))
+    return "yanıtta kendi ihlalini itiraf ediyorsun ama makbuzda hiç ✗ yok; ihlal ettiğin maddeye ✗ yaz ve 'İhlal:' satırı ekle";
   if (failed.length) {
     const why = VIOLATION_LINE.exec(message);
     if (!why || why[1].trim().length < 15)
