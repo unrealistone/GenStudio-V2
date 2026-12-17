@@ -22,12 +22,12 @@ Görev durumu: tamamlandı
 
 Eskiden `control/` dosyalarına her yazış, her repo dosyası ekleme/silme ve her push ayrı onay penceresi açıyordu. Şimdi görevdeki ilk uygun çağrıda **tek** pencere çıkar ve kapsamı düz Türkçe yazar (`GRANT_REASON`, `tool-policy.cjs`). Çağrı onaylanıp gerçekten çalışırsa (PostToolUse aynı `tool_use_id` ile gelir) görev boyunca şunlar için bir daha sorulmaz:
 
-- Repodaki dosyaları ekleme, silme, taşıma ve düzenleme; `control/` dahil.
+- Repo **içindeki her dosya**: ekleme, silme, taşıma, düzenleme. Kural metinleri (`RULES.md`, `CLAUDE.md`, `AGENTS.md`), hook ve ajan ayarları (`.claude`, `.codex`), `control/`, `.github`, kalıcı bilgi (brands, playbooks, knowledge, skill) dahil.
 - Commit ve yalnız `git push [-u] origin <çalışma dalı>` biçimindeki push (zincirleme, force, refspec yok; `main`/`master` hariç).
 
-**Hariç, yine ayrı onay ister:** `RULES.md`, `CLAUDE.md`, `AGENTS.md`; `.claude`, `.codex`, `.agents/hooks.json` gibi hook ve ajan ayarları; `.git`; `.github`; kalıcı bilgi (brands, playbooks, knowledge, skill; madde 8); başka dal ve force push; gizli dosyalar; ücretli işlem (madde 5); başka sohbete mesaj (madde 2). İzin görev tamamlanınca veya iptal edilince kapanır, yeni göreve taşınmaz. Reddedilen veya hiç çalışmayan çağrı izni açmaz.
+**Repo dışı, yine ayrı onay ister:** AI Brain kasası, ev dizinindeki ajan ayarları ve oturum durumu, başka dal ve force push, gizli dosyalar, ücretli işlem (madde 5), başka sohbete mesaj (madde 2). Öğrenme incelemesi modunda izin geçerli değildir (madde 8). İzin görev tamamlanınca veya iptal edilince kapanır, yeni göreve taşınmaz. Reddedilen veya hiç çalışmayan çağrı izni açmaz.
 
-**Bilinen sınır:** `control/` bu izinle düzenlenebildiği için, onay veren kullanıcı hook kodunun görev içinde değişebileceğini bilmelidir. `control/` içindeki her dosya (`policy.json` ve hook kodu dahil) izin kapsamındadır; yalnız `RULES.md`/`CLAUDE.md`/`AGENTS.md` metni ve hook yapılandırması (`.claude`, `.codex`, `.agents/hooks.json`) ayrıca korunur. `policy.json` veya kural değişince eski görev yetkisi zaten düşer (parmak izi). Claude'un kendi platform izin pencereleri ayrı bir sistemdir; GenStudio onları kapatamaz.
+**Bilinen sınır:** Bu izinle hook kodu, `policy.json` ve kural metinleri görev içinde değişebilir; yani görev içinde denetimi değiştirmek mümkündür. Kullanıcı bunu bilerek verir. Kural veya `policy.json` değişince eski görev yetkisi zaten düşer (parmak izi), bir sonraki görev yeni -go ister. Claude'un kendi platform izin pencereleri ayrı bir sistemdir; GenStudio onları kapatamaz.
 
 ## Yetki ve normal çalışma
 

@@ -42,9 +42,9 @@ function browserViolation(action,input,policy,inBatch=false,checks) {
 }
 
 // One approval for the whole task, in plain words (RULES.md madde 1: onay yalnız özel işlemde, gerekçesiyle).
-const GRANT_REASON="Bu görev boyunca repo düzenleme izni: repodaki dosyaları ekleme, silme, düzenleme (control/ dahil), commit ve çalışma dalına push. "
-  +"Hariç, yine ayrıca sorulur: RULES.md / CLAUDE.md / AGENTS.md metni, hook ve ajan ayarları, başka dal, force push, gizli dosyalar, kalıcı bilgi (brands, playbooks, knowledge, skill), ücretli işlem, başka sohbete mesaj. "
-  +"Onaylarsan bu görevde bu kapsam için bir daha sorulmaz; görev bitince izin kapanır.";
+const GRANT_REASON="Bu görev boyunca repo izni: repo İÇİNDE her dosyayı ekleme, silme, düzenleme (kural metinleri, hook ayarları, control/, bilgi ve skill dahil), commit ve çalışma dalına push. "
+  +"Repo dışı kalanlar yine ayrıca sorulur: başka dal, force push, gizli dosyalar, AI Brain kasası, ücretli işlem, başka sohbete mesaj. "
+  +"Onaylarsan bu görevde repo için bir daha sorulmaz; görev bitince izin kapanır.";
 
 function toolCategory(name, policy) {
   if (typeof name !== "string") return null;
@@ -82,11 +82,11 @@ function evaluateTool(event, state, policy, platform, options={}) {
   const input = event.tool_input ?? {};
   const cwd=[input.cwd,input.workdir,input.WorkingDirectory,event.cwd,options.repoRoot].find(p=>typeof p==="string"&&p.trim());
   // Task-scoped repo grant: asked once (first grantable special call), then valid until the task ends.
-  const repoGranted=state.active.repoGrant===true;
+  const repoGranted=state.active.repoGrant===true&&state.active.learningMode!=="review";
   const targetOptions={root:options.repoRoot,cwd,home:options.home,brain:options.brain,canonical:options.canonical,learningReview:state.active.learningMode==="review"};
   const targets=options.repoRoot?makeTargets({...targetOptions,repoGrant:repoGranted}):null;
-  // A protected path is grantable only if control/ is the SOLE reason it is protected.
-  const grantable=p=>!!targets&&!repoGranted&&targets.inControl(p)&&!makeTargets({...targetOptions,repoGrant:true}).protected(p);
+  // A protected/persistent path is grantable when it lies inside the repo (outside it, the grant does not apply).
+  const grantable=p=>!!targets&&!repoGranted&&state.active.learningMode!=="review"&&targets.inRepo(p)&&!targets.isRoot(p);
   const protectedTarget=p=>targets?targets.protected(p):matchesProtected(pathParts(p),policy.protected);
   const persistentTarget=p=>targets?targets.persistent(p):isPersistentPath(p,policy);
   // Only a provider-recorded child of this active task can receive
@@ -162,9 +162,12 @@ function evaluateTool(event, state, policy, platform, options={}) {
         if(!targets.paths(p).length)return ask("Yazma hedefi doğrulanamadı.");
         if(protectedTarget(p)||targets.isRoot(p)){
           const g=grantable(p)&&!targets.isRoot(p);
-          return {...ask(g?GRANT_REASON+" Şu an: kural/denetim kodu (control/) değişikliği.":"Kural ve denetim dosyası değişikliği için açık onay gerekli.","special"),grantable:g};
+          return {...ask(g?GRANT_REASON+" Şu an: kural/denetim dosyası değişikliği.":"Kural ve denetim dosyası değişikliği için açık onay gerekli.","special"),grantable:g};
         }
-        if(persistentTarget(p)&&!scopes.includes("memory"))return ask("Kalıcı bilgi veya yetenek değişikliği için açık onay gerekli.","special");
+        if(persistentTarget(p)&&!scopes.includes("memory")){
+          const g=grantable(p);
+          return {...ask(g?GRANT_REASON+" Şu an: kalıcı bilgi veya yetenek değişikliği.":"Kalıcı bilgi veya yetenek değişikliği için açık onay gerekli.","special"),grantable:g};
+        }
       }else{
         const parts=pathParts(p);
         const relative=!/^(?:[a-z]:[\\/]|[\\/])/i.test(p);

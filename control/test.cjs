@@ -1490,10 +1490,12 @@ function tests(evaluate,policy) {
     send({hook_event_name:"PostToolUse",tool_name:"Write",tool_use_id:"w1",tool_input:{file_path:path.join(root,"control","zz_probe.txt")},tool_response:{}}); // it RAN => approved
     const afterControl=!asks(write("w3","control/zz_probe2.txt"));                          // no more asking for control/
     const afterNewFile=!asks(write("w4","tools/zz_probe.txt"));
-    const rules=asks(write("w5","RULES.md"));                                              // rule text keeps its own approval
-    const claude=asks(write("w6","CLAUDE.md"));
-    const hooks=asks(write("w7",".claude/settings.json"));                                 // hook configuration too
-    const knowledge=asks(write("w8","knowledge/zz_probe.md"));                             // persistent knowledge (rule 8)
+    const rules=!asks(write("w5","RULES.md"));                                             // everything INSIDE the repo is covered: rule text,
+    const claude=!asks(write("w6","CLAUDE.md"));
+    const hooks=!asks(write("w7",".claude/settings.json"));                                // hook configuration,
+    const knowledge=!asks(write("w8","knowledge/zz_probe.md"));                            // persistent knowledge, skills, CI
+    const skills=!asks(write("w8b",".agents/skills/zz_probe.md"))&&!asks(write("w8c",".github/zz_probe.yml"));
+    const outside=asks(pre("w8d","Write",{file_path:path.join(home,".claude","settings.json"),content:"x"})); // ... but nothing outside the repo
     const push=b=>asks(pre("p"+b,"Bash",{command:"git push -u origin "+b}));
     const pushMain=push("main"), force=asks(pre("pf","Bash",{command:"git push --force origin "+branch})), chained=asks(pre("pc","Bash",{command:"git push origin "+branch+" && echo x"}));
     const pushWork=/^[\w./-]+$/.test(branch)&&!/^(?:main|master|HEAD)$/.test(branch)?!push(branch):true;
@@ -1501,7 +1503,7 @@ function tests(evaluate,policy) {
     send({hook_event_name:"Stop",last_assistant_message:"Bitti.\n"+require("./receipt.cjs").example([1,2,3,4,5,6,7,8,9,10])+"\nGörev durumu: tamamlandı"});
     send({hook_event_name:"UserPromptSubmit",prompt:"Yeni iş -go"});
     const newTask=asks(write("w9","control/zz_probe.txt"));
-    return firstAsks&&beforeApproval&&afterControl&&afterNewFile&&rules&&claude&&hooks&&knowledge&&pushMain&&force&&chained&&pushWork&&newTask;
+    return firstAsks&&beforeApproval&&afterControl&&afterNewFile&&rules&&claude&&hooks&&knowledge&&skills&&outside&&pushMain&&force&&chained&&pushWork&&newTask;
   });
   run("tts_cost_guard",()=>{
     const src=fs.readFileSync(path.join(root,"tools","tts_natural.py"),"utf8");
