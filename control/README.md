@@ -104,3 +104,8 @@ Claude Code oturumunda GenStudio hiçbir koşulda izin ekranı (widget) açmaz.
 - Repo dışı özel işlem (ev klasörü ayarları, AI Brain, doğrulanmamış araç, force push, main dalına push): çağrı yapılmaz, ajan sohbette sorar. Kullanıcı mesajına tek başına `-onay` yazarsa o mesajdaki çağrılar geçer; sonraki mesajda yine kapanır.
 - Komutta değişken ($P) veya * yüzünden doğrulanamayan silme/yazma: ajan tam yol yazıp yeniden dener, kullanıcıya sorulmaz.
 - Antigravity, Codex ve Kimi tarafı değişmedi; orada platformun kendi onayı sürer.
+
+## Kilitler: -repo ve itiraf kontrolü
+- Kural dosyaları (RULES.md, CLAUDE.md, AGENTS.md), .claude/settings.json, tools/cost_guard.py ve control/ içindeki her şeye yazma, kullanıcı o görevde mesajına tek başına `-repo` yazmadıkça yapılmaz. Görev onayı (-go) bu kapıyı açmaz. Yeni görevde kapı yine kapanır.
+- Yanıtta kendi ihlalini itiraf eden bir cümle varken makbuzda hiç ✗ olamaz; Stop kancası yanıtı geri çevirir.
+- Sınır: kapı Write/Edit türü yazmaları kapsar. Kabuk komutlarıyla yazma şimdilik yalnız mevcut kabuk denetimine bağlıdır.

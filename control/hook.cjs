@@ -230,7 +230,8 @@ try {
     verdict.state={...verdict.state,active:{...verdict.state.active,repoGrant:true,pendingRepoGrant:null}};
   // Evidence ledger: what the hooks themselves saw (tool results, failures, skill/tool discovery, web use).
   if(["PostToolUse","PostToolUseFailure"].includes(type)&&verdict.state?.active)verdict.state={...verdict.state,active:{...verdict.state.active,ledger:audit.update(verdict.state.active.ledger,event,type)}};
-  if(type==="UserPromptSubmit"&&verdict.state?.active)verdict.state={...verdict.state,active:{...verdict.state.active,ledger:audit.newReply(verdict.state.active.ledger)}};
+  // Kullanıcının bu görevdeki kendi sözleri (kural/maliyet dosyası kilidi bunlara bakar; model bunu yazamaz).
+  if(type==="UserPromptSubmit"&&verdict.state?.active)verdict.state={...verdict.state,active:{...verdict.state.active,ledger:audit.newReply(verdict.state.active.ledger),userText:((verdict.state.active.userText?verdict.state.active.userText+"\n":"")+String(event.prompt??"")).slice(-8000)}};
   // Keep lastSeen fresh during long tool-only stretches (at most one write a minute).
   const stale=["PreToolUse","PreSkillShellCommand"].includes(type)&&verdict.allow&&verdict.state?.active&&Date.now()-(Number(verdict.state.active.lastSeen)||0)>60000;
   // Rule 9 receipt (control/receipt.cjs) is judged BEFORE the grant is saved: a reply rejected for its

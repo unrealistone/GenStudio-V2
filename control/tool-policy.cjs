@@ -70,6 +70,11 @@ function toolCategory(name, policy) {
   return null;
 }
 
+// Kuralları, denetimi ve maliyet kilidini taşıyan dosyalar (repo içi serbestliğin istisnası).
+function controlSensitive(p,targets){
+  return targets.paths(p).some(v=>/(?:^|\/)(?:rules|claude|agents)\.md$/.test(v)||/(?:^|\/)\.claude\/settings(?:\.local)?\.json$/.test(v)||/(?:^|\/)tools\/cost_guard\.py$/.test(v))||targets.inControl(p);
+}
+
 function evaluateTool(event, state, policy, platform, options={}) {
   const type=event.hook_event_name;
   const deny=reason=>({allow:false,reason,state});
@@ -134,6 +139,10 @@ function evaluateTool(event, state, policy, platform, options={}) {
     const paths = writePaths(name, input);
     if (!paths.length) return deny("Yazılacak dosya doğrulanamadı.");
     if (targets) {
+      // Kural/denetim/maliyet kilidi: bu dosyalara yalnız kullanıcı bu görevde kendi komutuyla (-repo) kapıyı açtıysa dokunulur.
+      // Hibe ya da yeni dosya ekleme yolundan ÖNCE denetlenir; hibe bu kilidi açmaz.
+      if (!/(?:^|[\s(])-repo(?=$|[\s.,!?;:)])/iu.test(String(state.active.userText ?? "")) && paths.some(p => controlSensitive(p, targets)))
+        return ask("Kural, denetim ya da maliyet dosyası: kullanıcı bu görevde -repo yazmadı. Kullanıcı istemeden bu dosyalara dokunulmaz.", "special");
       const entries = name === "apply_patch" ? patchPaths(input) : [];
       const changes = entries.flatMap((entry, index) => {
         if (entry.operation === "Move to") return [
