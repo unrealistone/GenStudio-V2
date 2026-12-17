@@ -1234,7 +1234,7 @@ function tests(evaluate,policy) {
       if(go.status!==0||!go.output.hookSpecificOutput?.additionalContext?.includes("Görev yetkili"))return false;
       // Madde 4 gate: research/browser tools need a skill/tool discovery first (control/audit.cjs); record one.
       invoke("PostToolUse",{tool_name:"Read",tool_input:{file_path:path.join(root,".agents","skills","genstudio-script","SKILL.md")},tool_response:{}});
-      invoke("PostToolUse",{tool_name:"Bash",tool_input:{command:'node control/scope.cjs "Test için kapsam kaydı, en az yirmi beş karakter"'},tool_response:{}});
+      invoke("PostToolUse",{tool_name:"Bash",tool_input:{command:'node tools/scope.cjs "Test için kapsam kaydı, en az yirmi beş karakter"'},tool_response:{}});
       const cases=[
         ["Write",{file_path:path.join(home,"out.md")}],
         ["PowerShell",{command:"& ffmpeg -version"}],
@@ -1523,8 +1523,8 @@ function tests(evaluate,policy) {
     // Madde 3/6: nothing that acts runs before the task scope was recorded; plain reads and the scope command are free.
     const scopeDenied=r=>r.status===2&&/madde 3 ve 6/.test(r.stderr);
     const noScope=scopeDenied(pre("s1","Write",{file_path:path.join(home,"x.md"),content:"x"}))&&scopeDenied(pre("s2","WebSearch",{query:"x"}))&&scopeDenied(pre("s3","Bash",{command:"python3 build.py"}));
-    const freeBeforeScope=pre("s4","Bash",{command:"ls"}).status===0&&pre("s5","Bash",{command:'node control/scope.cjs "Test için kapsam kaydı, en az yirmi beş karakter"'}).status===0;
-    post("s6","Bash",{command:'node control/scope.cjs "Test için kapsam kaydı, en az yirmi beş karakter"'});
+    const freeBeforeScope=pre("s4","Bash",{command:"ls"}).status===0&&pre("s5","Bash",{command:'node tools/scope.cjs "Test için kapsam kaydı, en az yirmi beş karakter"'}).status===0;
+    post("s6","Bash",{command:'node tools/scope.cjs "Test için kapsam kaydı, en az yirmi beş karakter"'});
     const afterScope=pre("s7","Write",{file_path:path.join(home,"x.md"),content:"x"}).status===0;
     const noDiscovery=noScope&&freeBeforeScope&&afterScope&&denied(pre("a1","WebSearch",{query:"x"}))&&denied(pre("a2","WebFetch",{url:"https://example.com",prompt:"x"}));   // research before discovery: impossible
     const readOk=pre("a3","Read",{file_path:path.join(root,"README.md")}).status===0;                    // plain reads stay free
