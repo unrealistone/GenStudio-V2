@@ -1,0 +1,118 @@
+"use strict";
+// Evidence ledger: facts the hooks themselves SAW during the task (not what the model says about itself).
+// A rule receipt tick must agree with this ledger, and some actions are impossible without ledger evidence.
+//
+//   madde 3/6 scope     -> nothing that acts (web, write, shell, delegation) runs before the task scope was
+//                          recorded with `node control/scope.cjs "<kapsam>"`.
+//   madde 4   discovery -> web research is denied until installed skills/tools were actually looked at
+//                          (a SKILL.md or playbook was read, or tools/capabilities.cjs ran).
+//   madde 6   sources   -> a reply after web research must carry at least one source link.
+//   madde 7   failures  -> a reply may not claim "tamamlandı" while a tool failure is still unresolved.
+//   madde 7   plainness -> a reply must be short and free of jargon (the user asked for it in every form).
+//
+// The ledger lives in state.active, so it dies with the task and never carries to the next one.
+const DISCOVERY_PATH = /(?:^|[\\/])(?:SKILL\.md|playbooks[\\/][^\s]*\.md|\.agents[\\/]skills[\\/][^\s]*)$/i;
+const READ_TOOLS = new Set(["Read", "Grep", "Glob", "read_file", "view_file", "LS"]);
+const WEB_TOOLS = new Set(["WebSearch", "WebFetch", "search_web", "SearchWeb", "FetchURL"]);
+const SHELLS = new Set(["Bash", "PowerShell", "exec_command", "shell_command", "run_command", "Shell"]);
+const SCOPE_CMD = /^\s*node\s+(?:\.\/)?control[\\/]scope\.cjs\s+(["'])([\s\S]{25,}?)\1\s*$/;
+// Plain read-only commands and the two bootstrap commands are free before the scope exists.
+const FREE_SHELL = /^\s*(?:ls|cat|head|tail|grep|rg|find|pwd|echo|wc|file|stat|which|date|ffprobe|git\s+(?:status|log|diff|show|branch|rev-parse|remote))\b[^;&|<>`$()\n]*$/;
+const FREE_NODE = /^\s*node\s+(?:\.\/)?(?:tools[\\/]capabilities\.cjs|control[\\/]scope\.cjs)\b[^;&|<>`$()\n]*$/;
+
+function isDiscovery(name, input = {}) {
+  if (READ_TOOLS.has(name)) {
+    const target = String(input.file_path ?? input.path ?? input.Path ?? input.pattern ?? input.AbsolutePath ?? "");
+    return DISCOVERY_PATH.test(target) || /SKILL\.md|[\\/]playbooks[\\/]|\.agents[\\/]skills/i.test(target);
+  }
+  if (SHELLS.has(name)) {
+    return /capabilities\.cjs|\.agents[\\/]skills[\\/]|route_project\.py/.test(String(input.command ?? ""));
+  }
+  return false;
+}
+
+// PostToolUse / PostToolUseFailure -> next ledger.
+function update(ledger, event, type) {
+  const prev = ledger ?? {};
+  const name = String(event.tool_name ?? "");
+  const failed = type === "PostToolUseFailure" || event.tool_response?.is_error === true || event.is_error === true;
+  const failedTools = new Set(Array.isArray(prev.failedTools) ? prev.failedTools : []);
+  if (failed) failedTools.add(name); else failedTools.delete(name);
+  const scopeMatch = !failed && SHELLS.has(name) ? SCOPE_CMD.exec(String(event.tool_input?.command ?? "")) : null;
+  return {
+    discovery: prev.discovery === true || (!failed && isDiscovery(name, event.tool_input)),
+    scope: scopeMatch ? scopeMatch[2].trim().slice(0, 200) : (typeof prev.scope === "string" ? prev.scope : null),
+    web: prev.web === true || (!failed && WEB_TOOLS.has(name)),
+    failedTools: [...failedTools].slice(-10)
+  };
+}
+
+// A new user message starts a new reply: per-reply facts reset, task facts stay.
+function newReply(ledger) {
+  return { ...(ledger ?? {}), web: false };
+}
+
+function scopeDeny() {
+  return "GenStudio (madde 3 ve 6): işe başlamadan önce kapsamı kaydet. Şunu çalıştır: "
+    + "`node control/scope.cjs \"Kullanıcının istediği iş, tek cümle (en az 25 karakter)\"`; sonra aynı çağrıyı tekrarla. Kullanıcıdan onay isteme.";
+}
+
+// PreToolUse gate (never asks the user: it tells the agent what to do first).
+function gate(name, category, input, ledger, directWrites = []) {
+  if (WEB_TOOLS.has(name) || category === "web") {
+    if (!ledger?.scope) return scopeDeny();
+    if (ledger.discovery !== true)
+      return "GenStudio (madde 4): web araştırması başlamadan önce kurulu skill ve araçlar gerçekten taranmalı. "
+        + "Konuyla ilgili `.agents/skills/*/SKILL.md` veya `playbooks/` dosyasını oku ya da `node tools/capabilities.cjs --query \"işin konusu\"` çalıştır; sonra aynı çağrıyı tekrarla. Kullanıcıdan onay isteme.";
+    return null;
+  }
+  if (ledger?.scope) return null;
+  if (category === "delegate" && !/send|message|input|wait|close/i.test(name)) return scopeDeny();
+  if (directWrites.includes(name)) return scopeDeny();
+  if (SHELLS.has(name)) {
+    const command = String(input?.command ?? input?.CommandLine ?? "");
+    if (FREE_SHELL.test(command) || FREE_NODE.test(command)) return null;
+    return scopeDeny();
+  }
+  return null;
+}
+
+const JARGON = ["hook", "ledger", "regex", "json", "cjs", "stderr", "stdout", "sha256", "parser", "payload", "fingerprint",
+  "subprocess", "transcript", "posttooluse", "pretooluse", "tool_use", "exit code", "stop_hook", "state dosyası", "scratchpad"];
+const MAX_WORDS = 130;
+function plainText(text) {
+  return String(text ?? "")
+    .replace(/```[\s\S]*?```/g, " ")
+    .replace(/(?:^|\n)[ \t>*_`]*(?:Kural kontrolü|İhlal|Görev durumu)\s*:[^\n]*/giu, " ")
+    .replace(/https?:\/\/\S+/g, " ");
+}
+
+// Stop: problems visible in the ledger or in the reply's form that the reply must deal with (empty = none).
+function stopProblems(message, ledger) {
+  const out = [];
+  const text = String(message ?? "");
+  // The reply may also OWN the problem: an "İhlal:" line that names the rule is an honest disclosure.
+  const disclosed = n => new RegExp("(?:^|\\n)[ \\t>*_`]*İhlal\\s*:[^\\n]*\\b" + n + "\\b", "iu").test(text);
+  if (ledger?.web === true && !disclosed(6) && !/https?:\/\/\S+/i.test(text))
+    out.push("web araştırması yaptın ama yanıtta kaynak bağlantısı yok (madde 6: kaynakları göster, bulguyu varsayımdan ayır)");
+  const claimsDone = /(?:^|\n)Görev durumu:\s*tamamlandı/iu.test(text);
+  if (claimsDone && !disclosed(7) && Array.isArray(ledger?.failedTools) && ledger.failedTools.length)
+    out.push("çözülmemiş araç hatası var (" + ledger.failedTools.join(", ") + ") ama 'tamamlandı' yazıyorsun (madde 7): hatayı gider ve aynı aracı başarıyla çalıştır ya da 'Görev durumu: tamamlanmadı: neden' yaz");
+  if (!disclosed(7)) {
+    const plain = plainText(text);
+    const words = (plain.match(/[\p{L}\p{N}'’-]+/gu) ?? []).length;
+    const limit = /(?:^|\n)Teslim:/u.test(text) ? MAX_WORDS * 4 : MAX_WORDS;
+    if (words > limit)
+      out.push("yanıt çok uzun (" + words + " kelime, en fazla " + limit + ") (madde 7: basit ve gerektiği kadar kısa anlat). Kısalt; teslim edilen metin/senaryo ise yanıtı 'Teslim:' satırıyla başlat");
+    const lower = plain.toLowerCase();
+    const found = JARGON.filter(t => lower.includes(t));
+    if (found.length >= 2)
+      out.push("teknik terim fazla (" + found.slice(0, 4).join(", ") + ") (madde 7): sade Türkçe karşılığını yaz");
+  }
+  return out;
+}
+
+// Compatibility for callers that only know the old web-discovery gate.
+const discoveryDeny = (name, category, ledger) => (WEB_TOOLS.has(name) || category === "web") ? gate(name, category, {}, ledger) : null;
+
+module.exports = { isDiscovery, update, newReply, gate, discoveryDeny, stopProblems, SCOPE_CMD };

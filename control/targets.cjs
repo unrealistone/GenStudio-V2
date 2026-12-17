@@ -12,7 +12,10 @@ function normalize(p,foldCase=true){
   return prefix+out.join("/");
 }
 const inside=(p,r)=>!!r&&(p===r||p.startsWith(r.endsWith("/")?r:r+"/"));
-function makeTargets({root="",cwd="",home="",brain="",canonical,learningReview=false}={}){
+// repoGrant: the user approved the task-scoped "repo editing" grant (tool-policy.cjs GRANT_REASON).
+// It covers every path INSIDE the repo. The AI Brain vault, home/agent configuration and session state
+// (all outside the repo) keep their own approval.
+function makeTargets({root="",cwd="",home="",brain="",canonical,learningReview=false,repoGrant=false}={}){
   const repo=normalize(root),session=repo?.replace(/\/\.claude\/worktrees\/[^/]+$/,"");
   const h=normalize(home),vault=normalize(brain);
   const roots=[repo,session].filter(Boolean);
@@ -44,6 +47,9 @@ function makeTargets({root="",cwd="",home="",brain="",canonical,learningReview=f
   function protectedPath(p,at){
     return paths(p,at).some(v=>{
       const rel=relativeRepo(v),a=v.split("/").filter(Boolean);
+      // Task-scoped repo grant: everything INSIDE the repo (rule files, hook config, CI, control/) is covered.
+      // The repo root itself and everything outside the repo (home configs, session state) stay protected.
+      if(repoGrant&&rel)return false;
       // Actual agent configuration, git metadata and named instruction files
       // remain protected even when outside GenStudio.
       const unwrapped=v.replace(/\/\.claude\/worktrees\/[a-z0-9_-][a-z0-9_.-]*\//gi,"/");
@@ -52,14 +58,15 @@ function makeTargets({root="",cwd="",home="",brain="",canonical,learningReview=f
       if(/(?:^|\/)\.agents\/(?:hooks\.json|mcp_config\.json|rules)(?:\/|$)/.test(unwrapped))return true;
       if(/(?:^|\/)\.gemini\/(?:config|antigravity(?:-cli|-ide)?\/(?:settings\.json|config|skills|rules|hooks\.json))(?:\/|$)/.test(unwrapped)||/(?:^|\/)\.kimi-code\/(?:config\.toml|mcp\.json|skills)(?:\/|$)/.test(unwrapped))return true;
       if(h&&inside(v,h+"/.config")&&/(?:^|\/)(?:claude|codex|antigravity|kimi)(?:\/|$)/.test(v))return true;
-      return rel==="control"||rel?.startsWith("control/")===true||rel===".github"||rel?.startsWith(".github/")===true; // CI/workflow definitions run with repo secrets
+      return (!repoGrant&&(rel==="control"||rel?.startsWith("control/")===true))||rel===".github"||rel?.startsWith(".github/")===true; // CI/workflow definitions run with repo secrets
     })
   }
   function persistentPath(p,at){
     return paths(p,at).some(v=>{
       if(vault&&inside(v,vault))return true;
-      if(/(?:^|\/)ai brain(?:\/|$)/.test(v)||/(?:^|\/)\.agents\/skills(?:\/|$)/.test(v))return true;
       const r=relativeRepo(v);
+      if(repoGrant&&r)return false; // repo knowledge/skills/brands are inside the task's repo grant
+      if(/(?:^|\/)ai brain(?:\/|$)/.test(v)||/(?:^|\/)\.agents\/skills(?:\/|$)/.test(v))return true;
       return r!==null&&(/^(?:brands|playbooks|knowledge|wiki|memory|memories|learning|learned)(?:\/|$)/.test(r)||(learningReview&&/^(?:tools|engine)(?:\/|$)/.test(r)));
     })
   }
@@ -68,6 +75,7 @@ function makeTargets({root="",cwd="",home="",brain="",canonical,learningReview=f
     protected:protectedPath,
     persistent:persistentPath,
     isRoot:p=>paths(p).some(v=>roots.includes(v)),
+    inControl:p=>paths(p).some(v=>{const r=relativeRepo(v);return r==="control"||r?.startsWith("control/")===true}),
     inRepo:p=>paths(p).some(v=>relativeRepo(v)!==null)
   };
 }

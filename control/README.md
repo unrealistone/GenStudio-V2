@@ -2,6 +2,49 @@
 
 Tek genel kural kaynağı `RULES.md` dosyasıdır. 10 maddenin tam metni değiştirilmez. `CLAUDE.md` tam metni içe aktarır; `AGENTS.md` aynı metni içerir. Oturum başlangıcında tam kurallar yüklenir, her kullanıcı turunda kısa kural hatırlatması ve yetki durumu iletilir. Ajan her yanıt ve işlem öncesi kuralların tamamını kendi içinde kontrol eder. Dil modelinin anlamsal uyumu bir hook ile matematiksel olarak garanti edilemez.
 
+## Kural makbuzu (madde 9 mekanizması)
+
+Her yanıt, bitmeden önce 10 maddenin **her biri için** yazılı bir hüküm taşır; Stop hook'u (`hook.cjs` + `receipt.cjs`) bunu zorlar:
+
+```
+Kural kontrolü: 1✓ 2✓ 3✓ 4✓ 5✓ 6✓ 7✓ 8✓ 9✓ 10✓
+Görev durumu: tamamlandı
+```
+
+- Madde numaraları `RULES.md` başlıklarından okunur; kural eklenirse makbuz da uzar.
+- Eksik, tekrar eden veya bilinmeyen madde ya da makbuz satırının yokluğu yanıtı geri çevirir. Bir madde ✗ ise `İhlal: <hangi kural, nasıl>` satırı gerekir; ihlal gizlenemez, açıkça beyan edilir.
+- Reddedilen yanıt görev yetkisini kapatmaz. Yeniden deneme oturum başına 3 ile sınırlıdır (sonsuz döngü yok); `stop_hook_active` ile makbuz atlanamaz.
+- Kapsam: Claude ve Codex Stop hook'u. Antigravity ve Kimi'de Stop çıktısı bu biçimi zorlamaz (mevcut "Görev durumu" satırıyla aynı sınır).
+
+**Sınır (dürüstçe):** Kapı yalnız makbuzun *biçimini* denetler. Hükümlerin doğru olduğunu bir hook kanıtlayamaz; bir dil modelinin anlamsal uyumu garanti edilemez. Makbuz, modeli her yanıtta 10 maddeyi tek tek geçmeye ve hükmünü kullanıcının göreceği yere yazmaya zorlar; yalan hükmü yakalayan mekanizma değildir. Nesnel olarak denetlenebilenler ayrıca kodla zorlanır: GO (madde 1), özel işlemler (8-9), ücretli çağrılar (madde 5: `tools/cost_guard.py`; `tools/tts_natural.py` Gemini çağrısından önce `require_no_extra_cost` ister, kaydı kullanıcı kendi terminalinde `node control/costs.cjs --confirm-gemini-tts` ile yapar), aşama kapısı (3-7).
+
+## Kanıt defteri (tik kanıtla çelişemez)
+
+Hook'lar her araç çağrısını ve sonucunu kendisi görür; `audit.cjs` bunu görev durumunda tutar. Makbuz kendi kendine beyan değil, bu defterle çapraz denetlenir:
+
+- **Madde 4:** Kurulu skill/araçlar gerçekten taranmadan (SKILL.md veya playbook okunmadan ya da `tools/capabilities.cjs` çalışmadan) web araştırması **yapılamaz**; hook çağrıyı reddeder ve ne yapılacağını söyler.
+- **Madde 6:** Web araştırması yapılan yanıtta kaynak bağlantısı yoksa yanıt geri döner.
+- **Madde 7:** Çözülmemiş araç hatası varken "tamamlandı" yazan yanıt geri döner (aynı araç sonradan başarılı çalışırsa hata çözülmüş sayılır).
+- Yanıt sorunu kendisi beyan ederse (`İhlal:` satırında ilgili madde numarasıyla) geçer. Yani çelişki yakalanır, dürüst beyan engellenmez.
+
+- **Madde 3 ve 6 (kapsam):** İşe başlamadan önce `node control/scope.cjs "<kullanıcının istediği iş>"` çalışmadan web araştırması, dosya yazma, komut ve alt ajan reddedilir. Düz okuma komutları ve bu komutun kendisi serbesttir.
+- **Madde 5 (maliyet):** Maliyet korumasız her yapay zekâ SDK/API çağrısı (Gemini, OpenAI, ElevenLabs, Replicate, Anthropic) `stage-gate.cjs` tarafından durdurulur; korumalı betikler (`require_no_extra_cost`) geçer.
+- **Madde 7 (sadelik):** 130 kelimeyi aşan veya teknik terim dolu yanıt geri döner (kod blokları ve makbuz satırları sayılmaz; teslim metni `Teslim:` ile başlarsa 4 kat). `İhlal: 7...` ile beyan edilirse geçer.
+- **Madde 10 (platform) sınırı:** Kapsam, keşif, makbuz ve sadelik kapıları Claude ve Codex için çalışır. Antigravity ve Kimi'de aynı Stop/PreToolUse yüzeyi doğrulanmadığı için bu kapılar kapalıdır; temel -go, özel işlem ve maliyet kapıları dört platformda geçerlidir.
+
+**Hâlâ kodla ölçülemeyenler:** "konu üzerinde gerçekten anlaştık mı", çıktının kalitesi, makbuzdaki geri kalan hükümlerin doğruluğu. Bunun için başka model çalıştıran `type: "prompt"/"agent"` Stop hook'u var, ancak resmî belge bu hook'ların kota/maliyetini söylemiyor; madde 5 gereği maliyet doğrulanmadan varsayılan açılmadı.
+
+## Görev boyunca tek seferlik repo düzenleme izni
+
+Eskiden `control/` dosyalarına her yazış, her repo dosyası ekleme/silme ve her push ayrı onay penceresi açıyordu. Şimdi görevdeki ilk uygun çağrıda **tek** pencere çıkar ve kapsamı düz Türkçe yazar (`GRANT_REASON`, `tool-policy.cjs`). Çağrı onaylanıp gerçekten çalışırsa (PostToolUse aynı `tool_use_id` ile gelir) görev boyunca şunlar için bir daha sorulmaz:
+
+- Repo **içindeki her dosya**: ekleme, silme, taşıma, düzenleme. Kural metinleri (`RULES.md`, `CLAUDE.md`, `AGENTS.md`), hook ve ajan ayarları (`.claude`, `.codex`), `control/`, `.github`, kalıcı bilgi (brands, playbooks, knowledge, skill) dahil.
+- Commit ve yalnız `git push [-u] origin <çalışma dalı>` biçimindeki push (zincirleme, force, refspec yok; `main`/`master` hariç).
+
+**Repo dışı, yine ayrı onay ister:** AI Brain kasası, ev dizinindeki ajan ayarları ve oturum durumu, başka dal ve force push, gizli dosyalar, ücretli işlem (madde 5), başka sohbete mesaj (madde 2). Öğrenme incelemesi modunda izin geçerli değildir (madde 8). İzin görev tamamlanınca veya iptal edilince kapanır, yeni göreve taşınmaz. Reddedilen veya hiç çalışmayan çağrı izni açmaz.
+
+**Bilinen sınır:** Bu izinle hook kodu, `policy.json` ve kural metinleri görev içinde değişebilir; yani görev içinde denetimi değiştirmek mümkündür. Kullanıcı bunu bilerek verir. Kural veya `policy.json` değişince eski görev yetkisi zaten düşer (parmak izi), bir sonraki görev yeni -go ister. Claude'un kendi platform izin pencereleri ayrı bir sistemdir; GenStudio onları kapatamaz.
+
 ## Yetki ve normal çalışma
 
 - Kullanıcıyla görev netleşmeden ve GO/-go gelmeden işlem yapılmaz. GO/-go anlaşılan görevi, normal araştırmayı, araç kullanımını ve alt görevleri yetkilendirir. Teknik araç etiketi gerekmez. Normal araç, skill, MCP, üretim motoru, kodlama yöntemi veya model değişimi yeni izin değildir.

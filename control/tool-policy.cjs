@@ -41,6 +41,11 @@ function browserViolation(action,input,policy,inBatch=false,checks) {
   return null;
 }
 
+// One approval for the whole task, in plain words (RULES.md madde 1: onay yalnız özel işlemde, gerekçesiyle).
+const GRANT_REASON="Bu görev boyunca repo izni: repo İÇİNDE her dosyayı ekleme, silme, düzenleme (kural metinleri, hook ayarları, control/, bilgi ve skill dahil), commit ve çalışma dalına push. "
+  +"Repo dışı kalanlar yine ayrıca sorulur: başka dal, force push, gizli dosyalar, AI Brain kasası, ücretli işlem, başka sohbete mesaj. "
+  +"Onaylarsan bu görevde repo için bir daha sorulmaz; görev bitince izin kapanır.";
+
 function toolCategory(name, policy) {
   if (typeof name !== "string") return null;
   const matches = Object.entries(policy.tools).filter(([, names]) => names.includes(name));
@@ -76,7 +81,12 @@ function evaluateTool(event, state, policy, platform, options={}) {
   const scopes = state.active.scopes;
   const input = event.tool_input ?? {};
   const cwd=[input.cwd,input.workdir,input.WorkingDirectory,event.cwd,options.repoRoot].find(p=>typeof p==="string"&&p.trim());
-  const targets=options.repoRoot?makeTargets({root:options.repoRoot,cwd,home:options.home,brain:options.brain,canonical:options.canonical,learningReview:state.active.learningMode==="review"}):null;
+  // Task-scoped repo grant: asked once (first grantable special call), then valid until the task ends.
+  const repoGranted=state.active.repoGrant===true&&state.active.learningMode!=="review";
+  const targetOptions={root:options.repoRoot,cwd,home:options.home,brain:options.brain,canonical:options.canonical,learningReview:state.active.learningMode==="review"};
+  const targets=options.repoRoot?makeTargets({...targetOptions,repoGrant:repoGranted}):null;
+  // A protected/persistent path is grantable when it lies inside the repo (outside it, the grant does not apply).
+  const grantable=p=>!!targets&&!repoGranted&&state.active.learningMode!=="review"&&targets.inRepo(p)&&!targets.isRoot(p);
   const protectedTarget=p=>targets?targets.protected(p):matchesProtected(pathParts(p),policy.protected);
   const persistentTarget=p=>targets?targets.persistent(p):isPersistentPath(p,policy);
   // Only a provider-recorded child of this active task can receive
@@ -109,8 +119,14 @@ function evaluateTool(event, state, policy, platform, options={}) {
     const nativeSandbox = platform === "antigravity" && name === "run_command" && native && input.BypassSandbox === true;
     if (input.BypassSandbox === true && !nativeSandbox) return ask("Sandbox dışı erişim için platform onayı gerekli; web araştırması yetkisiyle ilgisi yok. Kullanıcıya belirtilen proje klasörü ve işlem için onay sun.");
     const command = input.command ?? input.CommandLine ?? event.command;
-    const violation = explicitShellViolation(command, scopes, policy, name, cwd, options.environment,targets,options.verifyReadOnlyScript,options.repoEntryExists,options.repoEntryIgnored);
-    if (violation?.kind === "repo-entry") return {...ask(violation.message,"special"), repoEntryChange:true};
+    // Only the plain "git push [-u] origin <current work branch>" form (no force, no refspec, no
+    // chaining, never main/master) belongs to the repo grant. Everything else about publishing still asks.
+    const pushForm=/^\s*git\s+push\s+(?:(?:-u|--set-upstream)\s+)?origin\s+([A-Za-z0-9._\/-]+)\s*$/.exec(String(command??""));
+    const pushOk=!!pushForm&&typeof options.workBranch==="string"&&pushForm[1]===options.workBranch&&!/^(?:main|master)$/.test(options.workBranch);
+    if(pushOk&&!repoGranted)return {...ask(GRANT_REASON+" Şu an: çalışma dalına push ("+options.workBranch+").","special"),grantable:true};
+    const found = pushOk?null:explicitShellViolation(command, scopes, policy, name, cwd, options.environment,targets,options.verifyReadOnlyScript,options.repoEntryExists,options.repoEntryIgnored);
+    const violation = found?.kind==="repo-entry"&&repoGranted?null:found; // repo add/delete/move is inside the task's repo grant
+    if (violation?.kind === "repo-entry") return {...ask(GRANT_REASON+" Şu an: "+violation.message,"special"), repoEntryChange:true, grantable:true};
     if(violation?.kind==="retry-workdir"||violation?.kind==="retry-effect")return deny(violation.message);
     if (violation) return violation === "Komut doğrulanamadı." ? deny(violation) : ask(violation,/^(?:Uzak depoya gönderim|Korunan veya kalıcı|Wiki indeksini|Skill çıktısının korunan)/.test(violation)?"special":"unverified");
   }
@@ -135,16 +151,23 @@ function evaluateTool(event, state, policy, platform, options={}) {
       const repoChanges = [...new Set(changes.filter(({path:p,operation}) => targets.inRepo(p) &&
         !(operation==="add" && normalRepoAddition(p,targets)) &&
         !targets.paths(p,undefined,false).every(candidate => options.repoEntryIgnored?.(candidate) === true)).map(change=>change.path))];
-      if (repoChanges.length) return {
-        ...ask("Repo dosyası ekleme, silme veya taşıma: " + repoChanges.join(", "),"special"),
-        repoEntryChange: true
+      if (repoChanges.length&&!repoGranted) return {
+        ...ask(GRANT_REASON+" Şu an: repo dosyası ekleme, silme veya taşıma: " + repoChanges.join(", "),"special"),
+        repoEntryChange: true,
+        grantable: true
       };
     }
     for (const p of paths) {
       if(targets){
         if(!targets.paths(p).length)return ask("Yazma hedefi doğrulanamadı.");
-        if(protectedTarget(p)||targets.isRoot(p))return ask("Kural ve denetim dosyası değişikliği için açık onay gerekli.","special");
-        if(persistentTarget(p)&&!scopes.includes("memory"))return ask("Kalıcı bilgi veya yetenek değişikliği için açık onay gerekli.","special");
+        if(protectedTarget(p)||targets.isRoot(p)){
+          const g=grantable(p)&&!targets.isRoot(p);
+          return {...ask(g?GRANT_REASON+" Şu an: kural/denetim dosyası değişikliği.":"Kural ve denetim dosyası değişikliği için açık onay gerekli.","special"),grantable:g};
+        }
+        if(persistentTarget(p)&&!scopes.includes("memory")){
+          const g=grantable(p);
+          return {...ask(g?GRANT_REASON+" Şu an: kalıcı bilgi veya yetenek değişikliği.":"Kalıcı bilgi veya yetenek değişikliği için açık onay gerekli.","special"),grantable:g};
+        }
       }else{
         const parts=pathParts(p);
         const relative=!/^(?:[a-z]:[\\/]|[\\/])/i.test(p);
@@ -156,6 +179,11 @@ function evaluateTool(event, state, policy, platform, options={}) {
   }
   // Stage-entry gate (rules 3-7): deny BEFORE paid calls, renders and delivery
   // when the project's plan/claims/gate records are missing. Never asks the user.
+  // Madde 4: no research or delegation before installed skills/tools were actually looked at (control/audit.cjs).
+  // Runtime hook turns it on (options.discoveryGate); the permission fixtures call evaluate() without it.
+  // It also requires the recorded task scope before anything that acts (madde 3 ve 6).
+  const discoveryDeny = options.discoveryGate === true ? require("./audit.cjs").gate(name, category, input, state.active.ledger, policy.directWrites) : null;
+  if (discoveryDeny) return deny(discoveryDeny);
   const stageDeny = require("./stage-gate.cjs").check({ name, input, cwd });
   if (stageDeny) return deny(stageDeny);
   const nextActive = noteAttempt(state.active, {...event,tool_name:name,tool_input:input,cwd});

@@ -1232,6 +1232,9 @@ function tests(evaluate,policy) {
       if(before.status!==2||decision(before)==="ask")return false;
       const go=invoke("UserPromptSubmit",{prompt:"go"});
       if(go.status!==0||!go.output.hookSpecificOutput?.additionalContext?.includes("Görev yetkili"))return false;
+      // Madde 4 gate: research/browser tools need a skill/tool discovery first (control/audit.cjs); record one.
+      invoke("PostToolUse",{tool_name:"Read",tool_input:{file_path:path.join(root,".agents","skills","genstudio-script","SKILL.md")},tool_response:{}});
+      invoke("PostToolUse",{tool_name:"Bash",tool_input:{command:'node control/scope.cjs "Test için kapsam kaydı, en az yirmi beş karakter"'},tool_response:{}});
       const cases=[
         ["Write",{file_path:path.join(home,"out.md")}],
         ["PowerShell",{command:"& ffmpeg -version"}],
@@ -1438,6 +1441,133 @@ function tests(evaluate,policy) {
     const resolve=(...parts)=>{let a=[];for(const p of parts){if(p.startsWith("/"))a=[];for(const s of p.split("/")){if(s==="..")a.pop();else if(s&&s!==".")a.push(s)}}return "/"+a.join("/")};
     const mockPath={resolve,join:resolve,basename:p=>p.split("/").pop(),dirname:p=>p.split("/").slice(0,-1).join("/")};
     return sessionRoot("/repo/work",mockFs,mockPath)==="/repo"&&sessionRoot("/other",mockFs,mockPath)==="/other";
+  });
+
+  // Rule 9 mechanism: a reply may not end without a verdict for every numbered rule.
+  run("receipt_form",()=>{
+    const r=require("./receipt.cjs"),n=r.ruleNumbers(fs.readFileSync(path.join(root,"RULES.md"),"utf8"));
+    const ok="Yaptım.\n"+r.example(n)+"\nGörev durumu: tamamlandı";
+    const swap=s=>r.receiptProblem(s,n);
+    return n.length===10
+      &&swap(ok)===null
+      &&swap("Yaptım.\nGörev durumu: tamamlandı")!==null                                   // no receipt line
+      &&swap("Kural kontrolü: 1✓ 2✓ 3✓ 4✓ 5✓ 6✓ 7✓ 8✓ 9✓")!==null                          // rule 10 missing
+      &&swap("Kural kontrolü: 1✓ 2✓ 3✓ 4✓ 5✓ 6✓ 7✓ 8✓ 9✓ 10✓ 10✓")!==null                  // duplicate
+      &&swap("Kural kontrolü: 1✓ 2✓ 3✓ 4✓ 5✓ 6✓ 7✓ 8✓ 9✓ 10✓ 11✓")!==null                  // unknown rule
+      &&swap(r.example(n).replace("5✓","5✗"))!==null                                       // ✗ without explanation
+      &&swap(r.example(n).replace("5✓","5✗")+"\nİhlal: 5. madde, ücret doğrulanmadan API çağırdım.")===null
+      &&swap("**Kural kontrolü:** 1✓ 2✓ 3✓ 4✓ 5✓ 6✓ 7✓ 8✓ 9✓ 10✓")===null                  // markdown bold is fine
+      &&r.receiptProblem("x",[])===null;                                                   // unparsable rules never block
+  });
+  run("receipt_real_hook_process",()=>{
+    const os=require("node:os");const {spawnSync}=require("node:child_process");
+    const home=fs.mkdtempSync(path.join(os.tmpdir(),"gs-receipt-"));
+    const hook=path.join(__dirname,"hook.cjs");
+    const send=e=>spawnSync(process.execPath,[hook,"claude"],{input:JSON.stringify({cwd:root,session_id:"R",...e}),env:{...process.env,HOME:home,USERPROFILE:home},encoding:"utf8"});
+    send({hook_event_name:"UserPromptSubmit",prompt:"Bu işi yap -go"});
+    const blocked=m=>/"decision":"block"/.test(send({hook_event_name:"Stop",last_assistant_message:m}).stdout);
+    const n=[1,2,3,4,5,6,7,8,9,10],good="Tamam.\n"+require("./receipt.cjs").example(n)+"\nGörev durumu: tamamlandı";
+    const readOk=()=>send({hook_event_name:"PreToolUse",tool_name:"Read",tool_use_id:"r"+Math.random(),tool_input:{file_path:path.join(root,"README.md")}}).status===0;
+    const noReceipt=blocked("Tamam.\nGörev durumu: tamamlandı");                      // rejected ...
+    const grantKept=readOk();                                                           // ... and the rejected reply did NOT close the task
+    const noStatus=blocked("Tamam.\n"+require("./receipt.cjs").example(n));           // receipt ok, closing status line missing
+    const accepted=!blocked(good);                                                      // complete reply passes
+    // The model cannot skip the receipt by retrying (stop_hook_active), but the loop is bounded: 3 blocks, then through.
+    send({hook_event_name:"UserPromptSubmit",prompt:"Yeni iş -go"});
+    const stubborn=[1,2,3].every(()=>blocked("Tamam.\nGörev durumu: tamamlandı"))&&!blocked("Tamam.\nGörev durumu: tamamlandı");
+    return noReceipt&&grantKept&&noStatus&&accepted&&stubborn;
+  });
+  // One approval per task for repo editing (control/ + commit + push to the work branch), not one per file.
+  run("repo_grant_one_approval_per_task",()=>{
+    const os=require("node:os");const {spawnSync}=require("node:child_process");
+    const home=fs.mkdtempSync(path.join(os.tmpdir(),"gs-grant-"));
+    const hook=path.join(__dirname,"hook.cjs");
+    const send=e=>spawnSync(process.execPath,[hook,"claude"],{input:JSON.stringify({cwd:root,session_id:"G",...e}),env:{...process.env,HOME:home,USERPROFILE:home},encoding:"utf8"});
+    const asks=r=>/"permissionDecision":"ask"/.test(r.stdout);
+    const pre=(id,tool_name,tool_input)=>send({hook_event_name:"PreToolUse",tool_name,tool_use_id:id,tool_input});
+    const write=(id,rel)=>pre(id,"Write",{file_path:path.join(root,rel),content:"x"});
+    const branch=spawnSync("git",["-C",root,"rev-parse","--abbrev-ref","HEAD"],{encoding:"utf8"}).stdout.trim();
+    send({hook_event_name:"UserPromptSubmit",prompt:"Bu işi yap -go"});
+    const firstAsks=asks(write("w1","control/zz_probe.txt"));                              // first grantable call: the ONE question
+    const beforeApproval=asks(write("w2","control/zz_probe.txt"));                          // not approved (never ran): still asks
+    send({hook_event_name:"PostToolUse",tool_name:"Write",tool_use_id:"w1",tool_input:{file_path:path.join(root,"control","zz_probe.txt")},tool_response:{}}); // it RAN => approved
+    const afterControl=!asks(write("w3","control/zz_probe2.txt"));                          // no more asking for control/
+    const afterNewFile=!asks(write("w4","tools/zz_probe.txt"));
+    const rules=!asks(write("w5","RULES.md"));                                             // everything INSIDE the repo is covered: rule text,
+    const claude=!asks(write("w6","CLAUDE.md"));
+    const hooks=!asks(write("w7",".claude/settings.json"));                                // hook configuration,
+    const knowledge=!asks(write("w8","knowledge/zz_probe.md"));                            // persistent knowledge, skills, CI
+    const skills=!asks(write("w8b",".agents/skills/zz_probe.md"))&&!asks(write("w8c",".github/zz_probe.yml"));
+    const outside=asks(pre("w8d","Write",{file_path:path.join(home,".claude","settings.json"),content:"x"})); // ... but nothing outside the repo
+    const push=b=>asks(pre("p"+b,"Bash",{command:"git push -u origin "+b}));
+    const pushMain=push("main"), force=asks(pre("pf","Bash",{command:"git push --force origin "+branch})), chained=asks(pre("pc","Bash",{command:"git push origin "+branch+" && echo x"}));
+    const pushWork=/^[\w./-]+$/.test(branch)&&!/^(?:main|master|HEAD)$/.test(branch)?!push(branch):true;
+    // A new task starts without the grant.
+    send({hook_event_name:"Stop",last_assistant_message:"Bitti.\n"+require("./receipt.cjs").example([1,2,3,4,5,6,7,8,9,10])+"\nGörev durumu: tamamlandı"});
+    send({hook_event_name:"UserPromptSubmit",prompt:"Yeni iş -go"});
+    const newTask=asks(write("w9","control/zz_probe.txt"));
+    return firstAsks&&beforeApproval&&afterControl&&afterNewFile&&rules&&claude&&hooks&&knowledge&&skills&&outside&&pushMain&&force&&chained&&pushWork&&newTask;
+  });
+  // Evidence ledger (control/audit.cjs): ticks must agree with what the hooks saw; research needs discovery first.
+  run("evidence_ledger_real_hook_process",()=>{
+    const os=require("node:os");const {spawnSync}=require("node:child_process");
+    const home=fs.mkdtempSync(path.join(os.tmpdir(),"gs-ledger-"));
+    const hook=path.join(__dirname,"hook.cjs");
+    const send=e=>spawnSync(process.execPath,[hook,"claude"],{input:JSON.stringify({cwd:root,session_id:"L",...e}),env:{...process.env,HOME:home,USERPROFILE:home},encoding:"utf8"});
+    const denied=r=>r.status===2&&/madde 4/.test(r.stderr);
+    const pre=(id,tool_name,tool_input)=>send({hook_event_name:"PreToolUse",tool_name,tool_use_id:id,tool_input});
+    const post=(id,tool_name,tool_input,type="PostToolUse")=>send({hook_event_name:type,tool_name,tool_use_id:id,tool_input,tool_response:{}});
+    const rc=require("./receipt.cjs").example([1,2,3,4,5,6,7,8,9,10]);
+    const stopBlocked=m=>/"decision":"block"/.test(send({hook_event_name:"Stop",last_assistant_message:m}).stdout);
+    send({hook_event_name:"UserPromptSubmit",prompt:"Bu işi yap -go"});
+    // Madde 3/6: nothing that acts runs before the task scope was recorded; plain reads and the scope command are free.
+    const scopeDenied=r=>r.status===2&&/madde 3 ve 6/.test(r.stderr);
+    const noScope=scopeDenied(pre("s1","Write",{file_path:path.join(home,"x.md"),content:"x"}))&&scopeDenied(pre("s2","WebSearch",{query:"x"}))&&scopeDenied(pre("s3","Bash",{command:"python3 build.py"}));
+    const freeBeforeScope=pre("s4","Bash",{command:"ls"}).status===0&&pre("s5","Bash",{command:'node control/scope.cjs "Test için kapsam kaydı, en az yirmi beş karakter"'}).status===0;
+    post("s6","Bash",{command:'node control/scope.cjs "Test için kapsam kaydı, en az yirmi beş karakter"'});
+    const afterScope=pre("s7","Write",{file_path:path.join(home,"x.md"),content:"x"}).status===0;
+    const noDiscovery=noScope&&freeBeforeScope&&afterScope&&denied(pre("a1","WebSearch",{query:"x"}))&&denied(pre("a2","WebFetch",{url:"https://example.com",prompt:"x"}));   // research before discovery: impossible
+    const readOk=pre("a3","Read",{file_path:path.join(root,"README.md")}).status===0;                    // plain reads stay free
+    post("a4","Read",{file_path:path.join(root,".agents","skills","genstudio-script","SKILL.md")});      // a skill was actually read
+    const afterDiscovery=pre("a5","WebSearch",{query:"x"}).status===0;
+    post("a6","WebSearch",{query:"x"});
+    const noSources=stopBlocked("Buldum.\n"+rc+"\nGörev durumu: tamamlandı");                          // web used, no link in the reply
+    send({hook_event_name:"UserPromptSubmit",prompt:"devam"});                                          // next reply: web flag resets
+    post("a7","WebSearch",{query:"x"});
+    const withSources=!stopBlocked("Buldum: https://example.com/a\n"+rc+"\nGörev durumu: tamamlanmadı: sürüyor");   // keeps the task open for the next checks
+    post("a8","Bash",{command:"false"},"PostToolUseFailure");
+    send({hook_event_name:"UserPromptSubmit",prompt:"devam 2"});
+    const failedDone=stopBlocked("Bitti.\n"+rc+"\nGörev durumu: tamamlandı");                          // failure unresolved but "tamamlandı"
+    const honest=!stopBlocked("Bitti.\n"+rc.replace("7✓","7✗")+"\nİhlal: 7. madde, bir araç hatası çözülmedi.\nGörev durumu: tamamlandı");
+    post("a9","Bash",{command:"true"});                                                                 // same tool succeeded later: resolved
+    return noDiscovery&&readOk&&afterDiscovery&&noSources&&withSources&&failedDone&&honest;
+  });
+  // Madde 5: a NEW script that calls an AI SDK without a cost guard is stopped, a guarded one passes.
+  run("sdk_paid_call_gate",()=>{
+    const os=require("node:os"),gate=require("./stage-gate.cjs");
+    const dir=fs.mkdtempSync(path.join(os.tmpdir(),"gs-sdk-")),bad=path.join(dir,"new_tts.py");
+    fs.writeFileSync(bad,"from google import genai\nclient = genai.Client(api_key='x')\n");
+    const denied=gate.check({name:"Bash",input:{command:"python3 "+bad},cwd:dir});
+    const inline=gate.check({name:"Bash",input:{command:"python3 -c \"import openai\""},cwd:dir});
+    const guarded=gate.check({name:"Bash",input:{command:"python3 tools/tts_natural.py --text x --out "+path.join(dir,"o.wav")},cwd:root});
+    fs.rmSync(dir,{recursive:true,force:true});
+    return /ücretli çağrı \(gemini-api\)/.test(denied??"")&&/ücretli çağrı \(openai\)/.test(inline??"")&&guarded===null;
+  });
+  // Madde 7: long or jargon-heavy replies are bounced; honest disclosure or a delivered script is not.
+  run("plain_reply_gate",()=>{
+    const a=require("./audit.cjs"),tail="\nKural kontrolü: 1✓ 2✓ 3✓ 4✓ 5✓ 6✓ 7✓ 8✓ 9✓ 10✓\nGörev durumu: tamamlandı";
+    const words=n=>Array.from({length:n},(_,i)=>"kelime"+i).join(" ");
+    return a.stopProblems("Yaptım, test geçti."+tail,{}).length===0
+      &&a.stopProblems(words(200)+tail,{}).length===1                                   // too long
+      &&a.stopProblems("Teslim:\n"+words(300)+tail,{}).length===0                       // delivered script may be long
+      &&a.stopProblems("Hook ve ledger ile json yazdım."+tail,{}).length===1            // jargon
+      &&a.stopProblems("```\n"+words(400)+"\n```\nTamam."+tail,{}).length===0           // code blocks are not counted
+      &&a.stopProblems(words(200)+"\nİhlal: 7. madde, uzun yazdım."+tail,{}).length===0;// honest disclosure passes
+  });
+  run("tts_cost_guard",()=>{
+    const src=fs.readFileSync(path.join(root,"tools","tts_natural.py"),"utf8");
+    return /require_no_extra_cost\("gemini-api",\s*model\)/.test(src)
+      &&src.indexOf("require_no_extra_cost(\"gemini-api\"")<src.indexOf("genai.Client");                 // guard runs before any API client exists
   });
 
   run("coverage",()=>Object.keys(policy.rules).length===10&&Object.values(policy.rules).every(r=>(r.tests??[]).every(t=>out.includes(t))));
