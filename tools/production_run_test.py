@@ -54,6 +54,42 @@ class ProductionTests(unittest.TestCase):
             with self.assertRaises(pr.JobError): pr.finish(p,'exports/final.mp4')
             self.assertFalse((p/'critic'/'job_delivery.json').exists())
 
+    def test_doctor_no_credentials_or_remote(self):
+        with patch.dict(os.environ, {}, clear=True), patch.object(pr, "load_genstudio_env"), patch.object(pr, "mount_root", return_value=None), patch.object(pr, "remote_root", return_value=None):
+            result = pr.doctor()
+            self.assertFalse(result["ready"])
+            self.assertFalse(result["gemini_auth"])
+            self.assertFalse(result["drive_roundtrip"])
+            self.assertEqual(result["paid_generation_calls"], 0)
+
+    def test_doctor_roundtrip_protocol(self):
+        from types import SimpleNamespace
+        import urllib.request
+        calls, saved = [], {}
+        def fake_rclone(args, **kwargs):
+            calls.append(args)
+            if args[1] == "copyto":
+                saved[args[3]] = Path(args[2]).read_bytes()
+                return SimpleNamespace(returncode=0, stdout=b"")
+            if args[1] == "cat":
+                return SimpleNamespace(returncode=0, stdout=saved[args[2]])
+            if args[1] == "deletefile":
+                saved.pop(args[2])
+                return SimpleNamespace(returncode=0, stdout=b"")
+            raise AssertionError(args)
+        class Response(io.BytesIO):
+            def __enter__(self): return self
+            def __exit__(self, *args): self.close()
+        with patch.dict(os.environ, {"GEMINI_API_KEY": "fixture-not-real"}, clear=True), patch.object(pr, "load_genstudio_env"), patch.object(pr, "mount_root", return_value=None), patch.object(pr, "remote_root", return_value="gdrive:GenStudio/Projects"), patch.object(pr.shutil, "which", return_value="/fixture/bin"), patch.object(pr.subprocess, "run", side_effect=fake_rclone), patch.object(urllib.request, "urlopen", return_value=Response(b'{"models":[]}')) as request:
+            result = pr.doctor()
+            self.assertTrue(result["ready"])
+            self.assertEqual(result["paid_generation_calls"], 0)
+            self.assertNotIn("fixture-not-real", json.dumps(result))
+            self.assertEqual(request.call_args.args[0].get_method(), "GET")
+            self.assertEqual([x[1] for x in calls], ["copyto", "cat", "deletefile"])
+            self.assertTrue(calls[0][3].startswith("gdrive:GenStudio/Projects/.genstudio-connection-"))
+            self.assertFalse(saved)
+
     def test_clone_api_wire_format(self):
         voice='voice_fixture_not_real'
         body=tts.interaction_payload('Test metni.',voice,'Natural','gemini-3.8-flash-tts')

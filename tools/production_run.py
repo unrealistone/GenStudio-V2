@@ -151,9 +151,65 @@ def readiness(spec):
     return {"gemini_task_cost_approved": paid_grant, "ffmpeg": bool(shutil.which("ffmpeg")), "ffprobe": bool(shutil.which("ffprobe")),
             "gemini_key_available": key if spec.get("gemini") else None,
             "gemini_voice_configured": clone.startswith(("voice_", "voicekey_")) if spec.get("clone") else None,
-            "gemini_cost_verified": cost if spec.get("gemini") else None,
+            "gemini_cost_verified": (cost or paid_grant) if spec.get("gemini") else None,
+            "gemini_cost_approved": (cost or paid_grant) if spec.get("gemini") else None,
+            "gemini_no_extra_cost_verified": cost if spec.get("gemini") else None,
             "gemini_model": model if spec.get("gemini") else None,
             "remote_preflight_deferred": os.environ.get("GENSTUDIO_PREFLIGHT_LOCAL_ONLY") == "1" and bool(os.environ.get("GENSTUDIO_PROJECTS_REMOTE") or os.environ.get("GENSTUDIO_ENV_REMOTE"))}
+
+
+def doctor():
+    """One-time connectivity check, not video production or a paid TTS call.
+
+    Only the configured Projects root is touched, with an unpredictable small
+    probe file that is read back and removed. Credentials never enter output.
+    The model list request verifies authentication, not speech availability.
+    """
+    import urllib.request
+    import urllib.error
+    import secrets
+    load_genstudio_env()
+    key = os.environ.get("GEMINI_API_KEY") or os.environ.get("GOOGLE_API_KEY")
+    result = {"ffmpeg": bool(shutil.which("ffmpeg")), "ffprobe": bool(shutil.which("ffprobe")),
+              "drive_roundtrip": False, "drive_probe_removed": None,
+              "gemini_auth": False, "gemini_key_available": bool(key),
+              "paid_generation_calls": 0}
+    if key:
+        try:
+            req = urllib.request.Request("https://generativelanguage.googleapis.com/v1beta/models?pageSize=1", headers={"x-goog-api-key": key})
+            with urllib.request.urlopen(req, timeout=15) as response:
+                result["gemini_auth"] = isinstance(json.loads(response.read(65536)).get("models"), list)
+        except urllib.error.HTTPError as e:
+            result["gemini_http_status"] = e.code
+        except (OSError, ValueError, AttributeError):
+            pass
+    remote = remote_root()
+    result["drive_remote_configured"] = bool(remote)
+    result["drive_mounted"] = bool(mount_root())
+    if remote:
+        # No listing, reading or editing any existing project. The marker is
+        # written only to a root whose exact path the owner configured.
+        marker = remote + "/.genstudio-connection-" + uuid.uuid4().hex + ".bin"
+        data = secrets.token_bytes(32)
+        with tempfile.TemporaryDirectory(prefix="gs-connect-") as tmp:
+            probe_path = Path(tmp) / "probe.bin"
+            probe_path.write_bytes(data)
+            def rclone(*args):
+                return subprocess.run(["rclone", *map(str, args)], capture_output=True, timeout=30)
+            try:
+                uploaded = rclone("copyto", probe_path, marker)
+                if uploaded.returncode == 0:
+                    readback = rclone("cat", marker, "--count", len(data) + 1)
+                    result["drive_roundtrip"] = readback.returncode == 0 and readback.stdout == data
+            except (OSError, subprocess.SubprocessError):
+                pass
+            finally:
+                try:
+                    result["drive_probe_removed"] = rclone("deletefile", marker).returncode == 0
+                except (OSError, subprocess.SubprocessError):
+                    result["drive_probe_removed"] = False
+    result["ready"] = all(result[k] for k in ("ffmpeg", "ffprobe", "gemini_auth", "drive_roundtrip", "drive_probe_removed"))
+    return result
 
 
 def prepare(spec):
@@ -443,6 +499,7 @@ def main():
     p = argparse.ArgumentParser(description=__doc__)
     subs = p.add_subparsers(dest="command", required=True)
     subs.add_parser("prepare")
+    subs.add_parser("doctor")
     for name in ("status", "voice", "assemble", "finish"):
         q = subs.add_parser(name)
         q.add_argument("--project", required=True)
@@ -458,9 +515,9 @@ def main():
             q.add_argument("--html")
     a = p.parse_args()
     try:
-        result = prepare(json.load(sys.stdin)) if a.command == "prepare" else status(a.project) if a.command == "status" else voice(a.project, a.style, a.music) if a.command == "voice" else assemble(a.project, a.scenes, a.audio, a.output) if a.command == "assemble" else finish(a.project, a.video, a.html)
+        result = doctor() if a.command == "doctor" else prepare(json.load(sys.stdin)) if a.command == "prepare" else status(a.project) if a.command == "status" else voice(a.project, a.style, a.music) if a.command == "voice" else assemble(a.project, a.scenes, a.audio, a.output) if a.command == "assemble" else finish(a.project, a.video, a.html)
         print(json.dumps(result, ensure_ascii=False))
-        return 0
+        return 1 if a.command == "doctor" and not result.get("ready") else 0
     except (RuntimeError, OSError, ValueError, KeyError, TypeError, subprocess.SubprocessError) as e:
         # Never emit API response bodies or keys. JobError contains only
         # intentional operational messages; unknown exceptions use their type.

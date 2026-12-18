@@ -17,7 +17,7 @@ function reviewOnly(text){
 function refinement(text){
   const s=tr(text);
   if(isVideoRequest(text)||/\b(?:yeni gorev|baska gorev|baska konu|baska video)\b/.test(s))return false;
-  return reviewOnly(text)||/\b(?:metn\w*|seslendirme\w*|ses maliyeti|gorsel\w*|goruntu\w*|klip\w*|anlatim\w*|taslag\w*|senaryo\w*|kurgu\w*|sahne\w*|onceki|devam|bu video|bu is|repoda|ai brain)\b/.test(s);
+  return voiceApproval(text)||reviewOnly(text)||/\b(?:metn\w*|seslendirme\w*|ses maliyeti|gorsel\w*|goruntu\w*|klip\w*|anlatim\w*|taslag\w*|senaryo\w*|kurgu\w*|sahne\w*|onceki|devam|bu video|bu is|repoda|ai brain)\b/.test(s);
 }
 function describe(text){
   if(!isVideoRequest(text)||reviewOnly(text))return null;
@@ -53,24 +53,53 @@ function prepare(active,root,home=os.homedir()){
 function voiceApproval(text){
   const s=tr(String(text??"").replace(/```[\s\S]*?(?:```|$)|`[^`\n]*`|"[^"\n]*"|“[^”\n]*”/gu," ").replace(/^\s*>[^\n]*/gm," "));
   if(/\b(?:onaylamiyorum|onaylamadim|onayim yok|onay verme|izin vermiyorum|ucret cikarma|para harcama)\b/.test(s))return false;
-  return /\b(?:ses(?:lendirme)? maliyeti|ses(?:lendirme)? ucreti|gemini (?:tts )?(?:maliyeti|ucreti))\s+(?:icin\s+)?(?:onayim var|onay veriyorum|onayliyorum|izin veriyorum)\b/.test(s);
+  return /\b(?:ses(?:lendirme)? maliyeti(?:ni)?|ses(?:lendirme)? ucreti(?:ni)?|gemini (?:tts )?(?:maliyeti(?:ni)?|ucreti(?:ni)?))\s+(?:icin\s+)?(?:onayim var|onay veriyorum|onayliyorum|izin veriyorum)\b/.test(s);
+}
+// Accept an explicit affirmative answer to a recorded, operation-specific
+// question from the same session/job. Generic acknowledgements grant nothing.
+function affirmativeReply(text){
+  return /^(?:evet[, ]+)?(?:onayliyorum|onay veriyorum|izin veriyorum)(?:[.! ]*|[ ]+-go[.! ]*)$/.test(tr(text).trim());
+}
+function voiceApprovalReply(active,text){
+  return !!active?.production?.pendingVoiceApproval&&!active.production.voiceApprovalIssued&&affirmativeReply(text);
+}
+function recordVoiceQuestion(active,message){
+  const p=active?.production;if(!p||!p.gemini||!p.voice||p.voiceApprovalIssued||active.turnMode!=="work")return active;
+  const s=tr(message).replace(/```[\s\S]*?(?:```|$)|`[^`\n]*`/g," ");
+  // A request is only pending when the actual assistant output asks about
+  // the specific Gemini speech cost. No new authority until the user answers.
+  const asked=/gemini[^?\n]{0,45}\b(?:ses(?:lendirme)?\s+)?(?:maliyeti(?:ni)?|ucreti(?:ni)?)[^?\n]{0,60}\b(?:onayliyor musun|onayliyor musunuz|onay veriyor musun|onay veriyor musunuz)\b[^?\n]{0,80}\?/.test(s);
+  return asked?{...active,production:{...p,pendingVoiceApproval:true}}:active;
 }
 function issueVoiceApproval(active,event,home=os.homedir(),sessionFile){
-  const p=active?.production;if(!sessionFile||!p?.workspace||!p.gemini||!p.voice||active.turnMode!=="work"||p.voiceApprovalIssued||event.delegated||event.agent_id||!voiceApproval(event.prompt))return active;
+  const p=active?.production;if(!sessionFile||!p?.workspace||!p.gemini||!p.voice||active.turnMode!=="work"||p.voiceApprovalIssued||event.delegated||event.agent_id||!(voiceApproval(event.prompt)||voiceApprovalReply(active,event.prompt)))return active;
   // Pricing reviewed 2026-12-18, using the announced higher 2027 standard
   // rates for the conservative estimate. Scope: one request, never auto-repeat.
   const limit=Math.min(4096,Math.max(256,Math.ceil((p.durationSeconds||30)*50)));
   const dir=path.join(home,".genstudio","voice-grants");fs.mkdirSync(dir,{recursive:true,mode:0o700});
   const record={schema:1,id:p.id,workspace:p.workspace,sessionFile:path.basename(sessionFile),model:"gemini-3.8-flash-tts",maxOutputTokens:limit,maxInputBytes:8192,estimatedMaxUsd:Math.round((8192+limit*18)/1000000*1e6)/1e6,pricingSource:"https://ai.google.dev/gemini-api/docs/pricing#gemini-3.8-flash-tts",createdAt:Date.now(),expiresAt:Date.now()+86400000};
   try{fs.writeFileSync(path.join(dir,p.id+".json"),JSON.stringify(record),{mode:0o600,flag:"wx"});}catch(e){if(e.code!=="EEXIST")throw e;}
-  return {...active,production:{...p,voiceApprovalIssued:true}};
+  // Keep the initial preparation snapshot visibly distinct from live status;
+  // persist the recorded grant alongside it so the agent cannot mistake the
+  // pre-approval snapshot for a missing approval on this user turn.
+  const jobPath=path.join(p.workspace,"job.json");
+  try{
+    const job=JSON.parse(fs.readFileSync(jobPath,"utf8"));
+    if(job.id===p.id&&job.workspace===p.workspace){
+      job.preflight={...job.preflight,gemini_task_cost_approved:true,gemini_cost_approved:true};
+      const tmp=jobPath+"."+crypto.randomUUID()+".tmp";
+      try{fs.writeFileSync(tmp,JSON.stringify(job,null,2)+"\n",{mode:0o600,flag:"wx"});fs.renameSync(tmp,jobPath);}finally{fs.rmSync(tmp,{force:true});}
+    }
+  }catch{} // The live grant is authoritative, never a project-authored snapshot.
+  return {...active,production:{...p,pendingVoiceApproval:false,voiceApprovalIssued:true}};
 }
 function prompt(active){
   const p=active?.production;if(!p)return "";
   if(active.turnMode!=="work")return "Mevcut video görevi beklemede. Kullanıcının yalnız istediği incelemeyi/eleştiriyi ver; yeni metin, yeni dosya, araştırma veya üretim başlatma.";
   if(!p.workspace)return "Hedef bitmiş video; metin teslimi değildir. Hazırlık çalışmadıysa tools/production_run.py ve gerçek ortam erişimini kontrol et; görevi metne indirgeme.";
+  const approval=p.voiceApprovalIssued?" Bu işin tek ses çağrısı için kullanıcı onayı kaydedildi; yeni onay isteme.":"";
   const constraints=[p.aspect,p.durationSeconds?`${p.durationSeconds} sn`:null,p.clone?"kullanıcının ses klonu":null,p.realMedia?"gerçek medya":null].filter(Boolean).join(", ");
-  return `Bitmiş video görevi (${constraints||"brief"}). Çalışma: ${p.workspace}. Önce job.json ve script/style_context.md dosyalarını oku; uzak erişim gerekiyorsa aynı işte production_run.py status çalıştır. Metin alt aşamadır, kullanıcıya taslak veya medya seçimi sorma. Araştırma+gerçek medya, tek metin, ses, sahne üretimi, finish; aynı yetkiyle ilerle. Gemini için production_run.py voice kullan; kullanıcıya aynı ses onayını yeniden sorma. Son komut: python tools/production_run.py finish --project "${p.workspace}" --video exports/final.mp4. Yalnız doğrulanmış bitmiş videoyu teslim et.`;
+  return `Bitmiş video görevi (${constraints||"brief"}). Çalışma: ${p.workspace}. Önce job.json ve script/style_context.md dosyalarını oku; uzak erişim gerekiyorsa aynı işte production_run.py status çalıştır. Metin alt aşamadır, kullanıcıya taslak veya medya seçimi sorma. Araştırma+medya, metin ve sahneler ses erişiminden bağımsız ilerler; ses anahtarı yoksa bunları durdurma. Gemini için production_run.py voice kullan; status içindeki görev onayını esas al, aynı onayı tekrar sorma. Son komut: python tools/production_run.py finish --project "${p.workspace}" --video exports/final.mp4. Yalnız doğrulanmış bitmiş videoyu teslim et.${approval}`;
 }
 function observe(active,event,success){
   if(!active?.production||!success)return active;
@@ -137,4 +166,4 @@ function finishIssues(active){
     return issues;
   }catch{return ["Video teslim edilmedi. Metin/plan değil, gerçek video ve production_run.py finish çıktısı gerekli."];}
 }
-module.exports={describe,isVideoRequest,reviewOnly,refinement,prepare,prompt,observe,preTool,finishIssues,voiceApproval,issueVoiceApproval};
+module.exports={describe,isVideoRequest,reviewOnly,refinement,prepare,prompt,observe,preTool,finishIssues,voiceApproval,affirmativeReply,voiceApprovalReply,recordVoiceQuestion,issueVoiceApproval};

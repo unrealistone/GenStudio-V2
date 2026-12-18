@@ -34,6 +34,7 @@ function capture(previous,next,event,context){
   const pending=typeof prev.pendingUserText==="string"?prev.pendingUserText:"";
   const pendingFiles=Array.isArray(prev.pendingUploads)?prev.pendingUploads:[];
   if(type!=="UserPromptSubmit"){
+    if(type==="Stop"&&out.active)out.active=production.recordVoiceQuestion(out.active,event.last_assistant_message??event.response_text??"");
     // A completed task must not accidentally seed a new GO. Inactive
     // clarification, in contrast, survives the assistant's response.
     if(!prev.active&&!out.active){if(pending)out.pendingUserText=pending;if(pendingFiles.length)out.pendingUploads=pendingFiles;}
@@ -64,7 +65,9 @@ function capture(previous,next,event,context){
     if(prev.active?.request)active.request=prev.active.request;
     if(prev.active?.production){
       active.production=prev.active.production;
-      active.turnMode=production.reviewOnly(prompt)?"review":(controlOnly(prompt)||production.refinement(prompt)||/^\s*(?:devam|tamam|basla|başla|düzelt|duzelt)\b/iu.test(prompt))?"work":"conversation";
+      const voiceReply=production.voiceApprovalReply(prev.active,prompt);
+      if(!voiceReply&&active.production.pendingVoiceApproval)active.production={...active.production,pendingVoiceApproval:false};
+      active.turnMode=production.reviewOnly(prompt)?"review":(voiceReply||controlOnly(prompt)||production.refinement(prompt)||/^\s*(?:devam|tamam|basla|başla|düzelt|duzelt)\b/iu.test(prompt))?"work":"conversation";
       if(substantive&&production.refinement(prompt)&&active.turnMode!=="review")active.request={...active.request,refinements:[...(active.request.refinements??[]),prompt]};
     }
     active.ledger={...(active.ledger??{}),web:false,replyUrls:[]};
