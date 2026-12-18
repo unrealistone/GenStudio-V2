@@ -12,6 +12,8 @@ Key guarantees:
   - Optionally mixes commercial-safe BGM and masters to 48kHz / -14 LUFS via tools/audio_master.py.
 """
 import argparse
+import hashlib
+import math
 import json
 import os
 import re
@@ -38,18 +40,22 @@ def measure_lufs(path: str) -> tuple[float, float]:
     return float(j["input_i"]), float(j["input_tp"])
 
 
-def measure_floor_stats(path: str) -> dict:
+def measure_floor_stats(path: str, duration=None) -> dict:
     proc = subprocess.run(
         ["ffmpeg", "-i", path, "-ar", "48000", "-ac", "1", "-f", "f32le", "-"],
         stdout=subprocess.PIPE, stderr=subprocess.DEVNULL, check=True,
     )
     x = np.frombuffer(proc.stdout, dtype=np.float32)
+    if duration is not None:
+        if not math.isfinite(float(duration)) or float(duration) <= 0:
+            raise ValueError("Geçersiz konuşma süresi.")
+        x = x[:round(float(duration) * 48000)]
     win = 2400  # 50 ms at 48 kHz
     if len(x) < win:
         raise RuntimeError("Audio too short to measure noise floor.")
     dbs = sorted([
         20.0 * float(np.log10(float(np.sqrt(np.mean(x[i:i + win] ** 2)) + 1e-12)))
-        for i in range(0, len(x) - win, win)
+        for i in range(0, len(x) - win + 1, win)
     ])
     n = len(dbs)
     p10 = round(dbs[int(n * 0.10)], 2)
@@ -61,6 +67,14 @@ def measure_floor_stats(path: str) -> dict:
         "speech_p90_db": p90,
         "snr_db": round(p90 - p10, 2),
     }
+
+
+def file_hash(path):
+    h = hashlib.sha256()
+    with open(path, "rb") as f:
+        for block in iter(lambda: f.read(1 << 20), b""):
+            h.update(block)
+    return h.hexdigest()
 
 
 def main() -> None:
@@ -81,6 +95,14 @@ def main() -> None:
     raw_i, raw_tp = measure_lufs(args.raw)
     raw_stats = measure_floor_stats(args.raw)
 
+    if not math.isfinite(raw_i) or not math.isfinite(raw_tp):
+        raise RuntimeError("Ham ses sessiz veya ölçülemiyor. Ücretli çağrı tekrar edilmedi.")
+    # Track source duration so added output padding cannot create a false
+    # noise-floor pass. Keep the existing approved loudness target.
+    source_probe = run(["ffprobe", "-v", "error", "-show_entries", "format=duration", "-of", "default=nw=1:nk=1", args.raw])
+    if source_probe.returncode:
+        raise RuntimeError("Ham ses süresi okunamadı.")
+    spoken_duration = float(source_probe.stdout.strip())
     pre_gain = round(-18.0 - raw_i, 2)
     est_noise_after_gain = round(raw_stats["pause_p25_db"] + pre_gain, 1)
     nf = max(-45, min(-20, round(est_noise_after_gain + 6)))
@@ -96,7 +118,7 @@ def main() -> None:
             "equalizer=f=240:t=q:w=1.2:g=-1.5,"
             "equalizer=f=3000:t=q:w=1.4:g=1.2,"
             "acompressor=threshold=-20dB:ratio=2.2:attack=12:release=140:makeup=1.0,"
-            "alimiter=limit=-1.5dB:attack=5:release=50"
+            "alimiter=limit=-1.5dB:attack=5:release=50:level=false"
         )
         r = run(["ffmpeg", "-y", "-i", args.raw, "-af", chain, "-ar", "48000", "-ac", "2", "-c:a", "pcm_s24le", step1])
         if r.returncode != 0:
@@ -104,7 +126,7 @@ def main() -> None:
 
         s1_i, _ = measure_lufs(step1)
         post_gain = round(args.target_voice_lufs - s1_i, 2)
-        post_chain = f"volume={post_gain}dB,alimiter=limit=-1.5dB:attack=5:release=50"
+        post_chain = f"volume={post_gain}dB,alimiter=limit=-1.5dB:attack=5:release=50:level=false"
         if args.duration > 0:
             post_chain += f",apad=whole_dur={args.duration:.3f}"
         r = run(["ffmpeg", "-y", "-i", step1, "-af", post_chain, "-ar", "48000", "-ac", "2", "-c:a", "pcm_s24le", args.out])
@@ -112,11 +134,11 @@ def main() -> None:
             raise RuntimeError(f"Voice finalize failed:\n{r.stderr[-600:]}")
 
         clean_i, clean_tp = measure_lufs(args.out)
-        clean_stats = measure_floor_stats(args.out)
-        noise_passed = clean_stats["noise_floor_p10_db"] <= args.max_noise_db
+        clean_stats = measure_floor_stats(args.out, duration=spoken_duration)
+        noise_passed = clean_stats["noise_floor_p10_db"] <= args.max_noise_db and math.isfinite(clean_i) and math.isfinite(clean_tp) and clean_tp <= -0.5
 
         master_report = None
-        if args.master:
+        if args.master and noise_passed:
             os.makedirs(os.path.dirname(os.path.abspath(args.master)), exist_ok=True)
             audio_master_py = os.path.join(os.path.dirname(os.path.abspath(__file__)), "audio_master.py")
             cmd = [sys.executable, audio_master_py, "--voice", args.out, "--target-lufs", "-14.0", "--out", args.master]
@@ -145,7 +167,8 @@ def main() -> None:
     report = {
         "raw": {"path": os.path.abspath(args.raw), "lufs": raw_i, "tp": raw_tp, **raw_stats},
         "adaptive_params": {"pre_gain_db": pre_gain, "afftdn_nf": nf, "agate_threshold_db": gate_th},
-        "clean_voice": {"path": os.path.abspath(args.out), "lufs": clean_i, "tp": clean_tp, **clean_stats},
+        "spoken_duration_sec": spoken_duration,
+        "clean_voice": {"path": os.path.abspath(args.out), "sha256": file_hash(args.out), "lufs": clean_i, "tp": clean_tp, **clean_stats},
         "noise_gate_passed": noise_passed,
         "max_noise_db": args.max_noise_db,
         "master": master_report,

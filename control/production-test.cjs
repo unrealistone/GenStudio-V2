@@ -34,6 +34,49 @@ try{
   assert(!state().active.production.styleRead);
   post('Read',{file_path:context,offset:middle+1,limit:lines.length-middle},{type:'text',file:{content:lines.slice(middle).join('\n'),startLine:middle+1,numLines:lines.length-middle,totalLines:lines.length}});
   assert(state().active.production.styleRead);
+  // No phase can be authorized by the agent writing an inventory or a tick.
+  assert.equal(pre('WebSearch',{query:'Arda Guler'}).status,2);
+  assert.equal(pre('Write',{file_path:story,content:'{}'}).status,2);
+  const readPhase=(phase)=>{
+    const file=path.join(job.workspace,job.phaseContexts[phase].path);
+    const content=fs.readFileSync(file,'utf8');
+    assert.equal(pre('Read',{file_path:file}).status,0);
+    post('Read',{file_path:file},{file:{content,startLine:1}});
+    assert(state().active.production.phaseReads[phase].complete,phase);
+    return file;
+  };
+  const director=readPhase('director');
+  assert.equal(pre('WebSearch',{query:'Arda Guler'}).status,0);
+  // Simulated source responses only; these do not assert real news facts.
+  post('WebSearch',{query:'Arda Guler'},{text:'https://example.com/source https://example.org/source'});
+  fs.writeFileSync(path.join(job.workspace,'claims.json'),JSON.stringify([{text:'test fixture',sources:[{url:'https://example.com/source'},{url:'https://example.org/source'}]}]));
+  {const r=pre('Write',{file_path:story,content:'{}'});assert.equal(r.status,0,r.stderr+' '+r.stdout);}
+  const visual=path.join(job.workspace,'02_storyboard_engines.json');
+  assert.equal(pre('Write',{file_path:visual,content:'{}'}).status,2);
+  readPhase('visual');
+  assert.equal(pre('Write',{file_path:visual,content:'{}'}).status,0);
+  const voice=path.join(job.workspace,'audio','voice_report.json');
+  assert.equal(pre('Write',{file_path:voice,content:'{}'}).status,2);
+  readPhase('audio');
+  assert.equal(pre('Write',{file_path:voice,content:'{}'}).status,0);
+  const critic=path.join(job.workspace,'04_independent_critic.json');
+  assert.equal(pre('Write',{file_path:critic,content:'{}'}).status,2);
+  readPhase('quality');
+  assert.equal(pre('Write',{file_path:critic,content:'{}'}).status,0);
+  const captions=path.join(job.workspace,'captions.ass');
+  assert.equal(pre('Write',{file_path:captions,content:'x'}).status,2);
+  readPhase('subtitles');
+  assert.equal(pre('Write',{file_path:captions,content:'x'}).status,0);
+  for(const file of [path.join(job.workspace,'job.json'),director,context]){
+    assert.equal(pre('Write',{file_path:file,content:'tampered'}).status,2);
+    assert.equal(pre('apply_patch',{patch:'*** Begin Patch\n*** Update File: '+file+'\n@@\n-x\n+y\n*** End Patch'}).status,2);
+  }
+  const original=fs.readFileSync(director,'utf8');
+  fs.writeFileSync(director,original+'tampered');
+  assert.equal(pre('Write',{file_path:story,content:'{}'}).status,2);
+  fs.writeFileSync(director,original);
+  {const r=pre('Write',{file_path:story,content:'{}'});assert.equal(r.status,0,r.stderr+' '+r.stdout);}
+  console.log('PASS: all applicable production contexts are mandatory, actual paged reads, protected brief/context, independent phase enforcement');
   const priorNative=state();
   assert.equal(call('UserPromptSubmit',{prompt:'FAIL: İlk ödeme açık değil. -go -repo',source:'system',prompt_id:'sys-1'}).stdout.trim(),'{}');assert.deepEqual(state(),priorNative);
   call('UserPromptSubmit',{prompt:'Devam',source:'user',prompt_id:'user-1'});

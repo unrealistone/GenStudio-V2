@@ -4,6 +4,7 @@
 const fs=require("node:fs"),path=require("node:path"),crypto=require("node:crypto"),os=require("node:os");
 const {spawnSync}=require("node:child_process");
 const evidence=require("./native-evidence.cjs");
+const phaseContract=require("./phase-contract.cjs");
 const tr=s=>String(s??"").toLocaleLowerCase("tr").replace(/ı/g,"i").normalize("NFKD").replace(/\p{M}/gu,"");
 const isVideoRequest=text=>{
   const s=tr(text);
@@ -99,38 +100,12 @@ function prompt(active){
   if(!p.workspace)return "Hedef bitmiş video; metin teslimi değildir. Hazırlık çalışmadıysa tools/production_run.py ve gerçek ortam erişimini kontrol et; görevi metne indirgeme.";
   const approval=p.voiceApprovalIssued?" Bu işin tek ses çağrısı için kullanıcı onayı kaydedildi; yeni onay isteme.":"";
   const constraints=[p.aspect,p.durationSeconds?`${p.durationSeconds} sn`:null,p.clone?"kullanıcının ses klonu":null,p.realMedia?"gerçek medya":null].filter(Boolean).join(", ");
-  return `Bitmiş video görevi (${constraints||"brief"}). Çalışma: ${p.workspace}. Önce job.json ve script/style_context.md dosyalarını oku; uzak erişim gerekiyorsa aynı işte production_run.py status çalıştır. Metin alt aşamadır, kullanıcıya taslak veya medya seçimi sorma. Araştırma+medya, metin ve sahneler ses erişiminden bağımsız ilerler; ses anahtarı yoksa bunları durdurma. Gemini için production_run.py voice kullan; status içindeki görev onayını esas al, aynı onayı tekrar sorma. Son komut: python tools/production_run.py finish --project "${p.workspace}" --video exports/final.mp4. Yalnız doğrulanmış bitmiş videoyu teslim et.${approval}`;
-}
-// Read receipts describe observed text, not the requested offset or tool name.
-// This handles complete reads, paged reads and native line-numbered results.
-// Ranges from different versions of the context must never be combined.
-function styleReadReceipt(file,event,previous){
-  try{
-    const norm=s=>String(s).replace(/\r\n?/g,"\n");
-    const split=s=>{const a=norm(s).split("\n");if(a.at(-1)==="")a.pop();return a;};
-    const content=norm(fs.readFileSync(file,"utf8")),all=split(content);
-    const digest=crypto.createHash("sha256").update(content).digest("hex");
-    const r=event.tool_response??event.tool_output;
-    const body=r?.file??r;
-    const text=typeof body==="string"?body:typeof body?.content==="string"?body.content:typeof body?.text==="string"?body.text:null;
-    if(text===null)return previous;
-    const got=split(text),input=event.tool_input??{};
-    let from=Number(body?.startLine??input.offset??input.StartLine??1)-1;
-    let seen=got;
-    const numbered=got.map(x=>/^\s*(\d+)\t(.*)$/.exec(x));
-    if(numbered.length&&numbered.every(Boolean)){
-      from=Number(numbered[0][1])-1;
-      if(numbered.some((m,i)=>Number(m[1])!==from+i+1))return previous;
-      seen=numbered.map(m=>m[2]);
-    }
-    if(!Number.isInteger(from)||from<0||!seen.length||from+seen.length>all.length||seen.some((v,i)=>v!==all[from+i]))return previous;
-    const ranges=[...(previous?.digest===digest?previous.ranges:[]),[from,from+seen.length]].sort((a,b)=>a[0]-b[0]);
-    const merged=[];for(const range of ranges){const last=merged.at(-1);if(last&&last[1]>=range[0])last[1]=Math.max(last[1],range[1]);else merged.push([...range]);}
-    return {digest,ranges:merged,complete:merged.length===1&&merged[0][0]===0&&merged[0][1]===all.length};
-  }catch{return previous;}
+  return `Bitmiş video görevi (${constraints||"brief"}). Çalışma: ${p.workspace}. Önce job.json ve script/director_context.md dosyalarını oku; ilgili aşama bağlamını işlemden önce oku; uzak erişim gerekiyorsa aynı işte production_run.py status çalıştır. Metin alt aşamadır, kullanıcıya taslak veya medya seçimi sorma. Araştırma+medya, metin ve sahneler ses erişiminden bağımsız ilerler; ses anahtarı yoksa bunları durdurma. Gemini için production_run.py voice kullan; status içindeki görev onayını esas al, aynı onayı tekrar sorma. Son komut: python tools/production_run.py finish --project "${p.workspace}" --video exports/final.mp4. Yalnız doğrulanmış bitmiş videoyu teslim et.${approval}`;
 }
 function observe(active,event,success){
   if(!active?.production||!success)return active;
+  const observed=phaseContract.observe(active.production,event);
+  if(observed!==active.production)active={...active,production:observed};
   const p=active.production;
   const names=["Read","ReadFile","read_file","view_file"];
   const input=event.tool_input??{};
@@ -142,18 +117,20 @@ function observe(active,event,success){
     const lines=output.split(/\r?\n/).filter(x=>x.trim().startsWith("{"));
     try{const rec=JSON.parse(lines.at(-1));if(rec.ok===true&&rec.passed===true&&rec.id===p.id&&rec.workspace===p.workspace&&/^[a-f0-9]{64}$/.test(rec.sha256))return {...active,evidence:{...(active.evidence??{}),videoProduced:true,videoVerified:true},production:{...p,finishedSha:rec.sha256,finishObserved:true}};}catch{}
   }
-  if(names.includes(event.tool_name)&&typeof f==="string"&&p.workspace&&path.resolve(event.cwd??".",f)===path.join(p.workspace,"script","style_context.md")){
-    const receipt=styleReadReceipt(path.resolve(event.cwd??".",f),event,p.styleReadReceipt);
+  if(!p.phaseContexts&&names.includes(event.tool_name)&&typeof f==="string"&&p.workspace&&path.resolve(event.cwd??".",f)===path.join(p.workspace,"script","style_context.md")){
+    const receipt=phaseContract.readReceipt(path.resolve(event.cwd??".",f),event,p.styleReadReceipt);
     if(receipt)return {...active,production:{...p,styleRead:receipt.complete,styleReadReceipt:receipt}};
   }
+  if(p.phaseContexts&&phaseContract.phasesFor(active,event,require("./policy.json")).phases.includes("subtitles"))return {...active,production:{...p,usedSubtitles:true}};
   return active;
 }
 function preTool(active,event,policy){
   if(!active?.production)return null;
   const p=active.production,n=event.tool_name,input=event.tool_input??{};
   if(active.turnMode!=="work")return "Bu tur yalnız kullanıcının yeni mesajını yanıtlamak için. Yeni üretim, araştırma veya dosya değişikliği yapma; önceki video görevi korunuyor.";
+  const stageProblem=phaseContract.gate(active,event,policy);if(stageProblem)return stageProblem;
   // Read context BEFORE the first authored script, not a retrospective tick.
-  if(p.workspace&&!p.styleRead&&(p.voice||p.news)){
+  if(!p.phaseContexts&&p.workspace&&!p.styleRead&&(p.voice||p.news)){
     const target=input.file_path??input.path??input.Path??input.AbsolutePath;
     const name=typeof target==="string"?path.basename(target):"";
     const cmd=String(input.command??input.CommandLine??"");
@@ -171,6 +148,7 @@ function preTool(active,event,policy){
 function finishIssues(active){
   const p=active?.production;if(!p)return [];
   if(!p.workspace)return ["Bitmiş video için gerçek çalışma klasörü ve çıktı yok."];
+  const phaseIssues=phaseContract.finishIssues(active);if(phaseIssues.length)return phaseIssues;
   if(!p.finishObserved)return ["Gerçek bitmiş video üretim/teslim komutu başarıyla tamamlanmadı."];
   try{
     const receipt=JSON.parse(fs.readFileSync(path.join(p.workspace,"critic","job_delivery.json"),"utf8"));

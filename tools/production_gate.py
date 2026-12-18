@@ -17,6 +17,7 @@ Exits 0 ONLY when all gates pass and writes critic/production_gate_pass.json.
 Exits 1 with concrete machine-readable failure reasons for self-healing loops.
 """
 import argparse
+import math
 import json
 import os
 import subprocess
@@ -101,15 +102,34 @@ def check_storyboard(proj: str) -> list[str]:
 
 
 def check_audio_report(proj: str) -> list[str]:
-    errs = []
+    """Check the actual clean narration, not an agent-authored PASS flag."""
     vp = os.path.join(proj, "audio", "voice_report.json")
     data, err = load_json(vp)
     if err:
         return [f"AUDIO_GATE: {err} (run python tools/voice_pipeline.py first)"]
-    if not data.get("noise_gate_passed"):
-        p10 = data.get("clean_voice", {}).get("noise_floor_p10_db")
-        errs.append(f"AUDIO_NOISE_FAIL: p10={p10} dB exceeds limit.")
-    return errs
+    try:
+        from pathlib import Path
+        from voice_pipeline import measure_floor_stats, measure_lufs
+        root = Path(proj).resolve()
+        item = data["clean_voice"]
+        # All voice pipeline products for a video job belong in audio/.
+        # Resolve by basename to allow a Drive project to move between devices.
+        clean = (root / "audio" / Path(str(item["path"]).replace("\\", "/")).name).resolve()
+        if not clean.is_relative_to(root / "audio") or not clean.is_file():
+            return ["AUDIO_GATE: gerçek temiz ses dosyası eksik."]
+        if item.get("sha256") != file_sha256(str(clean)):
+            return ["AUDIO_GATE: ses raporu güncel ses dosyasına ait değil."]
+        stats = measure_floor_stats(str(clean), duration=data.get("spoken_duration_sec"))
+        loudness, peak = measure_lufs(str(clean))
+        if not math.isfinite(loudness) or not math.isfinite(peak):
+            return ["AUDIO_GATE: ses seviyesi ölçülemedi veya ses sessiz."]
+        if data.get("noise_gate_passed") is not True or stats["noise_floor_p10_db"] > -80.0:
+            return [f"AUDIO_NOISE_FAIL: gerçek p10={stats['noise_floor_p10_db']} dB exceeds -80 dB."]
+        if peak > -0.5:
+            return [f"AUDIO_PEAK_FAIL: gerçek true peak={peak} dBTP."]
+        return []
+    except (KeyError, TypeError, ValueError, OSError, RuntimeError, subprocess.SubprocessError) as e:
+        return [f"AUDIO_GATE: gerçek ses doğrulaması başarısız: {type(e).__name__}."]
 
 
 def check_video_critic(proj: str, video_path: str, require_audio=True) -> list[str]:
@@ -129,8 +149,14 @@ def check_video_critic(proj: str, video_path: str, require_audio=True) -> list[s
     if require_audio and not data.get("has_audio"):
         errs.append("VIDEO_GATE: video has no audio track.")
     lufs = float((data.get("loudness") or {}).get("input_i", -99.0))
-    if data.get("has_audio") and not (-16.5 <= lufs <= -12.0):
-        errs.append(f"LOUDNESS_OUT_OF_RANGE: {lufs} LUFS (expected -16.5..-12.0).")
+    if data.get("has_audio"):
+        if not math.isfinite(lufs) or not (-16.5 <= lufs <= -12.0):
+            errs.append(f"LOUDNESS_OUT_OF_RANGE: {lufs} LUFS (expected -16.5..-12.0).")
+        peak = float((data.get("loudness") or {}).get("input_tp", "nan"))
+        if not math.isfinite(peak) or peak > -0.5:
+            errs.append(f"TRUE_PEAK_FAIL: {peak} dBTP (maximum -0.5).")
+        if data.get("audio_sample_rate") != 48000:
+            errs.append("AUDIO_SAMPLE_RATE_FAIL: 48000 Hz gerekli.")
     return errs
 
 
@@ -191,7 +217,7 @@ def check_independent_critic(proj: str, video: str = "") -> list[str]:
         return [err]
     if str(data.get("verdict", "")).upper() != "PASS":
         errs.append(f"INDEPENDENT_CRITIC_NOT_PASS: verdict={data.get('verdict')} issues={data.get('issues')}")
-    if not data.get("reviewer_agent") or data.get("reviewer_agent") == data.get("author_agent"):
+    if not data.get("reviewer_agent") or not data.get("author_agent") or data.get("reviewer_agent") == data.get("author_agent"):
         errs.append("INDEPENDENT_CRITIC_RULE: reviewer_agent must be separate from author_agent.")
     if video and os.path.isfile(video):
         if data.get("video_sha256") != file_sha256(video):
@@ -207,6 +233,8 @@ def main() -> None:
     args = p.parse_args()
 
     proj = os.path.abspath(args.project_dir)
+    from pathlib import Path
+    (Path(proj) / "critic" / "production_gate_pass.json").unlink(missing_ok=True)
     job, _ = load_json(os.path.join(proj, "job.json"))
     # Legacy projects retain their existing checks. A new explicitly silent
     # or non-narrated job does not inherit a narration-only gate.

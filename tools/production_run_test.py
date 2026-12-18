@@ -54,6 +54,40 @@ class ProductionTests(unittest.TestCase):
             with self.assertRaises(pr.JobError): pr.finish(p,'exports/final.mp4')
             self.assertFalse((p/'critic'/'job_delivery.json').exists())
 
+    def test_voice_floor_measured_without_padding(self):
+        import numpy as np
+        from voice_pipeline import measure_floor_stats
+        from production_gate import check_audio_report
+        with tempfile.TemporaryDirectory() as tmp:
+            p=Path(tmp); (p/'audio').mkdir()
+            f=p/'audio'/'clean.wav'
+            # Continuous low-level noise during the source, appended silence
+            # would falsely pass the old percentile gate.
+            rng=np.random.default_rng(5)
+            x=np.concatenate([rng.normal(0,0.004,48000),np.zeros(48000*3)])
+            with wave.open(str(f),'wb') as w:
+                w.setnchannels(1);w.setsampwidth(2);w.setframerate(48000);w.writeframes((x*32767).astype('<i2').tobytes())
+            self.assertLessEqual(measure_floor_stats(str(f))['noise_floor_p10_db'],-80)
+            self.assertGreater(measure_floor_stats(str(f),duration=1)['noise_floor_p10_db'],-80)
+            pr.write_json(p/'audio'/'voice_report.json',{'noise_gate_passed':True,'spoken_duration_sec':1,'clean_voice':{'path':str(f),'sha256':pr.sha(f)}})
+            self.assertTrue(check_audio_report(str(p)))
+            with f.open('ab') as out: out.write(b'tamper')
+            self.assertTrue(check_audio_report(str(p)))
+
+    def test_helper_trim_keeps_silent_margins(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            p=Path(tmp); raw=p/'raw.wav'; out=p/'trim.wav'
+            # Synthetic segments only: testing exact silence boundaries.
+            import numpy as np
+            rate=48000
+            def tone(sec): return (np.sin(2*np.pi*440*np.arange(round(rate*sec))/rate)*4000).astype('<i2')
+            x=np.concatenate([tone(.5),np.zeros(rate//2,dtype='<i2'),tone(1),np.zeros(rate//2,dtype='<i2'),tone(.5)])
+            with wave.open(str(raw),'wb') as w:
+                w.setnchannels(1);w.setsampwidth(2);w.setframerate(rate);w.writeframes(x.tobytes())
+            pr.trim_wrapped(raw,out)
+            duration=float(pr.probe(out)['format']['duration'])
+            self.assertAlmostEqual(duration,1.5,places=2)
+
     def test_doctor_no_credentials_or_remote(self):
         with patch.dict(os.environ, {}, clear=True), patch.object(pr, "load_genstudio_env"), patch.object(pr, "mount_root", return_value=None), patch.object(pr, "remote_root", return_value=None):
             result = pr.doctor()
