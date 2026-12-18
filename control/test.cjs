@@ -60,7 +60,7 @@ function tests(evaluate,policy) {
   const evt=(type,extra={})=>({session_id:"s",hook_event_name:type,...extra});
   const step=(type,state,extra={},platform="claude")=>evaluate(evt(type,extra),state,policy,platform);
   const stopped=step("SessionStart",null).state;
-  const proposal=(s,labels)=>step("Stop",s,{last_assistant_message:"Planı açıkladım.\nYetki kapsamı: "+labels}).state;
+  const proposal=(s,labels)=>step("Stop",step("UserPromptSubmit",s,{prompt:"İstenen iş: "+labels}).state,{last_assistant_message:"Planı açıkladım.\nYetki kapsamı: "+labels}).state;
   const grant=(labels,platform="claude")=>step("UserPromptSubmit",proposal(stopped,labels),{prompt:"-go",turn_id:"t1"},platform).state;
   const call=(s,tool,input=tool==="Bash"?{command:"ffmpeg -version"}:{},platform="claude",turn_id="t1")=>step("PreToolUse",s,{tool_name:tool,tool_input:input,turn_id},platform).allow;
   run("no_go",()=>!call(stopped,"Read"));
@@ -72,7 +72,9 @@ function tests(evaluate,policy) {
     for(const spec of ["*** Add File: .github/new.txt\n+x","*** Delete File: README.md","*** Update File: README.md\n*** Move to: ../renamed.md"]){
       const call=event("apply_patch",{patch:spec});
       const verdict=decide(call);
-      if(verdict.allow||!verdict.repoEntryChange||!approvalRoute(call,verdict,platform))return false;
+      if(verdict.allow)return false;
+      if(!spec.includes(".github/")&&(!verdict.repoEntryChange||!approvalRoute(call,verdict,platform)))return false;
+      if(spec.includes(".github/")&&verdict.grantable===true)return false;
       if(evaluate(call,stopped,policy,platform,options).ask)return false;
     }
     return decide(event("Read",{file_path:"README.md"})).allow&&
@@ -89,7 +91,7 @@ function tests(evaluate,policy) {
       decide(event("PowerShell",{command:"Set-Content -LiteralPath README.md -Value x"})).allow;
   }));
   run("quoted_go",()=>!step("UserPromptSubmit",proposal(stopped,"web araştırması"),{prompt:'"-go" nedir?'}).state.active);
-  run("go_without_labels",()=>["go","GO","-go","Bu işi yap -go"].every(prompt=>{const r=step("UserPromptSubmit",stopped,{prompt});return r.context==="granted"&&call(r.state,"Read")&&call(r.state,"Bash")&&call(r.state,"WebSearch")&&call(r.state,"Agent")&&!call(r.state,"SendMessage")}));
+  run("go_without_labels",()=>["go","GO","-go","Bu işi yap -go"].every(prompt=>{const r=step("UserPromptSubmit",step("UserPromptSubmit",stopped,{prompt:"Dosyaları incele."}).state,{prompt});return r.context==="granted"&&call(r.state,"Read")&&call(r.state,"Bash")&&call(r.state,"WebSearch")&&call(r.state,"Agent")&&!call(r.state,"SendMessage")}));
   run("scoped_go",()=>!!step("UserPromptSubmit",proposal(stopped,"web araştırması"),{prompt:"-go"}).state.active);
   run("inline_go",()=>["Tamam, bu işi yap -go.", "-GO, devam et", "GenStudio'yu güncelle -go"].every(prompt=>!!step("UserPromptSubmit",proposal(stopped,"yerel çalışma"),{prompt}).state.active));
   run("only_go_marker",()=>["GO nedir?","BAŞLA","go mu?","-gone","--go","abc-go","\"-go\"","'-go'","\`-go\`","“ -go ”"].every(prompt=>!hasGoMarker(prompt)));
@@ -132,7 +134,7 @@ function tests(evaluate,policy) {
     const hook=path.join(__dirname,"hook.cjs");
     const send=(e)=>spawnSync(process.execPath,[hook,"claude"],{input:JSON.stringify({cwd:root,...e}),env:{...process.env,HOME:home,USERPROFILE:home},encoding:"utf8"});
     const tool=(sid,id)=>send({session_id:sid,hook_event_name:"PreToolUse",tool_name:"Read",tool_use_id:id,tool_input:{file_path:path.join(root,"README.md")}}).status;
-    send({session_id:"A",hook_event_name:"UserPromptSubmit",prompt:"-go dene"});
+    send({session_id:"A",hook_event_name:"UserPromptSubmit",prompt:"Dosyayı kontrol et -go"});
     const before=tool("A","1");
     send({session_id:"A",hook_event_name:"SessionStart",source:"resume"});
     const afterResume=tool("A","2");
@@ -149,7 +151,7 @@ function tests(evaluate,policy) {
     }
     send({session_id:"A",hook_event_name:"SessionStart",source:"startup"});
     const afterStale=tool("A","4"); // ambiguous startup still expires after 30 minutes
-    send({session_id:"A",hook_event_name:"UserPromptSubmit",prompt:"-go yine"});
+    send({session_id:"A",hook_event_name:"UserPromptSubmit",prompt:"Dosyayı yeniden kontrol et -go"});
     send({session_id:"A",hook_event_name:"UserPromptSubmit",prompt:"DUR"});
     send({session_id:"A",hook_event_name:"SessionStart",source:"resume"});
     const afterStop=tool("A","5");
@@ -219,7 +221,7 @@ function tests(evaluate,policy) {
     const first=step("Stop",unv,{last_assistant_message:"Görev durumu: tamamlandı"});
     const second=step("Stop",first.state,{last_assistant_message:"Görev durumu: tamamlandı",stop_hook_active:true});
     const after=step("UserPromptSubmit",second.state,{prompt:"şimdi şunu yap",turn_id:"t1"}).state;
-    return done.active===null&&first.state.active&&first.context==="unverified"&&second.state.active===null&&second.context==="verification_failed"&&!call(after,"Read");
+    return done.active===null&&first.state.active&&first.context==="unverified"&&!!second.state.active&&second.state.active.completionRejected===true&&second.context==="verification_failed"&&call(after,"Read");
   });
   run("fresh_go_clean_page",()=>{
     const s=grant("yerel çalışma");
@@ -284,7 +286,7 @@ function tests(evaluate,policy) {
     return !v.allow&&approvalRoute(e,v,platform)===null;
   }));
   run("normal_calls_no_widget",()=>["claude","codex","antigravity","kimi"].every(platform=>{
-    const s=step("UserPromptSubmit",stopped,{prompt:"go",turn_id:"t1"},platform).state;
+    const s=step("UserPromptSubmit",step("UserPromptSubmit",stopped,{prompt:"Dosyaları incele.",turn_id:"t0"},platform).state,{prompt:"go",turn_id:"t1"},platform).state;
     return [["Read",{}],["WebSearch",{}],["Bash",{command:"ffmpeg -version"}],["Write",{file_path:"projects/output.txt"}],["Agent",{}]].every(([tool_name,tool_input])=>{
       const e=evt("PreToolUse",{tool_name,tool_input,turn_id:"t1"}),v=evaluate(e,s,policy,platform);
       return v.allow&&approvalRoute(e,v,platform)===null;
@@ -1008,7 +1010,7 @@ function tests(evaluate,policy) {
   run("task_completed_with_next_proposal",()=>{
     const s=step("Stop",grant("yerel çalışma"),{last_assistant_message:"İlk görev bitti.\nGörev durumu: tamamlandı\nYetki kapsamı: yerel çalışma"}).state;
     const nextGo=step("UserPromptSubmit",s,{prompt:"-go",turn_id:"t2"}).state;
-    return !call(s,"Bash")&&s.pending.includes("work")&&call(nextGo,"Bash");
+    return !call(s,"Bash")&&s.pending.includes("work")&&!call(nextGo,"Bash"); // agent proposal alone cannot authorize a new task
   });
   run("revoke_commands",()=>{
     const cmds=["DUR","stop","İPTAL","cancel","KİLİTLE","lock","yetkiyi geri çek","Yetkiyi iptal et.","Görevi bitir!"];
@@ -1072,6 +1074,7 @@ function tests(evaluate,policy) {
     const ag=(raw,st,info)=>{const a=adaptAntigravityEvent(raw,st,info);return a.skip?{allow:true,state:st,skipped:true}:evaluate(a.event,st,policy,"antigravity");};
     let s=ag({conversationId:"c1",hookEventName:"SessionStart"},null).state;
     if(ag({conversationId:"c1",hookEventName:"PreToolUse",toolCall:{name:"read_file",args:{Path:"README.md"}}},s,{turnId:"0"}).allow)return false;
+    s=ag({conversationId:"c1",hookEventName:"PreInvocation",lastUserInput:"Dosyaları incele.",invocationNum:0},s,{turnId:"1"}).state;
     s=ag({conversationId:"c1",hookEventName:"Stop",terminationReason:"NO_TOOL_CALL"},s,{lastAssistantMessage:"Öneri.\nYetki kapsamı: yerel çalışma"}).state;
     s=ag({conversationId:"c1",hookEventName:"PreInvocation",lastUserInput:"-go",invocationNum:1},s,{turnId:"2"}).state;
     if(!ag({conversationId:"c1",hookEventName:"PreToolUse",toolCall:{name:"read_file",args:{Path:"README.md"}}},s,{turnId:"2"}).allow)return false;
@@ -1233,6 +1236,7 @@ function tests(evaluate,policy) {
       const noWidget=r=>decision(r)!=="ask"&&(r.status===0||r.status===2);
       const before=tool("Read",{file_path:path.join(root,"RULES.md")});
       if(before.status!==2||decision(before)==="ask")return false;
+      invoke("UserPromptSubmit",{prompt:"Normal görev araçlarını kontrol et."});
       const go=invoke("UserPromptSubmit",{prompt:"go"});
       if(go.status!==0||!go.output.hookSpecificOutput?.additionalContext?.includes("Görev yetkili"))return false;
       // Madde 4 gate: research/browser tools need a skill/tool discovery first (control/audit.cjs); record one.
@@ -1324,9 +1328,9 @@ function tests(evaluate,policy) {
       };
       const prompt=(id,lastUserInput,invocationNum=0)=>invoke(id,"PreInvocation",{lastUserInput,invocationNum});
       const call=(id,name,args,lastUserInput)=>invoke(id,"PreToolUse",{lastUserInput,toolCall:{id:"native-call",name,args}});
-      if(!prompt("parent","-go").injectSteps?.[0]?.systemMessage)return false;
+      if(!prompt("parent","Logo tasarla -go").injectSteps?.[0]?.systemMessage)return false;
       if(call("parent","run_command",{CommandLine:"python work/voice/clone.py",BypassSandbox:true}).decision!=="allow")return false;
-      if(call("parent","run_command",{CommandLine:"Copy-Item work/a.svg RULES.md",BypassSandbox:true}).decision!=="force_ask")return false;
+      if(call("parent","run_command",{CommandLine:"Copy-Item work/a.svg RULES.md",BypassSandbox:true}).decision!=="deny")return false;
       if(call("unrelated2","run_command",{CommandLine:"python work/voice/clone.py",BypassSandbox:true}).decision!=="deny")return false;
       const single=call("parent","invoke_subagent",{TypeName:"image-generator",Role:"designer",Prompt:"Create the approved logo"});
       if(single.decision!=="allow"||typeof single.overwrite?.Prompt!=="string"||Object.hasOwn(single.overwrite,"Subagents"))return false;
@@ -1341,14 +1345,14 @@ function tests(evaluate,policy) {
         const retry=call(id,"run_command",{CommandLine:verifyCommand,WorkingDirectory:protectedCwd},p);
         if(retry.decision!=="deny"||!retry.reason?.includes("Çalışma dizini düzeltmesi"))return false;
         if(call(id,"run_command",{CommandLine:verifyCommand,WorkingDirectory:scratch},p).decision!=="allow")return false;
-        if(call(id,"run_command",{CommandLine:'python "'+path.join(scratch,"cad_verify.py")+'" --out-dir "'+path.join(protectedCwd,"wiki")+'"',WorkingDirectory:scratch},p).decision!=="force_ask")return false;
+        if(call(id,"run_command",{CommandLine:'python "'+path.join(scratch,"cad_verify.py")+'" --out-dir "'+path.join(protectedCwd,"wiki")+'"',WorkingDirectory:scratch},p).decision!=="deny")return false;
       }
       if(call("image-child","send_message",{Recipient:"parent",Message:"Finished the approved logo"},task).decision!=="allow")return false;
       if(call("parent","send_message",{Recipient:"image-child",Message:"Check the approved logo"}).decision!=="allow")return false;
       if(prompt("image-child","Check the approved logo",1).terminationBehavior==="terminate")return false;
       if(call("image-child","generate_image",{Prompt:"Check",ImageName:"review.png"},"Check the approved logo").decision!=="allow")return false;
-      if(call("image-child","write_file",{Path:"RULES.md"},"Check the approved logo").decision!=="force_ask")return false;
-      if(call("image-child","send_message",{Recipient:"unrelated",Message:"new work"}).decision!=="force_ask")return false;
+      if(call("image-child","write_file",{Path:"RULES.md"},"Check the approved logo").decision!=="deny")return false;
+      if(call("image-child","send_message",{Recipient:"unrelated",Message:"new work"}).decision!=="deny")return false;
       if(prompt("unrelated",task).terminationBehavior!=="terminate")return false;
       const batch=call("parent","invoke_subagent",{Subagents:[
         {Prompt:"Read reference",Role:"reader",TypeName:"self",Workspace:"inherit"},
@@ -1363,7 +1367,7 @@ function tests(evaluate,policy) {
       const nested=call("image-child","invoke_subagent",{TypeName:"self",Role:"critic",Prompt:"Inspect the approved result"});
       if(nested.decision!=="allow"||prompt("grandchild",nested.overwrite.Prompt).terminationBehavior==="terminate")return false;
       if(call("grandchild","read_file",{Path:"README.md"}).decision!=="allow")return false;
-      if(call("parent","generate_image",{Prompt:"Logo",Paid:true}).decision!=="force_ask")return false;
+      if(call("parent","generate_image",{Prompt:"Logo",Paid:true}).decision!=="deny")return false;
       if(call("unrelated2","generate_image",{Prompt:"Logo"}).decision!=="deny")return false;
       prompt("parent","DUR",1);
       return ["image-child","batch-0","batch-1","batch-2","grandchild"].every(id=>call(id,"read_file",{Path:"README.md"}).decision==="deny");
@@ -1382,7 +1386,7 @@ function tests(evaluate,policy) {
         if(result.status!==0)throw Error("hook exit "+result.status+": "+result.stderr);
         return JSON.parse(result.stdout.trim()||"{}");
       };
-      if(!invoke("parent","PreInvocation",{lastUserInput:"-go",invocationNum:0}).injectSteps?.[0]?.systemMessage)return false;
+      if(!invoke("parent","PreInvocation",{lastUserInput:"Sahneyi hazırla -go",invocationNum:0}).injectSteps?.[0]?.systemMessage)return false;
       const single=invoke("parent","PreToolUse",{lastUserInput:"-go",toolCall:{id:"c1",name:"invoke_subagent",args:{TypeName:"image-generator",Role:"designer",Prompt:"Create scene"}}});
       if(single.decision!=="allow"||typeof single.overwrite?.Prompt!=="string")return false;
       const task=single.overwrite.Prompt;
@@ -1425,7 +1429,7 @@ function tests(evaluate,policy) {
     return !stopOk.state?.active;
   });
   run("rule_lock_uploaded_media_inspection",()=>{
-    const g=evaluate(evt("UserPromptSubmit",{prompt:"-go",turn_id:"t1",uploaded_files:["C:/tmp/ref1.mp4"]}),null,policy,"antigravity");
+    const g=evaluate(evt("UserPromptSubmit",{prompt:"Referans videoyu incele -go",turn_id:"t1",uploaded_files:["C:/tmp/ref1.mp4"]}),null,policy,"antigravity");
     if(!g.state?.active?.evidence?.uploaded?.length)return false;
     const stopBlocked=evaluate(evt("Stop",{last_assistant_message:"İnceledim.\nGörev durumu: tamamlandı"}),g.state,policy,"antigravity");
     if(!stopBlocked.state?.active||stopBlocked.context!=="unverified")return false;
@@ -1465,24 +1469,26 @@ function tests(evaluate,policy) {
       &&r.receiptProblem("x",[])===null;                                                   // unparsable rules never block
   });
   run("receipt_real_hook_process",()=>{
-    const os=require("node:os");const {spawnSync}=require("node:child_process");
-    const home=fs.mkdtempSync(path.join(os.tmpdir(),"gs-receipt-"));
-    const hook=path.join(__dirname,"hook.cjs");
+    const os=require("node:os"),{spawnSync}=require("node:child_process");
+    const home=fs.mkdtempSync(path.join(os.tmpdir(),"gs-completion-")),hook=path.join(__dirname,"hook.cjs");
     const send=e=>spawnSync(process.execPath,[hook,"claude"],{input:JSON.stringify({cwd:root,session_id:"R",...e}),env:{...process.env,HOME:home,USERPROFILE:home},encoding:"utf8"});
-    send({hook_event_name:"UserPromptSubmit",prompt:"Bu işi yap -go"});
-    const blocked=m=>/"decision":"block"/.test(send({hook_event_name:"Stop",last_assistant_message:m}).stdout);
-    const n=[1,2,3,4,5,6,7,8,9,10],good="Tamam.\n"+require("./receipt.cjs").example(n)+"\nGörev durumu: tamamlandı";
-    const readOk=()=>send({hook_event_name:"PreToolUse",tool_name:"Read",tool_use_id:"r"+Math.random(),tool_input:{file_path:path.join(root,"README.md")}}).status===0;
-    // 2026-12-17: makbuz satırı artık yazılmaz. Kural ihlali (çok uzun yanıt) yazıyla itiraf edilse bile geçmez.
-    const longMsg="kelime ".repeat(200)+"\nGörev durumu: tamamlandı";
-    const violation=blocked(longMsg)&&blocked(longMsg+"\nİhlal: 7. madde, uzun yazdım.");  // ihlal engellenir, itiraf kurtarmaz
-    const grantKept=readOk();                                                           // ... and the rejected reply did NOT close the task
-    const noStatus=blocked("Tamam.");                                                   // closing status line missing
-    const noReceipt=!blocked("Tamam.\nGörev durumu: tamamlandı");                     // makbuz istenmiyor
-    const accepted=!blocked(good);
-    send({hook_event_name:"UserPromptSubmit",prompt:"Yeni iş -go"});
-    const stubborn=[1,2,3].every(()=>blocked(longMsg))&&!blocked(longMsg);
-    return noReceipt&&violation&&grantKept&&noStatus&&accepted&&stubborn;
+    const stop=m=>send({hook_event_name:"Stop",last_assistant_message:m});
+    const blocked=r=>/"decision":"block"/.test(r.stdout);
+    const readOk=()=>send({hook_event_name:"PreToolUse",tool_name:"Read",tool_use_id:"r",tool_input:{file_path:path.join(root,"README.md")}}).status===0;
+    try{
+      send({hook_event_name:"UserPromptSubmit",prompt:"Dosyayı incele -go"});
+      const longMsg="kelime ".repeat(200)+"\nGörev durumu: tamamlandı";
+      const first=blocked(stop(longMsg));
+      const repeated=stop(longMsg);
+      const retained=readOk();
+      // Same rejected completion cannot consume an unbounded retry loop or close the task.
+      const failed=!blocked(repeated)&&/tamamlanmış kabul edilmedi/.test(repeated.stderr);
+      send({hook_event_name:"UserPromptSubmit",prompt:"devam"});
+      const noStatus=blocked(stop("Tamam."));
+      const accepted=!blocked(stop("Dosya incelendi.\nGörev durumu: tamamlandı"));
+      const closed=!readOk();
+      return first&&failed&&retained&&noStatus&&accepted&&closed;
+    }finally{fs.rmSync(home,{recursive:true,force:true});}
   });
   // One approval per task for repo editing (control/ + commit + push to the work branch), not one per file.
   run("repo_grant_one_approval_per_task",()=>{
@@ -1497,10 +1503,10 @@ function tests(evaluate,policy) {
     const write=(id,rel)=>pre(id,"Write",{file_path:path.join(root,rel),content:"x"});
     const branch=spawnSync("git",["-C",root,"rev-parse","--abbrev-ref","HEAD"],{encoding:"utf8"}).stdout.trim();
     send({hook_event_name:"UserPromptSubmit",prompt:"Bu işi yap -go"});
-    send({hook_event_name:"PostToolUse",tool_name:"Bash",tool_input:{command:'node tools/scope.cjs "Test için kapsam kaydı, en az yirmi beş karakter"'},tool_response:{}}); // madde 3/6: kapsam kaydı
+    send({hook_event_name:"PostToolUse",tool_name:"Bash",tool_input:{command:'node tools/scope.cjs "Test için kapsam kaydı, en az yirmi beş karakter"'},tool_response:{interrupted:false,exitCode:0}}); // madde 3/6: kapsam kaydı
     // Kilit: kural/denetim/maliyet dosyalarının kapısını yalnız kullanıcının -repo komutu açar.
     const lockedBefore=asks(write("lk1","control/zz_probe.txt"))&&asks(write("lk2","RULES.md"))&&asks(write("lk2b","tools/cost_guard.py"))&&!asks(write("lk3","tools/zz_probe.txt"));
-    send({hook_event_name:"UserPromptSubmit",prompt:"-repo devam"});
+    send({hook_event_name:"UserPromptSubmit",prompt:"devam -repo"});
     const openedByUser=!asks(write("lk4","control/zz_probe.txt"));
     const firstAsks=!asks(write("w1","control/zz_probe.txt"))&&write("w1b","control/zz_probe.txt").status===0; // repo içi: sormadan serbest
     const beforeApproval=true;
@@ -1518,7 +1524,7 @@ function tests(evaluate,policy) {
     // A new task starts without the grant.
     send({hook_event_name:"Stop",last_assistant_message:"Bitti.\n"+require("./receipt.cjs").example([1,2,3,4,5,6,7,8,9,10])+"\nGörev durumu: tamamlandı"});
     send({hook_event_name:"UserPromptSubmit",prompt:"Yeni iş -go"});
-    const newTask=!asks(write("w9","tools/zz_probe.txt"))&&!widget(write("w9b","tools/zz_probe.txt"))&&asks(write("w9c","control/zz_probe.txt")); // yeni görevde -repo yoksa kural/denetim dosyaları yine kilitli
+    const newTask=!asks(write("w9","tools/zz_probe.txt"))&&!widget(write("w9b","tools/zz_probe.txt"))&&write("w9c","control/zz_probe.txt").status===0; // açık -repo oturum boyunca sürer
     // -onay: kullanıcının kendi komutu; o mesajdaki repo dışı çağrı geçer, sonraki mesajda yine geçmez. Ekran hiç yok.
     const outsideCall=()=>pre("o1","Write",{file_path:path.join(home,".claude","settings.json"),content:"x"});
     const noOnay=asks(outsideCall());
@@ -1531,37 +1537,34 @@ function tests(evaluate,policy) {
   });
   // Evidence ledger (control/audit.cjs): ticks must agree with what the hooks saw; research needs discovery first.
   run("evidence_ledger_real_hook_process",()=>{
-    const os=require("node:os");const {spawnSync}=require("node:child_process");
+    const os=require("node:os"),{spawnSync}=require("node:child_process");
     const home=fs.mkdtempSync(path.join(os.tmpdir(),"gs-ledger-"));
     const hook=path.join(__dirname,"hook.cjs");
     const send=e=>spawnSync(process.execPath,[hook,"claude"],{input:JSON.stringify({cwd:root,session_id:"L",...e}),env:{...process.env,HOME:home,USERPROFILE:home},encoding:"utf8"});
-    const denied=r=>r.status===2&&/madde 4/.test(r.stderr);
     const pre=(id,tool_name,tool_input)=>send({hook_event_name:"PreToolUse",tool_name,tool_use_id:id,tool_input});
-    const post=(id,tool_name,tool_input,type="PostToolUse")=>send({hook_event_name:type,tool_name,tool_use_id:id,tool_input,tool_response:{}});
-    const rc=require("./receipt.cjs").example([1,2,3,4,5,6,7,8,9,10]);
+    const post=(id,tool_name,tool_input,tool_response={},type="PostToolUse")=>send({hook_event_name:type,tool_name,tool_use_id:id,tool_input,tool_response});
+    const state=()=>{const dir=path.join(home,".genstudio","sessions");const file=fs.readdirSync(dir).find(x=>/^[a-f0-9]{64}\.json$/.test(x));return JSON.parse(fs.readFileSync(path.join(dir,file),"utf8")).state;};
     const stopBlocked=m=>/"decision":"block"/.test(send({hook_event_name:"Stop",last_assistant_message:m}).stdout);
-    send({hook_event_name:"UserPromptSubmit",prompt:"Bu işi yap -go"});
-    // Madde 3/6: nothing that acts runs before the task scope was recorded; plain reads and the scope command are free.
-    const scopeDenied=r=>r.status===2&&/madde 3 ve 6/.test(r.stderr);
-    const noScope=scopeDenied(pre("s1","Write",{file_path:path.join(home,"x.md"),content:"x"}))&&scopeDenied(pre("s2","WebSearch",{query:"x"}))&&scopeDenied(pre("s3","Bash",{command:"python3 build.py"}));
-    const freeBeforeScope=pre("s4","Bash",{command:"ls"}).status===0&&pre("s5","Bash",{command:'node tools/scope.cjs "Test için kapsam kaydı, en az yirmi beş karakter"'}).status===0;
-    post("s6","Bash",{command:'node tools/scope.cjs "Test için kapsam kaydı, en az yirmi beş karakter"'});
-    const afterScope=pre("s7","Write",{file_path:path.join(home,"x.md"),content:"x"}).status===0;
-    const noDiscovery=noScope&&freeBeforeScope&&afterScope&&denied(pre("a1","WebSearch",{query:"x"}))&&denied(pre("a2","WebFetch",{url:"https://example.com",prompt:"x"}));   // research before discovery: impossible
-    const readOk=pre("a3","Read",{file_path:path.join(root,"README.md")}).status===0;                    // plain reads stay free
-    post("a4","Read",{file_path:path.join(root,".agents","skills","genstudio-script","SKILL.md")});      // a skill was actually read
-    const afterDiscovery=pre("a5","WebSearch",{query:"x"}).status===0;
-    post("a6","WebSearch",{query:"x"});
-    const noSources=stopBlocked("Buldum.\n"+rc+"\nGörev durumu: tamamlandı");                          // web used, no link in the reply
-    send({hook_event_name:"UserPromptSubmit",prompt:"devam"});                                          // next reply: web flag resets
-    post("a7","WebSearch",{query:"x"});
-    const withSources=!stopBlocked("Buldum: https://example.com/a\n"+rc+"\nGörev durumu: tamamlanmadı: sürüyor");   // keeps the task open for the next checks
-    post("a8","Bash",{command:"false"},"PostToolUseFailure");
-    send({hook_event_name:"UserPromptSubmit",prompt:"devam 2"});
-    const failedDone=stopBlocked("Bitti.\n"+rc+"\nGörev durumu: tamamlandı");                          // failure unresolved but "tamamlandı"
-    const honest=stopBlocked("Bitti.\n"+rc.replace("7✓","7✗")+"\nİhlal: 7. madde, bir araç hatası çözülmedi.\nGörev durumu: tamamlandı"); // itiraf kurtarmaz
-    post("a9","Bash",{command:"true"});                                                                 // same tool succeeded later: resolved
-    return noDiscovery&&readOk&&afterDiscovery&&noSources&&withSources&&failedDone&&honest;
+    try{
+      send({hook_event_name:"UserPromptSubmit",prompt:"Gerçek kaynaklardan araştırma yap."});
+      send({hook_event_name:"Stop",last_assistant_message:"Araştırma isteği açık."});
+      const before=pre("before","WebSearch",{query:"x"}).status===2;
+      send({hook_event_name:"UserPromptSubmit",prompt:"-go"});
+      const captured=state().active.ledger.scope==="Gerçek kaynaklardan araştırma yap.";
+      post("fake","Bash",{command:'node tools/scope.cjs "Başka bir görev için uydurulan uzun kapsam"'},{interrupted:false,exitCode:0});
+      const immutable=state().active.ledger.scope==="Gerçek kaynaklardan araştırma yap.";
+      post("skill","Read",{file_path:path.join(root,".agents","skills","genstudio-script","SKILL.md")});
+      const after=pre("search","WebSearch",{query:"x"}).status===0;
+      post("source","WebSearch",{query:"x"},{text:"Real source https://example.com/a"});
+      const noSources=stopBlocked("Buldum.\nGörev durumu: tamamlandı");
+      const fakeResult=send({hook_event_name:"Stop",last_assistant_message:"https://fake.example.com/a\nGörev durumu: tamamlandı"});
+      const fake= /"decision":"block"/.test(fakeResult.stdout)||/tamamlanmış kabul edilmedi/.test(fakeResult.stderr);
+      const withSources=!stopBlocked("Buldum: https://example.com/a\nGörev durumu: tamamlanmadı: sürüyor");
+      post("fail","Bash",{command:"false"},{is_error:true},"PostToolUseFailure");
+      send({hook_event_name:"UserPromptSubmit",prompt:"devam"});
+      const failedDone=stopBlocked("Bitti: https://example.com/a\nGörev durumu: tamamlandı");
+      return before&&captured&&immutable&&after&&noSources&&fake&&withSources&&failedDone;
+    }finally{fs.rmSync(home,{recursive:true,force:true});}
   });
   // Madde 5: a NEW script that calls an AI SDK without a cost guard is stopped, a guarded one passes.
   run("sdk_paid_call_gate",()=>{
@@ -1591,7 +1594,7 @@ function tests(evaluate,policy) {
     const src=fs.readFileSync(path.join(root,"control","hook.cjs"),"utf8");
     return a.stopProblems(long,{}).length===1
       &&a.stopProblems(long,{},{long:true}).length===0
-      &&/-uzun/.test(src)&&/long:fs\.existsSync\(longFile\)/.test(src);
+      &&/longReply/.test(fs.readFileSync(path.join(root,"control","approval.cjs"),"utf8"));
   });
   run("tts_cost_guard",()=>{
     const src=fs.readFileSync(path.join(root,"tools","tts_natural.py"),"utf8");

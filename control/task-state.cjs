@@ -1,5 +1,6 @@
 "use strict";
 const {outcomeSucceeded}=require("./native-evidence.cjs");
+const audit=require("./audit.cjs");
 // Task authorization and lifecycle only; no tool or platform permission policy.
 function normalizeTr(text) {
   return String(text ?? "")
@@ -34,12 +35,8 @@ const REVOKE_COMMANDS = new Set([
 
 // A standalone GO or explicit unquoted -go grants the agreed task, not a list of tool labels.
 const NORMAL_SCOPES = ["read", "web", "work", "delegate"];
-function hasGoMarker(prompt) {
-  if (typeof prompt !== "string") return false;
-  if (/^go[.!]?$/iu.test(prompt.trim())) return true;
-  const unquoted = prompt.replace(/```[\s\S]*?(?:```|$)|`[^`\r\n]*`|"[^"\r\n]*"|“[^”\r\n]*”|‘[^’\r\n]*’|(^|[\s(])'[^'\r\n]*'(?=$|[\s.,!?;:)])/gu, " ");
-  return /(?:^|[\s,.;:!?()])-go(?=$|[\s,.;:!?()])/iu.test(unquoted);
-}
+const requestContract=require("./request-contract.cjs");
+function hasGoMarker(prompt) { return requestContract.markers(prompt).includes("-go"); }
 
 // Explicit learning request, not an additional work authorization marker.
 function learnCommand(prompt) {
@@ -164,7 +161,7 @@ function resumableAfterRestart(event, state, now) {
   return Number.isFinite(seen) && Number.isFinite(now) && now >= seen && (event.source==="resume" || now - seen <= RESUME_WINDOW_MS);
 }
 
-function authorizeEvent(event, state, policy, platform, now = Date.now()) {
+function transition(event, state, policy, platform, now = Date.now()) {
   const empty = { pending: [], active: null };
   const deny = (reason, next = state) => ({ allow: false, reason, state: next });
   const allow = (next = state, context = "") => ({ allow: true, state: next, context });
@@ -199,15 +196,17 @@ function authorizeEvent(event, state, policy, platform, now = Date.now()) {
     if (!state.active) {
       return allow({ pending: directive.scopes, active: null, ...(state.pendingLearn ? {pendingLearn:true} : {}) });
     }
-    if (completed) {
-      const unmet = [...new Set([...unmetCompletionChecks(state.active), ...(Array.isArray(event.completion_issues)?event.completion_issues:[])])];
+    const issues=Array.isArray(event.completion_issues)?event.completion_issues:[];
+    if (completed||issues.length) {
+      const unmet = [...new Set([...(completed?unmetCompletionChecks(state.active):[]), ...issues])];
       if (unmet.length) {
         const key=JSON.stringify(unmet), attempts=Number(state.active.stopAttempts)||0;
         const retry=attempts<3 && key!==state.active.lastStopIssues && !(platform==="kimi"&&event.stop_hook_active===true) && !(event.stop_hook_active===true&&attempts===0);
         if(retry)return allow({pending:[],active:{...state.active,unmet,lastStopIssues:key,stopAttempts:attempts+1}},"unverified");
-        return {...allow({pending:directive.scopes,active:null},"verification_failed"),reason:unmet.join(" | ")};
+        return {...allow({pending:[],active:{...state.active,unmet,lastStopIssues:key,stopAttempts:attempts,completionRejected:true}},"verification_failed"),reason:unmet.join(" | ")};
       }
-      return allow({ pending: directive.scopes, active: null });
+      if(completed)return allow({ pending: directive.scopes, active: null });
+      return allow(state);
     }
     if (directive.scopes.length && directive.explicitNew) {
       return allow({ pending: directive.scopes, active: null });
@@ -215,7 +214,11 @@ function authorizeEvent(event, state, policy, platform, now = Date.now()) {
     return allow({ pending: [], active: state.active });
   }
   if (type === "UserPromptSubmit") {
-    if(childEvent)return allow(state,"active");
+    if(childEvent||event.delegated===true){
+      if(!state.active)return deny("Alt görev yetkisi yok.");
+      const turn=typeof event.turn_id==="string"?event.turn_id:state.active.turn;
+      return allow({...state,active:{...state.active,turn,turns:turn?[turn]:[],goTurn:false}},"active");
+    }
     if (typeof event.prompt !== "string") return deny("Kullanıcı mesajı doğrulanamadı.", empty);
     if (isRevokeCommand(event.prompt)) return allow(empty, "revoked");
     const learning=learnCommand(event.prompt);
@@ -231,26 +234,33 @@ function authorizeEvent(event, state, policy, platform, now = Date.now()) {
       const hasTurn = (platform === "codex" || platform === "antigravity") && typeof event.turn_id === "string" && event.turn_id;
       const prevTurns = getAllowedTurns(state.active);
       const nextTurn = hasTurn ? event.turn_id : (state.active.turn ?? null);
-      const nextTurns = hasTurn && !prevTurns.includes(event.turn_id) ? [...prevTurns, event.turn_id] : prevTurns;
+      let nextTurns = hasTurn && !prevTurns.includes(event.turn_id) ? [...prevTurns, event.turn_id] : prevTurns;
       // A new -go is a new task: start a clean page, so the old task's evidence/unmet never blocks it.
-      const freshGo = hasGoMarker(event.prompt);
+      const freshGo = hasGoMarker(event.prompt) && !requestContract.controlOnly(event.prompt);
       const evidence = mergeUploadedEvidence(freshGo ? null : state.active.evidence, event.uploaded_files);
-      const base = freshGo ? { scopes: state.active.scopes, children: state.active.children, ...(state.active.learningMode ? {learningMode:state.active.learningMode} : {}) } : state.active;
-      return allow({ pending: [], active: { ...base, scopes: state.active.scopes, turn: nextTurn, turns: nextTurns, goTurn: freshGo, ...(evidence ? { evidence } : {}) } }, state.active.learningMode==="review"?"learn_active":"active");
+      if(freshGo)nextTurns=nextTurn?[nextTurn]:[];
+      const base = freshGo ? { scopes: [...NORMAL_SCOPES] } : {...state.active,stopAttempts:0,lastStopIssues:undefined,completionRejected:undefined};
+      return allow({ pending: [], active: { ...base, scopes: state.active.scopes, turn: nextTurn, turns: nextTurns, goTurn: freshGo, ...(evidence ? { evidence } : {}) } }, freshGo?"granted":state.active.learningMode==="review"?"learn_active":"active");
     }
     if (!hasGoMarker(event.prompt)) return allow(empty, "locked");
+    if(requestContract.controlOnly(event.prompt)&&!state.pendingUserText)return allow(empty,"locked");
     if (platform === "codex" && !(typeof event.turn_id === "string" && event.turn_id)) return deny("Tur kimliği eksik.", empty);
     const turn = (platform === "codex" || platform === "antigravity") && (typeof event.turn_id === "string" && event.turn_id) ? event.turn_id : null;
     const evidence = mergeUploadedEvidence(null, event.uploaded_files);
     return allow({ pending: [], active: { scopes: [...NORMAL_SCOPES], turn, turns: turn ? [turn] : [], goTurn: true, ...(evidence ? { evidence } : {}) } }, "granted");
   }
   if(type==="PostToolUse"||type==="PostToolUseFailure"){
-    if(!state.active||!outcomeSucceeded(event,platform))return allow(state);
+    if(!state.active)return allow(state);
     if(platform==="codex"||platform==="antigravity"){
       const turns=[...getAllowedTurns(state.active),...Object.values(state.active.children??{}).filter(t=>typeof t==="string"&&t)];
       if(turns.length&&!turns.includes(event.turn_id))return allow(state);
     }
-    const next=recordToolEvidence(state.active,event.tool_name,event.tool_input??{});
+    const success=outcomeSucceeded(event,platform);
+    let next=success?recordToolEvidence(state.active,event.tool_name,event.tool_input??{}):state.active;
+    if(state.active.request?.text){
+      const name=String(event.tool_name??""),web=(policy.tools?.web??[]).includes(name)||(policy.browserTools?.serverPrefixes??[]).some(p=>name.startsWith(p));
+      next={...next,ledger:audit.update(next.ledger,event,type,{web,outcomeKnown:true,success})};
+    }
     return allow(next===state.active?state:{...state,active:next});
   }
   if (type !== "PreToolUse" && type !== "PreSkillShellCommand") return deny("Tanımsız denetim olayı.");
@@ -263,6 +273,15 @@ function authorizeEvent(event, state, policy, platform, now = Date.now()) {
     if (allowedTurns.length && !allowedTurns.includes(event.turn_id) && !childTurns.includes(event.turn_id)) return deny("İzin bu konuşma turuna ait değil.");
   }
   return { ...allow(), checkTool: true };
+}
+
+// All adapters and tests use this same transition; no hook-side second grant.
+function authorizeEvent(event,state,policy,platform,now=Date.now()){
+  const result=transition(event,state,policy,platform,now);
+  if(!event||!result.allow||!["UserPromptSubmit","Stop","SessionStart","SessionEnd","Interrupt","StopFailure"].includes(event.hook_event_name))return result;
+  const next=requestContract.capture(state,result.state,event,result.context);
+  const context=event.hook_event_name==="UserPromptSubmit"&&!next.active&&["granted","learn_granted","active"].includes(result.context)?"locked":result.context;
+  return {...result,state:next,context};
 }
 
 module.exports = { authorizeEvent, isRevokeCommand, isTaskCompleted, hasGoMarker, recordToolEvidence, learnCommand, resumableAfterRestart, RESUME_WINDOW_MS };

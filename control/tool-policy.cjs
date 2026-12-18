@@ -42,7 +42,7 @@ function browserViolation(action,input,policy,inBatch=false,checks) {
 }
 
 // One approval for the whole task, in plain words (RULES.md madde 1: onay yalnız özel işlemde, gerekçesiyle).
-const GRANT_REASON="Bu görev boyunca repo izni: repo İÇİNDE her dosyayı ekleme, silme, düzenleme (kural metinleri, hook ayarları, control/, bilgi ve skill dahil), commit ve çalışma dalına push. "
+const GRANT_REASON="Bu görev boyunca normal repo dosyalarını düzenleme, commit ve çalışma dalına push. Kurallar, denetim, maliyet ve kalıcı bilgi ayrı açık repo yetkisi ister. "
   +"Repo dışı kalanlar yine ayrıca sorulur: başka dal, force push, gizli dosyalar, AI Brain kasası, ücretli işlem, başka sohbete mesaj. "
   +"Onaylarsan bu görevde repo için bir daha sorulmaz; görev bitince izin kapanır.";
 
@@ -87,11 +87,14 @@ function evaluateTool(event, state, policy, platform, options={}) {
   const input = event.tool_input ?? {};
   const cwd=[input.cwd,input.workdir,input.WorkingDirectory,event.cwd,options.repoRoot].find(p=>typeof p==="string"&&p.trim());
   // Task-scoped repo grant: asked once (first grantable special call), then valid until the task ends.
-  const repoGranted=state.active.repoGrant===true&&state.active.learningMode!=="review";
+  const repoGranted=(state.repoUnlocked===true||(!options.runtime&&state.active.repoGrant===true))&&state.active.learningMode!=="review"&&!event.delegated&&!(typeof event.agent_id==="string"&&Object.hasOwn(state.active.children??{},event.agent_id));
+  // Implicit permission for ordinary repo topology/push is not permission
+  // to edit rules, shared learning, or the enforcement mechanisms.
+  const sensitiveRepoGranted=state.repoUnlocked===true&&state.active.learningMode!=="review"&&!event.delegated&&!(typeof event.agent_id==="string"&&Object.hasOwn(state.active.children??{},event.agent_id));
   const targetOptions={root:options.repoRoot,cwd,home:options.home,brain:options.brain,canonical:options.canonical,learningReview:state.active.learningMode==="review"};
-  const targets=options.repoRoot?makeTargets({...targetOptions,repoGrant:repoGranted}):null;
+  const targets=options.repoRoot?makeTargets({...targetOptions,repoGrant:sensitiveRepoGranted}):null;
   // A protected/persistent path is grantable when it lies inside the repo (outside it, the grant does not apply).
-  const grantable=p=>!!targets&&!repoGranted&&state.active.learningMode!=="review"&&targets.inRepo(p)&&!targets.isRoot(p);
+  const grantable=p=>!!targets&&!repoGranted&&state.active.learningMode!=="review"&&targets.inRepo(p)&&!targets.isRoot(p)&&!targets.protected(p)&&!targets.persistent(p);
   const protectedTarget=p=>targets?targets.protected(p):matchesProtected(pathParts(p),policy.protected);
   const persistentTarget=p=>targets?targets.persistent(p):isPersistentPath(p,policy);
   // Only a provider-recorded child of this active task can receive
@@ -100,6 +103,9 @@ function evaluateTool(event, state, policy, platform, options={}) {
     const to=input.to??input.recipient??input.Recipient??input.agent_id??input.id??input.target;
     if(typeof to==="string"&&(Object.hasOwn(state.active.children??{},to)||options.internalRecipient===to))category="delegate";
   }
+  // Scope/discovery must be evaluated before ANY special approval route can return.
+  const discoveryDeny=options.discoveryGate===true?require("./audit.cjs").gate(name,category,input,state.active.ledger,policy.directWrites):null;
+  if(discoveryDeny)return deny(discoveryDeny);
   const native=nativeRegistered(event,platform);
   if(category==="message"||category==="memory")return ask("Bu özel işlem için açık onay gerekiyor.","special");
   // Keep old category names only as compatibility metadata. Native
@@ -116,7 +122,10 @@ function evaluateTool(event, state, policy, platform, options={}) {
     if(violation)return ask(violation);
   }else if(!shell&&!policy.directWrites.includes(name)){
     const effect=explicitEffect(name,input,effectChecks,category,category==="delegate"&&policy.tools.message.includes(name));
-    if(effect)return ask(effect,/^Korunan veya kalıcı hedef/.test(effect)?"special":"unverified");
+    if(effect){
+      if(targets&&/^Korunan veya kalıcı hedef.*?: /.test(effect)){const p=effect.slice(effect.indexOf(": ")+2);if(targets.inRepo(p)||targets.internal(p))return deny("Korunan hedef bu görev yetkisiyle değiştirilemez.");}
+      return ask(effect,/^Korunan veya kalıcı hedef/.test(effect)?"special":"unverified");
+    }
   }
   if ((input.IsDaemon===true||input.detached===true||input.detach===true)&&category!=="delegate")return ask("Oturum dışına taşan arka plan işlemi için açık onay gerekli.");
   if (shell) {
@@ -131,8 +140,13 @@ function evaluateTool(event, state, policy, platform, options={}) {
     if(pushOk&&!repoGranted)return {...ask(GRANT_REASON+" Şu an: çalışma dalına push ("+options.workBranch+").","special"),grantable:true};
     const found = pushOk?null:explicitShellViolation(command, scopes, policy, name, cwd, options.environment,targets,options.verifyReadOnlyScript,options.repoEntryExists,options.repoEntryIgnored);
     const violation = found?.kind==="repo-entry"&&repoGranted?null:found; // repo add/delete/move is inside the task's repo grant
+    if (violation?.kind === "protected-repo-entry") return deny(violation.message);
     if (violation?.kind === "repo-entry") return {...ask(GRANT_REASON+" Şu an: "+violation.message,"special"), repoEntryChange:true, grantable:true};
     if(violation?.kind==="retry-workdir"||violation?.kind==="retry-effect")return deny(violation.message);
+    if (typeof violation==="string"&&targets&&/^Korunan veya kalıcı.*?: /i.test(violation)) {
+      const p=violation.slice(violation.indexOf(": ")+2);
+      if(targets.internal(p)||targets.inRepo(p)&&(targets.protected(p)||targets.persistent(p)))return deny("bu çağrı yapılmadı. Korunan repo hedefi için açık repo izni yok.");
+    }
     if (violation) return violation === "Komut doğrulanamadı." ? deny(violation) : ask(violation,/^(?:Uzak depoya gönderim|Korunan veya kalıcı|Wiki indeksini|Skill çıktısının korunan)/.test(violation)?"special":"unverified");
   }
   if (policy.directWrites.includes(name)) {
@@ -141,8 +155,9 @@ function evaluateTool(event, state, policy, platform, options={}) {
     if (targets) {
       // Kural/denetim/maliyet kilidi: bu dosyalara yalnız kullanıcı bu görevde kendi komutuyla (-repo) kapıyı açtıysa dokunulur.
       // Hibe ya da yeni dosya ekleme yolundan ÖNCE denetlenir; hibe bu kilidi açmaz.
-      if (!/(?:^|[\s(])-repo(?=$|[\s.,!?;:)])/iu.test(String(state.active.userText ?? "")) && paths.some(p => controlSensitive(p, targets)))
-        return ask("Kural, denetim ya da maliyet dosyası: kullanıcı bu görevde -repo yazmadı. Kullanıcı istemeden bu dosyalara dokunulmaz.", "special");
+      if(paths.some(p=>targets.internal(p)))return deny("GenStudio ve Git iç durumuna doğrudan yazma yasak.");
+      if (!sensitiveRepoGranted && paths.some(p => targets.inRepo(p)&&(controlSensitive(p,targets)||targets.protected(p)||targets.persistent(p))))
+        return deny("bu çağrı yapılmadı. Kural, denetim, maliyet veya kalıcı bilgi dosyası: bu oturumda açık repo izni yok.");
       const entries = name === "apply_patch" ? patchPaths(input) : [];
       const changes = entries.flatMap((entry, index) => {
         if (entry.operation === "Move to") return [
@@ -191,12 +206,11 @@ function evaluateTool(event, state, policy, platform, options={}) {
   // Madde 4: no research or delegation before installed skills/tools were actually looked at (control/audit.cjs).
   // Runtime hook turns it on (options.discoveryGate); the permission fixtures call evaluate() without it.
   // It also requires the recorded task scope before anything that acts (madde 3 ve 6).
-  const discoveryDeny = options.discoveryGate === true ? require("./audit.cjs").gate(name, category, input, state.active.ledger, policy.directWrites) : null;
-  if (discoveryDeny) return deny(discoveryDeny);
-  const stageDeny = require("./stage-gate.cjs").check({ name, input, cwd });
+
+  const stageDeny = require("./stage-gate.cjs").check({ name, input, cwd, ledger:state.active.ledger });
   if (stageDeny) return deny(stageDeny);
   const nextActive = noteAttempt(state.active, {...event,tool_name:name,tool_input:input,cwd});
   return nextActive === state.active ? allow() : { ...allow(), state: { ...state, active: nextActive } };
 }
 
-module.exports = { evaluateTool };
+module.exports = { evaluateTool, toolCategory };

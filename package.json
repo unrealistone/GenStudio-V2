@@ -4,7 +4,7 @@
   "private": true,
   "description": "Device-independent, model-independent, AI video production system with optional native, CLI and MCP integrations.",
   "scripts": {
-    "test": "node control/sync-rules.cjs && node control/test.cjs && node control/learning-test.cjs",
+    "test": "node control/sync-rules.cjs && node control/test.cjs && node control/request-contract-test.cjs && node control/learning-test.cjs && node control/runtime-test.cjs",
     "test-learning": "node control/learning-test.cjs",
     "sync-rules": "node control/sync-rules.cjs",
     "check-env": "python tools/check_env.py",

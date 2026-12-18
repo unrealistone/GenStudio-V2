@@ -3,13 +3,35 @@
 // Never turn a denial into permission by matching its explanatory text.
 const { authorizeEvent, isRevokeCommand, isTaskCompleted, hasGoMarker } = require("./task-state.cjs");
 const { evaluateTool } = require("./tool-policy.cjs");
+const approvals=require("./approval.cjs");
+const nativeEvidence=require("./native-evidence.cjs");
+const audit=require("./audit.cjs");
 const { adaptAntigravityEvent, approvalRoute, claudeToolDecision } = require("./platform-protocol.cjs");
 
 function evaluate(event, state, policy, platform, options={}) {
+  if(options.runtime&&event?.hook_event_name==="Stop"&&state?.active&&!event.delegated&&!(typeof event.agent_id==="string"&&Object.hasOwn(state.active.children??{},event.agent_id))){
+    const msg=String(event.last_assistant_message??event.response_text??"").trim();
+    const incomplete=/(?:^|\n)Görev durumu:\s*tamamlanmadı(?:\s|:|$)/iu.test(msg);
+    const completed=isTaskCompleted(msg);
+    const delivery=!!msg&&state.active.evidence?.videoProduced&&!incomplete;
+    const issues=msg?audit.stopProblems(msg,state.active.ledger,{long:state.active.longReply===true}):[];
+    if(delivery)issues.push(...nativeEvidence.completionIssues(state.active,msg,event.cwd??options.repoRoot));
+    if(msg&&["claude","codex"].includes(platform)&&!event.stop_hook_active&&!/(?:^|\n)Görev durumu:[^\n]*\s*$/i.test(msg))issues.push("Görev durumunu açıkça belirt; tamamlanmamış işi bitmiş gösterme.");
+    event={...event,delivery_attempt:delivery||completed,completion_issues:issues};
+  }
   const task=authorizeEvent(event,state,policy,platform,options.now);
-  if(!task.checkTool)return task;
+  if(!task.checkTool)return options.runtime&&task.allow?{...task,state:approvals.onPrompt(state,task.state,event)}:task;
   const effect=evaluateTool(event,task.state,policy,platform,options);
   if(effect.allow||effect.ask!==true)return effect;
+  if(options.runtime){
+    const decision=approvals.decide(event,effect);
+    if(!decision.allow)return decision;
+    const input=event.tool_input??{};
+    const cwd=[input.cwd,input.workdir,input.WorkingDirectory,event.cwd,options.repoRoot].find(p=>typeof p==="string"&&p.trim());
+    const stage=require("./stage-gate.cjs").check({name:event.tool_name,input,cwd,ledger:task.state.active?.ledger});
+    if(stage)return {allow:false,reason:stage,state:task.state};
+    return {...decision,state:{...decision.state,active:nativeEvidence.noteAttempt(decision.state.active,{...event,cwd})}};
+  }
 
   // A learning review cannot authorize durable changes or external delivery.
   if(task.state.active?.learningMode==="review" &&
@@ -31,7 +53,7 @@ function evaluate(event, state, policy, platform, options={}) {
   // not another -go. No special approval can override the stage/cost gate.
   const input=event.tool_input??{};
   const cwd=[input.cwd,input.workdir,input.WorkingDirectory,event.cwd,options.repoRoot].find(p=>typeof p==="string"&&p.trim());
-  const stage=require("./stage-gate.cjs").check({name:event.tool_name,input,cwd});
+  const stage=require("./stage-gate.cjs").check({name:event.tool_name,input,cwd,ledger:task.state.active?.ledger});
   return stage?{allow:false,reason:stage,state:task.state}:effect;
 }
 

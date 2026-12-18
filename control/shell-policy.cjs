@@ -215,6 +215,7 @@ function explicitShellViolation(command, scopes, policy, shellName, cwd, environ
     rootTarget:p=>!!targets&&targets.isRoot(p),
     repoEntry:(p,operation)=>{
       if(!targets?.inRepo(p)||typeof repoEntryExists!=="function")return null;
+      if(targets.protected(p)||targets.persistent(p))return {kind:"protected-repo-entry",message:"bu çağrı yapılmadı. Korunan veya kalıcı repo hedefi açık izin olmadan değiştirilemez: "+p};
       if(operation==="add"&&normalRepoAddition(p,targets))return null;
       const candidates=targets.paths(p,undefined,false);
       const changed=operation==="add"?candidates.every(p=>repoEntryExists(p)===false):candidates.some(p=>repoEntryExists(p)===true);

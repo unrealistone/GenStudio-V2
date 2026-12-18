@@ -56,7 +56,7 @@ function claim(prompt,childKey,fingerprint,io){
   if(!parent||!parent.state.active.scopes.includes("delegate"))return null;
   if(!io.consumeTicket(token))return null;
   const scopes=NORMAL.filter(s=>parent.state.active.scopes.includes(s));
-  return {link:{parentKey:t.parentKey,parentGrant:t.parentGrant,promptHash:t.promptHash},scopes,...(parent.state.active.learningMode?{learningMode:parent.state.active.learningMode}:{})};
+  return {link:{parentKey:t.parentKey,parentGrant:t.parentGrant,promptHash:t.promptHash},scopes,request:parent.state.active.request,ledger:{scope:parent.state.active.request?.text??"",scopeSource:"user",discovery:parent.state.active.ledger?.discovery===true,sourceUrls:[],replyUrls:[],failedTools:[]},...(parent.state.active.learningMode?{learningMode:parent.state.active.learningMode}:{})};
 }
 function samePrompt(link,prompt,io){return !prompt||io.hash(normalize(prompt))===link.promptHash}
 function rootGrant(key,fingerprint,io){

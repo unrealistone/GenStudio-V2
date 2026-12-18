@@ -49,7 +49,10 @@ function makeTargets({root="",cwd="",home="",brain="",canonical,learningReview=f
       const rel=relativeRepo(v),a=v.split("/").filter(Boolean);
       // Task-scoped repo grant: everything INSIDE the repo (rule files, hook config, CI, control/) is covered.
       // The repo root itself and everything outside the repo (home configs, session state) stay protected.
+      // A repo grant never grants direct modification of Git internals or session state.
+      if(rel&&/(?:^|\/)(?:\.git|\.genstudio)(?:\/|$)/.test(rel))return true;
       if(repoGrant&&rel)return false;
+      if(rel==="tools/cost_guard.py")return true;
       // Actual agent configuration, git metadata and named instruction files
       // remain protected even when outside GenStudio.
       const unwrapped=v.replace(/\/\.claude\/worktrees\/[a-z0-9_-][a-z0-9_.-]*\//gi,"/");
@@ -70,8 +73,9 @@ function makeTargets({root="",cwd="",home="",brain="",canonical,learningReview=f
       return r!==null&&(/^(?:brands|playbooks|knowledge|wiki|memory|memories|learning|learned)(?:\/|$)/.test(r)||(learningReview&&/^(?:tools|engine)(?:\/|$)/.test(r)));
     })
   }
+  const internal=p=>paths(p).some(v=>/(?:^|\/)(?:\.git|\.genstudio)(?:\/|$)/.test(v));
   return {
-    paths,
+    paths,internal,
     protected:protectedPath,
     persistent:persistentPath,
     isRoot:p=>paths(p).some(v=>roots.includes(v)),

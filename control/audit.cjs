@@ -33,27 +33,48 @@ function isDiscovery(name, input = {}) {
 }
 
 // PostToolUse / PostToolUseFailure -> next ledger.
-function update(ledger, event, type) {
+function urlList(value){
+  let s="";try{s=typeof value==="string"?value:JSON.stringify(value??"");}catch{return [];}
+  return [...new Set((s.match(/https?:\/\/[^\s"'<>\\\]\[{}]+/giu)??[]).map(u=>u.replace(/[),.;!?]+$/g,"")).filter(u=>/^https?:\/\/[^/\s]+\.[^/\s]+/i.test(u)))];
+}
+function observedUrls(event,web){
+  if(!web)return [];
+  const body=event.tool_response??event.tool_output??event.result;
+  if(body===undefined||body===null||body==="")return [];
+  const urls=urlList(body);
+  if(/^(?:WebFetch|FetchURL|web_fetch)$/i.test(String(event.tool_name??""))&&typeof event.tool_input?.url==="string")urls.push(...urlList(event.tool_input.url));
+  return [...new Set(urls)];
+}
+function update(ledger, event, type, options={}) {
   const prev = ledger ?? {};
   const name = String(event.tool_name ?? "");
-  const failed = type === "PostToolUseFailure" || event.tool_response?.is_error === true || event.is_error === true;
+  const response=event.tool_response??event.tool_output;
+  const exit=response&&typeof response==="object"?(response.exit_code??response.exitCode??response.returncode):undefined;
+  const failed = type === "PostToolUseFailure" || !!event.error || event.success===false || event.tool_response?.is_error===true || response?.isError===true || response?.success===false || !!response?.error || response?.interrupted===true || event.is_error===true || (exit!==undefined&&exit!==0);
+  const succeeded=!failed&&(options.outcomeKnown!==true||options.success===true);
   const failedTools = new Set(Array.isArray(prev.failedTools) ? prev.failedTools : []);
-  if (failed) failedTools.add(name); else failedTools.delete(name);
-  const scopeMatch = !failed && SHELLS.has(name) ? SCOPE_CMD.exec(String(event.tool_input?.command ?? "")) : null;
+  if(failed)failedTools.add(name);else if(succeeded)failedTools.delete(name);
+  const scopeMatch = succeeded && SHELLS.has(name) ? SCOPE_CMD.exec(String(event.tool_input?.command ?? "")) : null;
+  const web=succeeded&&(WEB_TOOLS.has(name)||options.web===true);
+  const urls=observedUrls(event,web);
   return {
-    discovery: prev.discovery === true || (!failed && isDiscovery(name, event.tool_input)),
-    scope: scopeMatch ? scopeMatch[2].trim().slice(0, 200) : (typeof prev.scope === "string" ? prev.scope : null),
-    web: prev.web === true || (!failed && WEB_TOOLS.has(name)),
+    ...prev,
+    sourceUrls:[...new Set([...(prev.sourceUrls??[]),...urls])],
+    replyUrls:[...new Set([...(prev.replyUrls??[]),...urls])],
+    discovery: prev.discovery === true || (succeeded && isDiscovery(name, event.tool_input)),
+    scope: prev.scopeSource==="user" ? prev.scope : (scopeMatch ? scopeMatch[2].trim().slice(0, 200) : (typeof prev.scope === "string" ? prev.scope : null)),
+    web: prev.web === true || web,
     failedTools: [...failedTools].slice(-10)
   };
 }
 
 // A new user message starts a new reply: per-reply facts reset, task facts stay.
 function newReply(ledger) {
-  return { ...(ledger ?? {}), web: false };
+  return { ...(ledger ?? {}), web: false, replyUrls: [] };
 }
 
-function scopeDeny() {
+function scopeDeny(ledger) {
+  if(ledger?.scopeSource==="user")return "GenStudio: kullanıcı tarafından yetkilendirilmiş görev metni yok. Kendi kapsamını üretme; yalnız kullanıcı gerçek görevi ve GO komutunu verdiğinde çalış.";
   return "GenStudio (madde 3 ve 6): işe başlamadan önce kapsamı kaydet. Şunu çalıştır: "
     + "`node tools/scope.cjs \"Kullanıcının istediği iş, tek cümle (en az 25 karakter)\"`; sonra aynı çağrıyı tekrarla. Kullanıcıdan onay isteme.";
 }
@@ -61,19 +82,19 @@ function scopeDeny() {
 // PreToolUse gate (never asks the user: it tells the agent what to do first).
 function gate(name, category, input, ledger, directWrites = []) {
   if (WEB_TOOLS.has(name) || category === "web") {
-    if (!ledger?.scope) return scopeDeny();
+    if (!ledger?.scope) return scopeDeny(ledger);
     if (ledger.discovery !== true)
       return "GenStudio (madde 4): web araştırması başlamadan önce kurulu skill ve araçlar gerçekten taranmalı. "
         + "Konuyla ilgili `.agents/skills/*/SKILL.md` veya `playbooks/` dosyasını oku ya da `node tools/capabilities.cjs --query \"işin konusu\"` çalıştır; sonra aynı çağrıyı tekrarla. Kullanıcıdan onay isteme.";
     return null;
   }
   if (ledger?.scope) return null;
-  if (category === "delegate" && !/send|message|input|wait|close/i.test(name)) return scopeDeny();
-  if (directWrites.includes(name)) return scopeDeny();
+  if (category === "delegate" && !/send|message|input|wait|close/i.test(name)) return scopeDeny(ledger);
+  if (directWrites.includes(name)) return scopeDeny(ledger);
   if (SHELLS.has(name)) {
     const command = String(input?.command ?? input?.CommandLine ?? "");
     if (FREE_SHELL.test(command) || FREE_NODE.test(command)) return null;
-    return scopeDeny();
+    return scopeDeny(ledger);
   }
   return null;
 }
@@ -94,8 +115,13 @@ function stopProblems(message, ledger, options = {}) {
   const text = String(message ?? "");
   // The reply may also OWN the problem: an "İhlal:" line that names the rule is an honest disclosure.
   const disclosed = () => false; // ihlali yazıyla itiraf etmek onu geçirmez: kurala ya uyulur ya yanıt reddedilir
-  if (ledger?.web === true && !disclosed(6) && !/https?:\/\/\S+/i.test(text))
-    out.push("web araştırması yaptın ama yanıtta kaynak bağlantısı yok (madde 6: kaynakları göster, bulguyu varsayımdan ayır)");
+  if (ledger?.web===true || (Array.isArray(ledger?.sourceUrls)&&ledger.sourceUrls.length>0&&/(?:^|\n)Görev durumu:\s*tamamlandı/iu.test(text))) {
+    const links=urlList(text);
+    const seen=Array.isArray(ledger.sourceUrls)?ledger.sourceUrls:null;
+    if(seen&&seen.length&&!links.some(u=>seen.includes(u)))out.push("Madde 6: kaynak bağlantısı araştırma aracının gerçek sonucunda bulunmalı; rastgele bağlantı kullanma.");
+    else if(seen&&seen.length===0&&/(?:^|\n)Görev durumu:\s*tamamlandı/iu.test(text))out.push("Madde 6: gerçek kaynak sonucu yok; doğrulanmamış araştırmayı tamamlandı gösterme.");
+    else if(seen===null&&!links.length)out.push("Madde 6: araştırma kaynağını göster.");
+  }
   const claimsDone = /(?:^|\n)Görev durumu:\s*tamamlandı/iu.test(text);
   if (claimsDone && !disclosed(7) && Array.isArray(ledger?.failedTools) && ledger.failedTools.length)
     out.push("çözülmemiş araç hatası var (" + ledger.failedTools.join(", ") + ") ama 'tamamlandı' yazıyorsun (madde 7): hatayı gider ve aynı aracı başarıyla çalıştır ya da 'Görev durumu: tamamlanmadı: neden' yaz");
@@ -117,4 +143,4 @@ function stopProblems(message, ledger, options = {}) {
 // Compatibility for callers that only know the old web-discovery gate.
 const discoveryDeny = (name, category, ledger) => (WEB_TOOLS.has(name) || category === "web") ? gate(name, category, {}, ledger) : null;
 
-module.exports = { isDiscovery, update, newReply, gate, discoveryDeny, stopProblems, SCOPE_CMD };
+module.exports = { isDiscovery, update, newReply, gate, discoveryDeny, stopProblems, SCOPE_CMD, urlList };

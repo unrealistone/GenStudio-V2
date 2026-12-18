@@ -115,14 +115,16 @@ function planProblems(root, learningOptions={}) {
   const learning=require("../tools/learning.cjs").planProblems(plan,undefined,{project:root,...learningOptions});
   return [...(p.length ? ["plan.json eksik: " + p.join("; ")] : []),...learning];
 }
-function claimsProblems(root, plan) {
+function claimsProblems(root, plan, ledger) {
   if (!plan || plan.needs_claims !== true) return [];
   const claims = readJson(path.join(root, "claims.json"));
   if (!Array.isArray(claims) || !claims.length) return ["claims.json yok/boş (plan.needs_claims=true)"];
   const bad = [];
   claims.forEach((c, i) => {
     if (c && c.status === "excluded") return;
-    const hosts = new Set((c?.sources ?? []).map(s => { try { return new URL(s.url).hostname.replace(/^www\./, ""); } catch { return null; } }).filter(Boolean));
+    const seen=ledger?.scopeSource==="user"?new Set(ledger.sourceUrls??[]):Array.isArray(ledger?.sourceUrls)&&ledger.sourceUrls.length?new Set(ledger.sourceUrls):null;
+    const sources=(c?.sources??[]).filter(s=>!seen||seen.has(require("./audit.cjs").urlList(s?.url??"")[0]));
+    const hosts = new Set(sources.map(s => { try { return new URL(s.url).hostname.replace(/^www\./, ""); } catch { return null; } }).filter(Boolean));
     if (!c?.text || hosts.size < 2) bad.push(`claims[${i}]`);
   });
   return bad.length ? ["claims.json: en az 2 bağımsız kaynak sitesi yok veya excluded değil: " + bad.join(", ")] : [];
@@ -184,7 +186,7 @@ function fmt(stage, root, problems) {
 }
 
 // Returns null (allow) or a deny reason string.
-function check({ name, input = {}, cwd }) {
+function check({ name, input = {}, cwd, ledger }) {
   try {
     if (name === "SendUserFile") {
       for (const f of Array.isArray(input.files) ? input.files : []) {
@@ -202,7 +204,7 @@ function check({ name, input = {}, cwd }) {
       const proj = typeof target === "string" ? (nativeEvidence.projectRoot(path.resolve(cwd||".",toFsPath(target)))||projectOf(target)) : null;
       if (proj && /^(?:01_story|.*(?:script|senaryo|narration|voiceover)).*\.(?:json|md|txt)$/i.test(base) && !/^(?:plan|claims)\.json$/i.test(base)) {
         const plan = readJson(path.join(proj, "plan.json"));
-        const p = [...planProblems(proj,{stages:["research","writing"],requireLoad:true}), ...claimsProblems(proj, plan)];
+        const p = [...planProblems(proj,{stages:["research","writing"],requireLoad:true}), ...claimsProblems(proj, plan, ledger)];
         if (p.length) return fmt("metin/senaryo", proj, p);
       }
       return null;
@@ -249,7 +251,7 @@ function check({ name, input = {}, cwd }) {
     const paidOperation=String(plan?.paid_calls?.find(c=>c?.provider===paid)?.operation??"");
     const paidStages=paid==="elevenlabs"||/\b(?:tts|voice|speech|seslendirme)\b/i.test(paidOperation)?["research","writing","voice"]:/\b(?:image|görsel|illustration)\b/i.test(paidOperation)?["visual-research","design"]:[];
     const learningOptions=render?{stages:require("../tools/learning.cjs").STAGES.filter(s=>s!=="quality"),requireLoad:true}:{stages:paidStages,requireLoad:paidStages.length>0};
-    const problems = [...planProblems(root,learningOptions), ...claimsProblems(root, plan)];
+    const problems = [...planProblems(root,learningOptions), ...claimsProblems(root, plan, ledger)];
     if (paid) problems.push(...paidProblems(root, plan, paid));
     if (paid && VOICE_PROVIDERS.has(paid)) problems.push(...scriptProblems(root));
     if (render) problems.push(...renderProblems(root));
