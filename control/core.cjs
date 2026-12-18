@@ -6,6 +6,7 @@ const { evaluateTool } = require("./tool-policy.cjs");
 const approvals=require("./approval.cjs");
 const nativeEvidence=require("./native-evidence.cjs");
 const audit=require("./audit.cjs");
+const production=require("./production-task.cjs");
 const { adaptAntigravityEvent, approvalRoute, claudeToolDecision } = require("./platform-protocol.cjs");
 
 function evaluate(event, state, policy, platform, options={}) {
@@ -13,14 +14,23 @@ function evaluate(event, state, policy, platform, options={}) {
     const msg=String(event.last_assistant_message??event.response_text??"").trim();
     const incomplete=/(?:^|\n)Görev durumu:\s*tamamlanmadı(?:\s|:|$)/iu.test(msg);
     const completed=isTaskCompleted(msg);
+    const full=state.active.production&&state.active.turnMode==="work";
     const delivery=!!msg&&state.active.evidence?.videoProduced&&!incomplete;
-    const issues=msg?audit.stopProblems(msg,state.active.ledger,{long:state.active.longReply===true}):[];
-    if(delivery)issues.push(...nativeEvidence.completionIssues(state.active,msg,event.cwd??options.repoRoot));
-    if(msg&&["claude","codex"].includes(platform)&&!event.stop_hook_active&&!/(?:^|\n)Görev durumu:[^\n]*\s*$/i.test(msg))issues.push("Görev durumunu açıkça belirt; tamamlanmamış işi bitmiş gösterme.");
-    event={...event,delivery_attempt:delivery||completed,completion_issues:issues};
+    // A full production job has its own output contract. A chat status label,
+    // old search failure, or draft does not replace the actual delivery proof.
+    const issues=full?[]:msg?audit.stopProblems(msg,state.active.ledger,{long:state.active.longReply===true}):[];
+    if(full){
+      const missing=production.finishIssues(state.active);
+      event={...event,delivery_attempt:missing.length===0,completion_issues:missing};
+    }else{
+      if(delivery)issues.push(...nativeEvidence.completionIssues(state.active,msg,event.cwd??options.repoRoot));
+      if(msg&&["claude","codex"].includes(platform)&&!event.stop_hook_active&&!/(?:^|\n)Görev durumu:[^\n]*\s*$/i.test(msg))issues.push("Görev durumunu açıkça belirt; tamamlanmamış işi bitmiş gösterme.");
+      event={...event,delivery_attempt:event.delivery_attempt===true||delivery||completed,completion_issues:issues};
+    }
   }
   const task=authorizeEvent(event,state,policy,platform,options.now);
   if(!task.checkTool)return options.runtime&&task.allow?{...task,state:approvals.onPrompt(state,task.state,event)}:task;
+  if(options.runtime){const problem=production.preTool(task.state.active,event,policy);if(problem)return {allow:false,state:task.state,reason:problem};}
   const effect=evaluateTool(event,task.state,policy,platform,options);
   if(effect.allow||effect.ask!==true)return effect;
   if(options.runtime){

@@ -1,0 +1,472 @@
+#!/usr/bin/env python3
+"""One project, one output, one resumable production workflow.
+
+The hook prepares the job after a real user grant. Creative decisions remain in
+existing director/brand/scene tools. This runner owns deterministic preparation,
+voice, assembly, actual output verification and Drive synchronization. No LLM
+calls, no invented source/media/voice, no provider request during preparation.
+"""
+from __future__ import annotations
+import argparse
+import glob
+import hashlib
+import json
+import os
+from pathlib import Path
+import re
+import shutil
+import subprocess
+import sys
+import tempfile
+import uuid
+from datetime import datetime
+
+from env_loader import load_genstudio_env
+from cost_guard import require_no_extra_cost
+from route_project import ROUTES, resolve_route, scaffold_project
+
+ROOT = Path(__file__).resolve().parents[1]
+SCRIPT = ROOT / ".agents" / "skills" / "genstudio-script"
+MODEL = "gemini-3.8-flash-tts"
+ASPECTS = {"9:16": (1080, 1920), "16:9": (1920, 1080), "1:1": (1080, 1080), "4:5": (1080, 1350)}
+
+class JobError(RuntimeError):
+    pass
+
+
+def write_json(p: Path, obj):
+    p.parent.mkdir(parents=True, exist_ok=True)
+    with tempfile.NamedTemporaryFile(mode="w", encoding="utf-8", dir=p.parent, delete=False) as f:
+        json.dump(obj, f, ensure_ascii=False, indent=2)
+        f.write("\n")
+        tmp = Path(f.name)
+    try:
+        os.replace(tmp, p)
+    finally:
+        tmp.unlink(missing_ok=True)
+
+
+def read_json(p):
+    try:
+        return json.loads(Path(p).read_text(encoding="utf-8-sig"))
+    except (OSError, ValueError) as e:
+        raise JobError(f"Gerekli kayıt okunamadı: {Path(p).name}") from e
+
+
+def sha(p):
+    h = hashlib.sha256()
+    with Path(p).open("rb") as f:
+        for block in iter(lambda: f.read(1024 * 1024), b""):
+            h.update(block)
+    return h.hexdigest()
+
+
+def run(args, timeout=300):
+    # Do not print subprocess output containing credentials or provider bodies.
+    r = subprocess.run([str(x) for x in args], capture_output=True, text=True, encoding="utf-8", errors="replace", timeout=timeout)
+    if r.returncode:
+        detail = ""
+        try:
+            data = json.loads(r.stdout)
+            detail = json.dumps(data.get("problems") or data.get("failures") or "", ensure_ascii=False)[:600]
+        except (ValueError, TypeError, AttributeError):
+            pass
+        raise JobError(f"{Path(str(args[0])).name} işlemi başarısız (kod {r.returncode}). {detail}")
+    return r.stdout
+
+
+def probe(file):
+    return json.loads(run(["ffprobe", "-v", "error", "-show_streams", "-show_format", "-of", "json", file], 30))
+
+
+def inside(project: Path, value: str | Path, must_exist=True):
+    p = (project / value).resolve()
+    if p == project or not p.is_relative_to(project):
+        raise JobError("Proje dışı dosya hedefi kabul edilmez.")
+    if must_exist and not p.is_file():
+        raise JobError(f"Dosya yok: {p.name}")
+    return p
+
+
+def mount_root():
+    # Inspect exact known folders only; never enumerate other projects.
+    configured = os.environ.get("GENSTUDIO_PROJECTS_DIR")
+    if configured:
+        p = Path(configured).expanduser()
+        return p.resolve() if p.is_dir() else None
+    home = Path.home()
+    candidates = [home / "Google Drive" / "GenStudio" / "Projects", home / "Google Drive" / "My Drive" / "GenStudio" / "Projects"]
+    candidates.extend(Path(x) for x in glob.glob(str(home / "Library" / "CloudStorage" / "GoogleDrive-*" / "*" / "GenStudio" / "Projects")))
+    if os.name == "nt":
+        candidates.extend(Path(f"{letter}:/" + sub + "/GenStudio/Projects") for letter in "GHDEFI" for sub in ("Drive'ım", "My Drive"))
+    roots = list(dict.fromkeys(p.resolve() for p in candidates if p.is_dir()))
+    return roots[0] if len(roots) == 1 else None
+
+
+def remote_root():
+    value = os.environ.get("GENSTUDIO_PROJECTS_REMOTE", "").strip().rstrip("/")
+    if not value or not re.fullmatch(r"[A-Za-z0-9_-]+:[^\r\n]*", value) or not shutil.which("rclone"):
+        return None
+    # The owner supplies the exact remote root. Do not scan all Drive folders.
+    return value
+
+
+def configured_voice(spec):
+    voice = os.environ.get("GENSTUDIO_GEMINI_VOICE_ID") or os.environ.get("GEMINI_VOICE_ID") or ""
+    if not voice and spec.get("brand"):
+        brand = str(spec["brand"])
+        if re.fullmatch(r"[a-z0-9_-]+", brand):
+            profile = ROOT / "brands" / brand / "BRAND.md"
+            if profile.is_file():
+                # Reuse the already selected persistent voice from the approved
+                # brand profile, instead of asking for a new voice or guessing.
+                match = re.search(r"`gemini-3\.8-flash-tts`\s*\+\s*`(voice_(?:[A-Za-z0-9]+)|voicekey_(?:[A-Za-z0-9]+))`", profile.read_text(encoding="utf-8"))
+                if match:
+                    voice = match[1]
+    return voice
+
+
+def readiness(spec):
+    load_genstudio_env()
+    model = os.environ.get("GENSTUDIO_GEMINI_MODEL", MODEL)
+    clone = configured_voice(spec)
+    key = bool(os.environ.get("GEMINI_API_KEY") or os.environ.get("GOOGLE_API_KEY"))
+    cost = False
+    if spec.get("gemini"):
+        try:
+            require_no_extra_cost("gemini-api", model)
+            cost = True
+        except RuntimeError:
+            pass
+    paid_grant = False
+    if spec.get("workspace"):
+        ident = str(spec.get("id", ""))
+        folder = Path.home() / ".genstudio" / "voice-grants"
+        if re.fullmatch(r"[0-9a-f-]{36}", ident):
+            try:
+                g = read_json(folder / (ident + ".json"))
+                paid_grant = g.get("workspace") == spec["workspace"] and g.get("model") == model and g["expiresAt"] > datetime.now().timestamp()*1000 and not (folder / (ident + ".used")).exists()
+            except (JobError, KeyError, TypeError):
+                pass
+    return {"gemini_task_cost_approved": paid_grant, "ffmpeg": bool(shutil.which("ffmpeg")), "ffprobe": bool(shutil.which("ffprobe")),
+            "gemini_key_available": key if spec.get("gemini") else None,
+            "gemini_voice_configured": clone.startswith(("voice_", "voicekey_")) if spec.get("clone") else None,
+            "gemini_cost_verified": cost if spec.get("gemini") else None,
+            "gemini_model": model if spec.get("gemini") else None,
+            "remote_preflight_deferred": os.environ.get("GENSTUDIO_PREFLIGHT_LOCAL_ONLY") == "1" and bool(os.environ.get("GENSTUDIO_PROJECTS_REMOTE") or os.environ.get("GENSTUDIO_ENV_REMOTE"))}
+
+
+def prepare(spec):
+    if not isinstance(spec, dict) or spec.get("kind") != "video" or not isinstance(spec.get("brief"), str) or not spec["brief"].strip():
+        raise JobError("Kullanıcı tarafından yetkilendirilen video brief'i gerekli.")
+    try:
+        job_id = str(uuid.UUID(spec["id"]))
+    except (ValueError, TypeError, KeyError):
+        raise JobError("Görev kimliği geçersiz.")
+    if spec.get("genre") not in ROUTES:
+        raise JobError("Video rotası geçersiz.")
+    aspect = spec.get("aspect") or "16:9"
+    if aspect not in ASPECTS:
+        raise JobError("Video oranı geçersiz.")
+    # Unique names avoid opening, modifying or copying another project.
+    channel = re.sub(r"[^a-z0-9-]", "", str(spec.get("channel") or spec.get("brand") or "video"))[:40] or "video"
+    slug = f"{datetime.now():%Y-%m-%d}_{channel}_{job_id[:12]}"
+    mounted = mount_root() if spec.get("drive") else None
+    remote = remote_root() if spec.get("drive") and mounted is None else None
+    home = Path(os.environ.get("GENSTUDIO_JOB_HOME", str(Path(tempfile.gettempdir()) / "GenStudioWork"))).expanduser()
+    root = mounted or home / "Projects"
+    if mounted is None:
+        root.mkdir(parents=True, exist_ok=True)
+    project = (root / slug).resolve()
+    if project.exists():
+        old = read_json(project / "job.json")
+        if old.get("id") != job_id:
+            raise JobError("Başka bir projeye yazma girişimi reddedildi.")
+        return {"ok": True, "workspace": str(project), "preflight": readiness(spec)}
+    project.mkdir(exist_ok=False)
+    route = resolve_route(spec["genre"], aspect)
+    brand = spec.get("brand") or "_template"
+    scaffold_project(str(project), f"{channel} video", spec["genre"], brand, aspect, route)
+    (project / "script").mkdir(exist_ok=True)
+    (project / "BRIEF.md").write_text(spec["brief"].strip() + "\n", encoding="utf-8")
+    # Assemble the actual shared narration references before the first draft.
+    # No previous project files are opened, and brand examples aren't copied as scripts.
+    paths = [SCRIPT / "SKILL.md", ROOT / "brands" / brand / "BRAND.md", ROOT / "brands" / brand / "anlatim-ornekleri.md"]
+    paths += [SCRIPT / "references" / n for n in ("anlatim-ve-izleyici-tutma.md", "turkce-cumle-kurulusu.md", "kullanici-itirazlari.md", "yapay-kaliplar.md", "okuma-kontrolu.md", "dogruluk-kontrolu.md")]
+    parts, missing, context_hashes = [], [], {}
+    for f in paths:
+        name = f.relative_to(ROOT).as_posix()
+        if f.is_file():
+            parts.append(f"\n\n---\n\n# Kaynak: {name}\n\n" + f.read_text(encoding="utf-8"))
+            context_hashes[name] = sha(f)
+        else:
+            missing.append(name)
+    (project / "script" / "style_context.md").write_text("# Bu görev için ortak anlatım bağlamı\n\nÖrnekleri şablon olarak değil ses ve ritim için kullan. İlk metinden önce uygula.\n" + "".join(parts), encoding="utf-8")
+    preflight = readiness(spec)
+    transport = {"mode": "mount" if mounted else "rclone" if remote else "connector" if spec.get("drive") else "local", "remote": remote + "/" + slug if remote else None, "folder": slug}
+    # Existing producer tools are selected by actual genre, never by a universal visual template.
+    context = {"genre": spec["genre"], "brand": brand, "aspect": aspect, "language": "tr"}
+    if spec.get("channel"):
+        context["channel"] = spec["channel"]
+    job = {**spec, "workspace": str(project), "transport": transport, "preflight": preflight,
+           "route": route, "context_files": context_hashes, "missing_context": missing, "learning_context": context,
+           "steps": ["access", "research_and_media", "story", "voice", "storyboard", "scene_render", "assembly", "review", "finish"]}
+    write_json(project / "job.json", job)
+    with (project / "PROJECT.md").open("a", encoding="utf-8") as f:
+        f.write(f"\n## Görev kaydı\n- Kimlik: {job_id}\n- Çalışma biçimi: {transport['mode']}\n- Drive eşitlemesi henüz doğrulanmadı.\n- Brief: BRIEF.md\n")
+    # Only actual fixed steps are prefilled. The director selects the visual
+    # engine after the story, and can add relevant tools to the existing plan.
+    tools = [{"part": "task preparation", "stage": "research", "tool": "production_run.py", "why": "Aynı yetkiyle proje ve mevcut bağlamı hazırlayan yerleşik iş akışı", "alternatives_considered": ["Elle yeni proje ve tekrar bağlam okuma"]}]
+    write_json(project / "plan.json", {"scope": spec["brief"], "go_basis": spec["brief"], "needs_claims": bool(spec.get("news")), "max_subagents": 2,
+                                       "paid_calls": [], "tools": tools, "learning_context": context})
+    return {"ok": True, "workspace": str(project), "preflight": preflight, "transportMode": transport["mode"], "missingContext": missing}
+
+
+def job_at(project):
+    p = Path(project).expanduser().resolve()
+    j = read_json(p / "job.json")
+    if j.get("workspace") != str(p) or j.get("kind") != "video":
+        raise JobError("Proje kayıt yolu veya türü eşleşmiyor.")
+    return p, j
+
+
+def status(project):
+    p, j = job_at(project)
+    files = {"research": (p / "script" / "material.md").is_file() and (p / "claims.json").is_file(),
+             "story": (p / "01_story_radio.json").is_file(), "voice": (p / "audio" / "master_48k.wav").is_file(),
+             "storyboard": (p / "02_storyboard_engines.json").is_file(), "video": (p / "exports" / "final.mp4").is_file(),
+             "delivery": (p / "critic" / "job_delivery.json").is_file()}
+    return {"ok": True, "workspace": str(p), "preflight": readiness(j), "transport": j["transport"], "files_present": files}
+
+
+def trim_wrapped(raw, out):
+    """Use the existing brand pause convention, not a speed change or rerun."""
+    total = float(probe(raw)["format"]["duration"])
+    r = subprocess.run(["ffmpeg", "-hide_banner", "-i", str(raw), "-af", "aformat=sample_fmts=flt,silencedetect=noise=-100dB:d=0.18", "-f", "null", "-"], capture_output=True, text=True, timeout=120)
+    pauses = []
+    start = None
+    for m in re.finditer(r"silence_(start|end):\s*(-?[0-9.]+)", r.stderr):
+        value = float(m[2])
+        if m[1] == "start":
+            start = value
+        elif start is not None:
+            if start > 0.1 and value < total - 0.1:
+                pauses.append((start, value))
+            start = None
+    if len(pauses) < 2 or pauses[0][1] >= pauses[-1][0]:
+        raise JobError("Yardımcı cümle aralıkları güvenilir ayrılmadı. Ham ses korundu; gerçekten dinleyip aynı kaydı kırp, yeniden ücretli çağrı yapma.")
+    first, last = pauses[0][1], pauses[-1][0]
+    length = last - first
+    run(["ffmpeg", "-v", "error", "-y", "-i", raw, "-ss", str(first), "-t", str(length), "-af", f"afade=t=in:d=0.02,afade=t=out:st={max(0,length-.02)}:d=0.02", "-ar", "48000", "-ac", "2", "-c:a", "pcm_s24le", out])
+
+
+def voice(project, style="", music=None):
+    p, j = job_at(project)
+    if not j.get("gemini"):
+        raise JobError("Bu işte Gemini seslendirme yetkilendirilmemiş; seçilen ses aracını kullan.")
+    if j.get("missing_context"):
+        raise JobError("Ortak anlatım bağlamı eksik; eksik kaynak tamamlanmadan ses üretme.")
+    # Re-run only the cheap mechanical verification on the exact final text.
+    run([sys.executable, ROOT / "tools" / "script_check.py", p, "--final"])
+    text = read_json(p / "01_story_radio.json")["radio_cut_text"].strip()
+    load_genstudio_env()
+    model = os.environ.get("GENSTUDIO_GEMINI_MODEL", MODEL)
+    voice_id = configured_voice(j)
+    if j.get("clone") and (not voice_id or not voice_id.startswith(("voice_", "voicekey_"))):
+        raise JobError("Kullanıcının klon ses kimliği yapılandırılmamış. Hazır sesle değiştirilmedi.")
+    if not voice_id:
+        voice_id = os.environ.get("GENSTUDIO_GEMINI_PREBUILT_VOICE")
+    if not voice_id:
+        raise JobError("Ses seçimi mevcut ayarlarda bulunamadı.")
+    from tts_natural import synth_gemini
+    raw = p / "audio" / "raw.wav"
+    cache = p / "audio" / "tts_cache.json"
+    # The temporary Sahi voice profile already requires helper sentences in a
+    # single request. Preserve the complete audio and trim only detected pauses.
+    wrapped = j.get("brand") == "sahi" and voice_id.startswith(("voice_", "voicekey_"))
+    spoken = "Hazırız. <short pause> " + text + " <short pause> Bitti." if wrapped else text
+    # Identical text/voice/style must not consume a second paid request.
+    key = hashlib.sha256(json.dumps([spoken, model, voice_id, style], ensure_ascii=False).encode()).hexdigest()
+    previous = read_json(cache) if cache.exists() else {}
+    if not raw.is_file() or previous.get("key") != key or previous.get("sha256") != sha(raw):
+        synth_gemini(spoken, str(raw), voice_id, style, model, project=p)
+        write_json(cache, {"key": key, "sha256": sha(raw), "model": model, "custom_voice": voice_id.startswith(("voice_", "voicekey_"))})
+    narration = raw
+    if wrapped:
+        narration = p / "audio" / "trimmed.wav"
+        trim_rec = p / "audio" / "trim_record.json"
+        previous_trim = read_json(trim_rec) if trim_rec.exists() else {}
+        if not narration.is_file() or previous_trim.get("raw_sha256") != sha(raw) or previous_trim.get("trimmed_sha256") != sha(narration):
+            trim_wrapped(raw, narration)
+            write_json(trim_rec, {"raw_sha256": sha(raw), "trimmed_sha256": sha(narration)})
+    duration = float(probe(narration)["format"]["duration"])
+    if j.get("durationSeconds") and duration > float(j["durationSeconds"]) + 0.2:
+        raise JobError(f"Seslendirme {duration:.1f} sn; hedef {j['durationSeconds']} sn. Ses kesilmedi; metni süreye uygun düzelt.")
+    cmd = [sys.executable, ROOT / "tools" / "voice_pipeline.py", "--raw", narration, "--out", p / "audio" / "clean.wav", "--master", p / "audio" / "master_48k.wav", "--report", p / "audio" / "voice_report.json"]
+    if j.get("durationSeconds"):
+        cmd += ["--duration", str(j["durationSeconds"])]
+    if music:
+        cmd += ["--music", inside(p, music)]
+    run(cmd)
+    return {"ok": True, "audio": str(p / "audio" / "master_48k.wav"), "raw_seconds": duration}
+
+
+def assemble(project, scenes, audio, output="exports/final.mp4"):
+    """Combine already-rendered, deliberately designed scene clips; never make placeholder visuals."""
+    p, j = job_at(project)
+    manifest = read_json(inside(p, scenes))
+    if not isinstance(manifest, list) or not manifest:
+        raise JobError("Sahne manifesti boş.")
+    inputs = [inside(p, x["file"]) for x in manifest]
+    width, height = ASPECTS[j.get("aspect") or "16:9"]
+    duration = float(j.get("durationSeconds") or sum(float(probe(f)["format"]["duration"]) for f in inputs))
+    if not 0 < duration <= 14400:
+        raise JobError("Hedef süre geçersiz.")
+    aud = inside(p, audio) if audio else None
+    if j.get("voice") and aud is None:
+        raise JobError("Seslendirmeli iş sessiz teslim edilemez.")
+    measured = sum(float(probe(f)["format"]["duration"]) for f in inputs)
+    if abs(measured - duration) > 0.5:
+        raise JobError(f"Sahne süreleri {measured:.2f} sn, istenen toplam {duration:.2f} sn; sahne süresini düzelt. Sahte donuk kare eklenmedi.")
+    if aud and float(probe(aud)["format"]["duration"]) > duration + 0.25:
+        raise JobError("Ses görüntüden uzun; ses kesilmedi.")
+    dst = inside(p, output, must_exist=False)
+    if not dst.is_relative_to((p / "exports").resolve()) or dst.suffix.lower() != ".mp4":
+        raise JobError("Son çıktı exports altında MP4 olmalı.")
+    dst.parent.mkdir(exist_ok=True)
+    # A single deterministic final assembly, not an aesthetic template.
+    with tempfile.TemporaryDirectory(prefix="gs-assembly-") as tmp:
+        args = ["ffmpeg", "-hide_banner", "-loglevel", "error", "-y", "-filter_complex_threads", "1"]
+        for f in inputs:
+            args += ["-i", f]
+        if aud:
+            args += ["-i", aud]
+        filters = []
+        for i in range(len(inputs)):
+            filters.append(f"[{i}:v]scale={width}:{height}:force_original_aspect_ratio=decrease,pad={width}:{height}:(ow-iw)/2:(oh-ih)/2,setsar=1,fps=30,format=yuv420p,setpts=PTS-STARTPTS[v{i}]")
+        filters.append("".join(f"[v{i}]" for i in range(len(inputs))) + f"concat=n={len(inputs)}:v=1:a=0[v]")
+        args += ["-filter_complex", ";".join(filters), "-map", "[v]"]
+        if aud:
+            args += ["-map", f"{len(inputs)}:a:0", "-af", "apad", "-c:a", "aac", "-b:a", "192k", "-ar", "48000"]
+        args += ["-t", str(duration), "-c:v", "libx264", "-threads", "2", "-preset", "fast", "-crf", "18", "-movflags", "+faststart", Path(tmp) / "final.mp4"]
+        run(args, 1800)
+        shutil.copyfile(Path(tmp) / "final.mp4", dst)
+    return {"ok": True, "video": str(dst), "sha256": sha(dst)}
+
+
+def validate_output(p, j, video):
+    info = probe(video)
+    v = next((s for s in info.get("streams", []) if s.get("codec_type") == "video"), None)
+    if not v:
+        raise JobError("Geçerli video akışı yok.")
+    if j.get("aspect"):
+        w, h = ASPECTS[j["aspect"]]
+        if v["width"] < w or v["height"] < h or abs(v["width"] / v["height"] - w / h) > 0.01:
+            raise JobError("İstenen görüntü oranı/çözünürlüğü karşılanmadı.")
+    if j.get("durationSeconds") and abs(float(info["format"]["duration"]) - float(j["durationSeconds"])) > 0.5:
+        raise JobError("İstenen video süresi karşılanmadı.")
+    if j.get("voice") and not any(x.get("codec_type") == "audio" for x in info["streams"]):
+        raise JobError("Seslendirme yok.")
+    if j.get("clone") and j.get("gemini"):
+        rec = read_json(p / "audio" / "tts_cache.json")
+        if rec.get("custom_voice") is not True or rec.get("sha256") != sha(p / "audio" / "raw.wav"):
+            raise JobError("Klon ses üretimi bu projede doğrulanmadı.")
+    if j.get("realMedia"):
+        manifest = read_json(p / "assets" / "sources.json")
+        if not isinstance(manifest, list) or not manifest:
+            raise JobError("Gerçek medya kaynak kaydı yok.")
+        found = set()
+        for item in manifest:
+            asset = inside(p, item["file"])
+            if not asset.is_relative_to((p / "assets").resolve()) or not re.match(r"^https?://[^/]+/", item.get("url", "")) or not item.get("license") or item.get("sha256") != sha(asset):
+                raise JobError("Gerçek medya kaynağı, lisans veya dosya özeti eksik.")
+            kind = item.get("kind")
+            if kind not in ("image", "video"):
+                raise JobError("Medya türü geçersiz.")
+            actual = probe(asset)
+            if not any(s.get("codec_type") == "video" for s in actual.get("streams", [])):
+                raise JobError("Medya dosyası okunamadı.")
+            if kind == "image" and asset.suffix.lower() not in (".jpg", ".jpeg", ".png", ".webp", ".avif", ".gif", ".tif", ".tiff"):
+                raise JobError("Fotoğraf kaydı gerçek görüntü dosyası değil.")
+            if kind == "video" and (asset.suffix.lower() in (".jpg", ".jpeg", ".png", ".webp", ".avif", ".tif", ".tiff") or float(actual.get("format", {}).get("duration", 0) or 0) <= 0):
+                raise JobError("Klip kaydı hareketli video dosyası değil.")
+            found.add(kind)
+        if j.get("requiresPhoto") and "image" not in found or j.get("requiresFootage") and "video" not in found:
+            raise JobError("İstenen gerçek fotoğraf/klip birlikte bulunmadı.")
+    return info
+
+
+def finish(project, video, html=None):
+    p, j = job_at(project)
+    v = inside(p, video)
+    if not v.is_relative_to((p / "exports").resolve()):
+        raise JobError("Nihai video exports klasöründe olmalı.")
+    receipt = p / "critic" / "job_delivery.json"
+    receipt.unlink(missing_ok=True)
+    info = validate_output(p, j, v)
+    # Reuse the actual production gate, not model-authored pass booleans.
+    cmd = [sys.executable, ROOT / "tools" / "production_gate.py", p, "--video", v]
+    if html:
+        cmd += ["--html", inside(p, html)]
+    run(cmd, 600)
+    if read_json(p / "critic" / "production_gate_pass.json").get("video_sha256") != sha(v):
+        raise JobError("Üretim kontrolü güncel videoya ait değil.")
+    write_json(p / "delivery_report.json", {"video": v.relative_to(p).as_posix(), "video_sha256": sha(v), "technical_gate": "critic/production_gate_pass.json", "unverified": []})
+    dest = j["transport"]
+    drive_ok = False
+    if dest["mode"] == "mount":
+        # A real filesystem read verifies the local mount, but does not claim
+        # cloud synchronization without a remote read-back.
+        remote = remote_root()
+        if remote:
+            target = remote + "/" + dest["folder"]
+            run(["rclone", "check", "--one-way", str(p), target], 600)
+            drive_ok = True
+    elif dest["mode"] == "rclone":
+        target = dest["remote"]
+        run(["rclone", "copy", str(p), target], 1800)
+        run(["rclone", "check", "--one-way", str(p), target], 600)
+        drive_ok = True
+    record = {"id": j["id"], "passed": True, "video": v.relative_to(p).as_posix(), "sha256": sha(v),
+              "driveVerified": drive_ok, "duration": float(info["format"]["duration"])}
+    write_json(receipt, record)
+    if j.get("drive") and not drive_ok:
+        return {"ok": True, **record, "workspace": str(p), "next": "Drive bağlayıcısıyla aynı proje klasörüne gerçek dosyayı aktar; geri okuma/sağlama toplamını doğrula."}
+    if drive_ok and remote_root():
+        target = dest.get("remote") or remote_root() + "/" + dest["folder"]
+        # The final proof also belongs to the same Drive project.
+        run(["rclone", "copyto", receipt, target + "/critic/job_delivery.json"], 120)
+    return {"ok": True, **record, "workspace": str(p)}
+
+
+def main():
+    p = argparse.ArgumentParser(description=__doc__)
+    subs = p.add_subparsers(dest="command", required=True)
+    subs.add_parser("prepare")
+    for name in ("status", "voice", "assemble", "finish"):
+        q = subs.add_parser(name)
+        q.add_argument("--project", required=True)
+        if name == "voice":
+            q.add_argument("--style", default="")
+            q.add_argument("--music")
+        elif name == "assemble":
+            q.add_argument("--scenes", required=True)
+            q.add_argument("--audio")
+            q.add_argument("--output", default="exports/final.mp4")
+        elif name == "finish":
+            q.add_argument("--video", required=True)
+            q.add_argument("--html")
+    a = p.parse_args()
+    try:
+        result = prepare(json.load(sys.stdin)) if a.command == "prepare" else status(a.project) if a.command == "status" else voice(a.project, a.style, a.music) if a.command == "voice" else assemble(a.project, a.scenes, a.audio, a.output) if a.command == "assemble" else finish(a.project, a.video, a.html)
+        print(json.dumps(result, ensure_ascii=False))
+        return 0
+    except (RuntimeError, OSError, ValueError, KeyError, TypeError, subprocess.SubprocessError) as e:
+        # Never emit API response bodies or keys. JobError contains only
+        # intentional operational messages; unknown exceptions use their type.
+        print(json.dumps({"ok": False, "error": str(e) if isinstance(e, JobError) else type(e).__name__}, ensure_ascii=False))
+        return 1
+
+
+if __name__ == "__main__":
+    raise SystemExit(main())

@@ -49,7 +49,7 @@ if(require.main===module){
     rl.question("Doğruladım ve kaydedilmesini onaylıyorum (ONAYLA): ",answer=>{
       try{
         if(answer.trim()!=="ONAYLA"){console.log("Kayıt yapılmadı.");return}
-        const dir=path.join(os.homedir(),".genstudio"),file=path.join(dir,"verified-costs.json");
+        const file=process.env.GENSTUDIO_COST_EVIDENCE_FILE||path.join(os.homedir(),".genstudio","verified-costs.json"),dir=path.dirname(file);
         fs.mkdirSync(dir,{recursive:true,mode:0o700});
         let data={schemaVersion:1,records:[]};
         if(fs.existsSync(file)){

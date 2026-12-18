@@ -36,6 +36,7 @@ const REVOKE_COMMANDS = new Set([
 // A standalone GO or explicit unquoted -go grants the agreed task, not a list of tool labels.
 const NORMAL_SCOPES = ["read", "web", "work", "delegate"];
 const requestContract=require("./request-contract.cjs");
+const production=require("./production-task.cjs");
 function hasGoMarker(prompt) { return requestContract.markers(prompt).includes("-go"); }
 
 // Explicit learning request, not an additional work authorization marker.
@@ -190,6 +191,7 @@ function transition(event, state, policy, platform, now = Date.now()) {
     return allow();
   }
   if (type === "Stop") {
+    if(state.active?.production&&state.active.turnMode!=="work")return allow(state);
     const msg = event.last_assistant_message ?? (platform==="kimi"?event.response_text:undefined);
     const directive = parseScopeDirective(msg, policy);
     const completed = isTaskCompleted(msg) || event.delivery_attempt === true;
@@ -236,7 +238,7 @@ function transition(event, state, policy, platform, now = Date.now()) {
       const nextTurn = hasTurn ? event.turn_id : (state.active.turn ?? null);
       let nextTurns = hasTurn && !prevTurns.includes(event.turn_id) ? [...prevTurns, event.turn_id] : prevTurns;
       // A new -go is a new task: start a clean page, so the old task's evidence/unmet never blocks it.
-      const freshGo = hasGoMarker(event.prompt) && !requestContract.controlOnly(event.prompt);
+      const freshGo = hasGoMarker(event.prompt) && !requestContract.controlOnly(event.prompt) && !(state.active.production&&production.refinement(event.prompt));
       const evidence = mergeUploadedEvidence(freshGo ? null : state.active.evidence, event.uploaded_files);
       if(freshGo)nextTurns=nextTurn?[nextTurn]:[];
       const base = freshGo ? { scopes: [...NORMAL_SCOPES] } : {...state.active,stopAttempts:0,lastStopIssues:undefined,completionRejected:undefined};
@@ -261,6 +263,7 @@ function transition(event, state, policy, platform, now = Date.now()) {
       const name=String(event.tool_name??""),web=(policy.tools?.web??[]).includes(name)||(policy.browserTools?.serverPrefixes??[]).some(p=>name.startsWith(p));
       next={...next,ledger:audit.update(next.ledger,event,type,{web,outcomeKnown:true,success})};
     }
+    next=production.observe(next,event,success);
     return allow(next===state.active?state:{...state,active:next});
   }
   if (type !== "PreToolUse" && type !== "PreSkillShellCommand") return deny("Tanımsız denetim olayı.");

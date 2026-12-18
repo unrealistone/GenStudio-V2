@@ -2,6 +2,7 @@
 // Only provider user events can create user authority. A task's scope and
 // a session's maintenance permission are separate, immutable grants.
 const COMMANDS="go|repo|onay|uzun|learn";
+const production=require("./production-task.cjs");
 const token=new RegExp(`-(?:${COMMANDS})\\b`,"giu");
 function markers(prompt){
   if(typeof prompt!=="string")return [];
@@ -12,7 +13,7 @@ function markers(prompt){
   const prefix=new RegExp(`^((?:-(?:${COMMANDS})(?:[ \\t]+|(?=,)))+),`,"iu").exec(s);
   const result=new Set();
   for(const m of [tail,prefix])if(m)for(const v of m[1].match(token)??[])result.add(v.toLowerCase());
-  for(const line of s.split(/\r?\n/))if(new RegExp(`^${group}[.!]?$`,"iu").test(line.trim()))for(const v of line.match(token)??[])result.add(v.toLowerCase());
+  for(const line of s.split(/\r?\n/)){const m=new RegExp(`(?:^|\\s)(${group})[.!]?$`,"iu").exec(line.trim());if(m)for(const v of m[1].match(token)??[])result.add(v.toLowerCase());}
   return [...result];
 }
 function controlOnly(prompt){
@@ -54,11 +55,18 @@ function capture(previous,next,event,context){
     const request=active.learningMode==="review"?"Kullanıcının -learn komutuyla yetkilendirdiği öğrenme incelemesi (kalıcı değişiklik yok).":append(prev.active?"":pending,substantive);
     if(!request){out.active=null;delete out.pendingUserText;return out;}
     active.request={text:request,grantPrompt:prompt};
+    if(active.learningMode!=="review"){const spec=production.describe(request);if(spec)active.production=spec;}
+    active.turnMode="work";
     active.ledger={scope:request,scopeSource:"user",web:false,replyUrls:[],sourceUrls:[],failedTools:[],discovery:false};
     const files=[...new Set([...pendingFiles,...(active.evidence?.uploaded??[])].filter(x=>typeof x==="string").map(x=>x.trim().replace(/\\/g,"/").toLowerCase()))];
     if(files.length)active.evidence={...(active.evidence??{}),uploaded:files,read:active.evidence?.read??[],videoProduced:false,videoVerified:false};
   }else{
     if(prev.active?.request)active.request=prev.active.request;
+    if(prev.active?.production){
+      active.production=prev.active.production;
+      active.turnMode=production.reviewOnly(prompt)?"review":(controlOnly(prompt)||production.refinement(prompt)||/^\s*(?:devam|tamam|basla|başla|düzelt|duzelt)\b/iu.test(prompt))?"work":"conversation";
+      if(substantive&&production.refinement(prompt)&&active.turnMode!=="review")active.request={...active.request,refinements:[...(active.request.refinements??[]),prompt]};
+    }
     active.ledger={...(active.ledger??{}),web:false,replyUrls:[]};
   }
   delete out.pendingUserText;delete out.pendingUploads;

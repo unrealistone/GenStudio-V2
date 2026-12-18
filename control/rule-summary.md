@@ -1,4 +1,4 @@
-<!-- RULES.md SHA256: 145f13f2fa4f21c09a38dd978a0909178f9d2a542d301af7b82f61680015b2e0 -->
+<!-- RULES.md SHA256: 993d70bc9c69afb4cc563422444ef3e8b65fcac1b61e22844ac7e26ee859473f -->
 1. GO/-go olmadan araştırma, işlem, taslak/nihai çıktı yok. Onaylı görevde normal araçlar serbest; kapsamı aşma. -repo oturumluk; özel işlem tek çağrılık onay; normal işte tekrar izin yok; platform izni korunur.
 2. Başka sohbete izinsiz mesaj yok; hedef/metin açık tek onay.
 3. Görev kaydı kullanıcıdan; etraflıca düşün, alternatifleri ve bağımlılıkları tart. İstenmeyeni yapma, varsayma.

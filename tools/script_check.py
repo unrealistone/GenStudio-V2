@@ -208,6 +208,11 @@ def write_json(path: str, data: dict) -> None:
 
 def final(project: str) -> int:
     problems = []
+    job = {}
+    try:
+        job = json.loads(read(os.path.join(project, "job.json")))
+    except (OSError, ValueError):
+        pass
     try:
         story = json.loads(read(os.path.join(project, "01_story_radio.json")))
         text = story.get("radio_cut_text") or ""
@@ -221,6 +226,9 @@ def final(project: str) -> int:
     if material is None:
         problems.append("script/material.md yok (adım 2: malzeme birincil kaynaktan çıkarılır)")
     result = check_text(text, material)
+    duration = job.get("durationSeconds")
+    if isinstance(duration, (int, float)) and duration > 0 and result["stats"]["estimated_seconds_at_150wpm"] > duration * 1.15:
+        problems.append("Metin hedef süreye göre fazla uzun; ücretli ses çağrısından önce kısalt, sesi hızlandırma.")
     if not result["passed"]:
         problems.append("mekanik kontrol geçmedi: " + "; ".join(f["rule"] for f in result["fails"]))
     if not re.search(r"[\\/]Projects[\\/][^\\/]+$", project.rstrip("\\/")):
@@ -233,7 +241,8 @@ def final(project: str) -> int:
         else:
             live = [c for c in claims if isinstance(c, dict) and c.get("status") != "excluded"]
             weak = [i for i, c in enumerate(live) if len(source_hosts(c)) < 2]
-            if len(live) < 3:
+            min_claims = 1 if isinstance(duration, (int, float)) and 0 < duration <= 45 else 3
+            if len(live) < min_claims:
                 problems.append(f"claims.json'da doğrulanmış iddia çok az ({len(live)}); malzeme kaynaktan çıkarılmamış görünüyor")
             if weak:
                 problems.append(f"claims.json: iki bağımsız kaynağı olmayan iddialar {weak} (excluded değil)")

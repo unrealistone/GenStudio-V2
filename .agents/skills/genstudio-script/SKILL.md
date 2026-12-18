@@ -21,7 +21,7 @@ Bu skill bir şablon değildir. Her haber kendi akışıyla anlatılır. Skill, 
 
 ## Yol
 
-**0. Proje.** Metin sohbette istense bile Drive'daki proje klasöründen geçer (`projects/README.md`): `plan.json`, `claims.json`, `script/material.md`. Platformun kendi onay sistemi Drive'a yazmayı engelliyorsa, bu izin işin en başında kullanıcıdan istenir (RULES.md madde 1). Geçici bir klasörde, kısaltılmış ya da uydurma malzemeyle `script_check.py` çalıştırmak kontrolü atlatmaktır; yapılmaz. Proje klasörü açılamıyorsa metin "yöntemden geçmedi" diye bildirilir.
+**0. Proje.** Metin sohbette istense bile Drive'daki proje klasöründen geçer (`projects/README.md`): `plan.json`, `claims.json`, `script/material.md`. Platformun kendi onay sistemi Drive'a yazmayı engelliyorsa, bu izin işin en başında kullanıcıdan istenir (RULES.md madde 1). Controller tarafından bu iş için açılmış gerçek `job.json` kayıtlı aktarım alanı, tam kaynak ve kanıtları koruyarak kullanılabilir. Kısaltılmış ya da uydurma malzemeyle `script_check.py` çalıştırmak kontrolü atlatmaktır; yapılmaz. Proje klasörü açılamıyorsa metin "yöntemden geçmedi" diye bildirilir.
 
 **1. Haber.** Kullanıcı haber vermediyse adaylar çıkarılır. Her biri için sorulur: Teknolojiyle ilgisi olmayan biri bunu arkadaşına "bak ne olmuş" diye anlatır mı? Haber ilgi çekici değilse metin videoyu kurtarmaz. Seçim ölçütü, haberin ekranda ne kadar kolay gösterileceği değil, anlatmaya değer bir şey olmasıdır. Gündem videosu bir ürünün nasıl kullanıldığını tarif etmez; ne olduğunu, neyin değiştiğini, kimi etkilediğini anlatır. Güncellik kontrol edilir; iki hafta önceki haber gündem kanalı için eskidir.
 
@@ -63,7 +63,7 @@ Bölümün son kısmındaki uyarı geçerli: bu araçlar kota doldurur gibi serp
 
 **7. Okuma kontrolü.** Metni yazmayan ayrı bir ajan önce yalnız metni okur ve ondan ne anladığını yazar. Sonra malzemedeki haber cümlesiyle karşılaştırır: [references/okuma-kontrolu.md](references/okuma-kontrolu.md). Okuyucunun anladığı haber, haber cümlesi değilse metin yeniden yazılır. Bu kontrol üslubu puanlamaz; yalnız haberin metinden anlaşılıp anlaşılmadığına bakar.
 
-**8. Doğruluk.** Ayrı bir ajan metni yalnız doğruluk için kaynaklarla karşılaştırır: [references/dogruluk-kontrolu.md](references/dogruluk-kontrolu.md). Kesinliği değişmiş ifadeler ("teklif"in "anlaşma" olması, düşürülmüş "bildiğimiz kadarıyla") burada yakalanır.
+**8. Doğruluk.** Metni yazmayan adım 7’deki aynı bağımsız okuyucu, ilk anlama kaydını değiştirmeden ikinci geçişte metni yalnız doğruluk için kaynaklarla karşılaştırır: [references/dogruluk-kontrolu.md](references/dogruluk-kontrolu.md). Kesinliği değişmiş ifadeler ("teklif"in "anlaşma" olması, düşürülmüş "bildiğimiz kadarıyla") burada yakalanır.
 
 **9. Mekanik kontrol ve kapı.** Metin `01_story_radio.json` içindeki `radio_cut_text` alanına yazılır, sonra:
 ```bash
@@ -76,7 +76,7 @@ Araç şunları denetler:
 - `material.md`'nin (Haber bölümü dahil) ve `claims.json`'ın dolu olması
 - Okuma ve doğruluk kayıtlarının bu metne ait ve PASS olması
 
-Sonra `critic/script_pass.json` yazılır. Bu kayıt olmadan seslendirme çağrısı ve teslim kapısı geçmez. Aracın geçmesi metnin iyi olduğunu göstermez; yalnız atlanan adımı, bariz hataları ve uydurma sayıyı yakalar.
+Sonra `critic/script_pass.json` yazılır. Tam video istenmişse bu son teslim değil, ses ve görsel üretime geçiştir; metin için ayrıca kullanıcı onayı beklenmez. Bu kayıt olmadan seslendirme çağrısı ve teslim kapısı geçmez. Aracın geçmesi metnin iyi olduğunu göstermez; yalnız atlanan adımı, bariz hataları ve uydurma sayıyı yakalar.
 
 **10. Teslim.** Kullanıcıya tek, bitmiş metin gider; yanında haber cümlesi, kısa kaynak notu ve metne alınmayan tek kaynaklı bilgiler. Taslak listesi, puan tablosu, rapor gitmez. Sohbette verilen metin de bu yoldan geçmiş olmalıdır; `script_pass.json` yoksa metin "yöntemden geçmedi" notuyla verilir.
 

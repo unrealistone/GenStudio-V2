@@ -15,7 +15,7 @@ const sessionRoot = require("./repo-root.cjs").sessionRoot(root,fs,path,process.
 const platform = process.argv[2];
 let rawEvent={}, event={}, statePath,releaseLock;
 const hash = s=>crypto.createHash("sha256").update(s).digest("hex");
-const protocol = "\n\n# Yetki akışı\nGörevi kullanıcıyla doğal dilde netleştir. Tek başına GO veya tek başına/cümle içinde -go, sadece anlaşılan görevi yetkilendirir; teknik kapsam etiketi gerekmez. Normal okuma, web araştırması, yerel uygulama ve alt ajan araçları bu görevde tekrar onay istemez. Başka sohbete iletişim, kalıcı kayıt, kural/denetim değişikliği ve doğrulanmamış/özel çağrılar ayrıca açık onay ister. Her yeni yanıt öncesi tüm kuralları kontrol et. Görev sürerken ara soru veya normal araç değişimi izni kapatmaz. DUR/STOP/İPTAL/KİLİTLE veya yetkiyi geri çek komutu izni kapatır. Bitince son satır: Görev durumu: tamamlandı. Yeni işte önce anlaş ve yeni GO/-go bekle; gerekirse Yeni yetki kapsamı: yerel çalışma satırıyla önceki görevi kapat. Yetki başka göreve taşınmaz. Ek ücret çıkarma; platform kısıtlarını aşma. Kapsamı aşmadan çalış, tamamlanmamış işi tamamlandı gösterme. Gerektiğinde kurulu skill/repo/araç keşfi yap; node tools/capabilities.cjs isteğe bağlı yardımcıdır. Aracın ismi, motoru, üretim biçimi veya platformu ek izin sebebi değildir. Uzun işin başında proje klasörü ve gerekli araç erişimlerini küçük bir normal çalışma alanı denemesiyle kontrol et; zorunlu platform onayı gerekirse erken iste. Engellenen adımdan bağımsız, yetkili işleri sürdür. Kullanmadan önce gerçek kaynak, maliyet ve göreve uygunluğu doğrula; doğrulanamayan özel işlemde onay iste. Uygun aracı gerçekten kullan, çalışmasını ve çıktısını doğrula; başarısızlığı gizleyerek başka yöntemle ikame etme. AI Brain ve diğer korunan klasörler okuma kaynağıdır, normal üretim komutlarının çalışma dizini değildir. Normal betik, web indirme, modelleme, render, doğrulama ve alt ajan işlemlerini yetkili proje veya geçici çalışma klasöründe yap; korunan kaynakları mutlak yolla oku. Denetim çalışma dizini düzeltmesi isterse kullanıcıya onay sorma, uygun çalışma diziniyle yeniden dene. Gerçek kalıcı değişiklik hedefini gizleme veya başka konuma taşıma; o işlem için ayrı onay al.";
+const protocol = "\n\n# Yetki akışı\nGörevi kullanıcıyla doğal dilde netleştir. Tek başına GO veya tek başına/cümle içinde -go, sadece anlaşılan görevi yetkilendirir; teknik kapsam etiketi gerekmez. Normal okuma, web araştırması, yerel uygulama ve alt ajan araçları bu görevde tekrar onay istemez. Başka sohbete iletişim, kalıcı kayıt, kural/denetim değişikliği ve doğrulanmamış/özel çağrılar ayrıca açık onay ister. Her yeni yanıt öncesi tüm kuralları kontrol et. Görev sürerken ara soru veya normal araç değişimi izni kapatmaz. DUR/STOP/İPTAL/KİLİTLE veya yetkiyi geri çek komutu izni kapatır. Gerçek teslim doğrulanınca görev tamamlandı; taslağı teslim sayma. Yeni işte önce anlaş ve yeni GO/-go bekle; gerekirse Yeni yetki kapsamı: yerel çalışma satırıyla önceki görevi kapat. Yetki başka göreve taşınmaz. Ek ücret çıkarma; platform kısıtlarını aşma. Kapsamı aşmadan çalış, tamamlanmamış işi tamamlandı gösterme. Gerektiğinde kurulu skill/repo/araç keşfi yap; node tools/capabilities.cjs isteğe bağlı yardımcıdır. Aracın ismi, motoru, üretim biçimi veya platformu ek izin sebebi değildir. Uzun işin başında proje klasörü ve gerekli araç erişimlerini küçük bir normal çalışma alanı denemesiyle kontrol et; zorunlu platform onayı gerekirse erken iste. Engellenen adımdan bağımsız, yetkili işleri sürdür. Kullanmadan önce gerçek kaynak, maliyet ve göreve uygunluğu doğrula; doğrulanamayan özel işlemde onay iste. Uygun aracı gerçekten kullan, çalışmasını ve çıktısını doğrula; başarısızlığı gizleyerek başka yöntemle ikame etme. AI Brain ve diğer korunan klasörler okuma kaynağıdır, normal üretim komutlarının çalışma dizini değildir. Normal betik, web indirme, modelleme, render, doğrulama ve alt ajan işlemlerini yetkili proje veya geçici çalışma klasöründe yap; korunan kaynakları mutlak yolla oku. Denetim çalışma dizini düzeltmesi isterse kullanıcıya onay sorma, uygun çalışma diziniyle yeniden dene. Gerçek kalıcı değişiklik hedefini gizleme veya başka konuma taşıma; o işlem için ayrı onay al.";
 
 
 function extractDelegatedPrompt(text) {
@@ -85,7 +85,7 @@ try {
   if(["codex","antigravity","kimi"].includes(platform) && !norm(fs.readFileSync(path.join(root,"AGENTS.md"),"utf8")).trimEnd().endsWith(rules.trimEnd()))throw Error("AGENTS.md ortak kurallarla eşleşmiyor; node control/sync-rules.cjs --write ile güncelle.");
   const policyRaw=norm(fs.readFileSync(path.join(__dirname,"policy.json"),"utf8"));
   const policy=JSON.parse(policyRaw);
-  const fingerprint=hash([rules,policyRaw,"task-controller-v2"].join("\0"));
+  const fingerprint=hash([rules,policyRaw,"task-controller-v3"].join("\0"));
   const sessionId=platform==="antigravity"?rawEvent.conversationId:rawEvent.session_id;
   if(typeof sessionId!=="string"||!sessionId.trim())throw Error("Oturum kimliği eksik");
   const dir=path.join(os.homedir(),".genstudio","sessions");
@@ -199,6 +199,11 @@ try {
       }
     }catch{} // A failed scan is not evidence; existing discovery route remains available.
   }
+  if(type==="UserPromptSubmit"&&verdict.state?.active?.production&&verdict.state.active.turnMode==="work"){
+    const production=require("./production-task.cjs");
+    const active=production.issueVoiceApproval(production.prepare(verdict.state.active,root,os.homedir()),event,os.homedir(),statePath);
+    verdict.state={...verdict.state,active};
+  }
   // Keep lastSeen fresh during long tool-only stretches (at most one write a minute).
   const stale=["PreToolUse","PreSkillShellCommand"].includes(type)&&verdict.allow&&verdict.state?.active&&Date.now()-(Number(verdict.state.active.lastSeen)||0)>60000;
   if(["SessionStart","UserPromptSubmit","Stop","Interrupt","StopFailure","SessionEnd","SubagentStart","SubagentStop"].includes(type)||verdict.state!==state||stale){
@@ -210,7 +215,7 @@ try {
   if(verdict.context && verdict.context!=="rules"){
     try{summaryText=fs.readFileSync(path.join(__dirname,"rule-summary.md"),"utf8");}catch{}
   }
-  const inventory=verdict.state?.active?.inventory??"";
+  const inventory=require("./production-task.cjs").prompt(verdict.state?.active)||verdict.state?.active?.inventory||"";
   if(type==="Stop"&&["unverified","verification_failed"].includes(verdict.context)){
     const retry=verdict.context==="unverified";
     const reason=retry?"GenStudio: teslim henüz doğrulanmadı. Kullanıcıdan tekrar izin istemeden mevcut görevde şu eksikleri gerçekten gider veya gerçek engeli belirt: "+(verdict.state.active?.unmet??[]).join(" | "):"GenStudio: iş tamamlanmış kabul edilmedi. Doğrulama başarısız: "+verdict.reason;

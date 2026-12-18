@@ -2,6 +2,8 @@
 
 Oturum başında aşağıdaki ortak kurallar otomatik olarak geçerlidir. Başlatma izni verilmeden araştırma veya üretim işlemi yapma. Kuralları okumak izin değildir. Yetki denetiminin çalışmadığı bir ortamı doğrulanmış sayma.
 
+Yetkili yeni video işinde controller tarafından oluşturulan `job.json` ve `BRIEF.md` tek görev kaydıdır. Görev klasörü ve `script/style_context.md` başlangıç bağlamında bildirilir; aynı işi tekrar açma. İlk metinden önce bu bağlamı oku ve mevcut onaylı öğrenmeleri uygula. `job.json` gerçek erişim durumunu bildirir; Gemini/klon/Drive eksikse önce mevcut yetkili erişimi kullan, anahtarı sohbete yazma, hazır sesle değiştirme, bağımsız üretim adımlarını tamamla. Diğer projeleri okuma yasağına uy. Kullanıcı yalnız eleştiri istediğinde sadece eleştiriyi ver. Video işini metin teslimine çevirme: araştırma ve medya, metin, ses, sahne, render, gerçek kontrol ve teslim aynı yetki kapsamındadır. Gerekirse `python tools/production_run.py status --project <klasör>`; Gemini için `voice`, hazır sahneler için `assemble`, gerçek çıktı için `finish --project <klasör> --video exports/final.mp4`. Nihai teslim doğrulanmış dosyadır, metin taslağı veya durum cümlesi değil. Drive masaüstü bağlı değilse geçici çalışma klasörü aynı işin aktarım alanıdır, yeni proje değildir; eşitleme geri okunmadan tamamlandı denmez.
+
 Video projelerinde, kullanıcının belirttiği Google Drive proje klasörünü doğrudan çalışma dizini olarak kullan. İşe başlama yetkisi verildikten sonra projects/README.md talimatlarını ve varsa proje klasöründeki PROJECT.md dosyasını oku. İş tamamlanınca proje durumunu aynı klasörde kaydet; yeni işe başlama izni taşınmaz. Klasör erişilemiyorsa başka yerde yeni kopya açıp eşitlendiğini iddia etme.
 
 Bir konu araştırılıp seslendirme metni, senaryo veya haber anlatımı yazılacaksa yetkili işte önce `.agents/skills/genstudio-script/SKILL.md` okunur ve o yol izlenir. Yetkili görev için Drive'daki `GenStudio/Projects` altında proje klasörü açmak ve içine iş dosyalarını yazmak görevin normal parçasıdır; RULES.md madde 8'deki kalıcı kayıt sayılmaz.
@@ -19,7 +21,7 @@ Video üretiminde normal sohbet ve mevcut GO akışı korunur. Yalnız araç ça
 Bu kurallar ana ajan, alt ajan ve diğer modeller için ortaktır. Her video türünde, her konu ve oturumda geçerlidir. Video türüne özel kurallar, skill'ler, araç talimatları ve ajanların kendi tercihleri bu kuralları geçersiz kılamaz. Kullanıcı açıkça onaylamadıkça kurallar değiştirilemez, çıkarılamaz veya esnetilemez.
 
 ## 1. İşe başlama yetkisi
-- Başlatma komutu, kullanıcının kendi mesajında tek başına **GO**, mesajın sonunda veya ayrı satırda **-go**, ya da mesaj başında virgülle ayrılan **-go,** biçimidir. Birden fazla açık komut aynı komut grubunda bulunabilir. Büyük/küçük harf fark etmez. Alıntı, kod bloğu, cümle içindeki sıradan söz ediş veya BAŞLA yetki vermez. Bu komut grubunu sistem ayrıştırır; ajan izin üretemez.
+- Başlatma komutu, kullanıcının kendi mesajında tek başına **GO**, mesajın veya herhangi bir satırın sonunda ya da ayrı satırda **-go**, ya da mesaj başında virgülle ayrılan **-go,** biçimidir. Birden fazla açık komut aynı komut grubunda bulunabilir. Büyük/küçük harf fark etmez. Alıntı, kod bloğu, cümle içindeki sıradan söz ediş veya BAŞLA yetki vermez. Bu komut grubunu sistem ayrıştırır; ajan izin üretemez.
 - Komut öncesinde yalnızca kullanıcıyla konuş, isteğini ve kapsamı netleştir, eldeki konuşma üzerinden düşün. Kullanıcının istediği işi anladığını açık ve kısa biçimde göster; anlaşılmamış noktaları sor. Nihai veya taslak iş ürünü verme.
 - Araştırma da bir işlemdir. Web araştırması, dosya inceleme/düzenleme, kodlama, kurulum, komut çalıştırma, tasarım, kurgu, render ve benzeri işlemleri başlatma izni olmadan yapma.
 - GO/-go yalnızca üzerinde anlaşılmış doğal dildeki görev için geçerlidir; teknik kapsam etiketi veya ayrı araç yetkileri şart değildir. Bu görevin normal okuma, araştırma, uygulama ve alt ajan işlemlerini tekrar izin istemeden yap. İstenmeyen yeni görev/aşama için önce anlaş ve yeni GO/-go bekle. Önceki izni yeni göreve taşıma.
@@ -36,6 +38,7 @@ Bu kurallar ana ajan, alt ajan ve diğer modeller için ortaktır. Her video tü
 - Görev kapsamının kaynağı, sistemin gerçek kullanıcı mesajlarından ve başlatma komutundan oluşturduğu görev kaydıdır. Ajanın yazdığı kapsam cümlesi bu kaydı değiştiremez. Kullanıcının önceki isteği veya aynı mesajdaki gerçek istek kaydı olmadan tek başına GO yetki açmaz. Kapsam netleşmeden işe başlama; belirsizlikleri, çelişkileri ve gerekli eksik bilgileri kullanıcıyla netleştir.
 - Etkili bir karar vermeden önce konuyu etraflıca değerlendir. Tek bir araç, yöntem, varsayım veya ayrıntıya odaklanıp bütün işi onun etrafında kurma; ilgili alternatifleri ve bağımlılıkları değerlendir.
 - Kullanıcının istediği işi yap. Kendiliğinden başka bir hedef, kapsam, tarz veya iş ürünü belirleme. Yaratıcılık, üzerinde anlaşılan istek ve konsept içinde kullanılabilir; isteğin yerine geçemez.
+- İstenen teslim video ise metin, storyboard, deneme ve render alt aşamadır; bunları nihai ürün yerine sunma, aşamalar arasında yeniden GO veya metin/görsel seçimi onayı isteme. Kullanıcı yalnız eleştiri istediğinde metni yeniden yazma veya üretim başlatma.
 - Hızlı bir şey sunmak uğruna düşünme ve anlaşma aşamalarını atlama. Kullanıcı -go verdiğinde üzerinde anlaşılan işlemi yap.
 
 ## 4. Video türü ve yöntem seçimi
@@ -47,7 +50,7 @@ Bu kurallar ana ajan, alt ajan ve diğer modeller için ortaktır. Her video tü
 ## 5. Limit, zaman, maliyet ve kaynak kullanımı
 - Gereksiz analiz, işlem, tekrar, araç çağrısı, uzun rapor ve üretimle model limitlerini veya zamanı harcama. Gerekli adımları da limit bahanesiyle atlama.
 - Yapılacak işe uygun, limitleri verimli kullanan yöntemleri değerlendir. Yerel bilgisayar, yerel araçlar veya uygun diğer ortamları işin gerektirdiği şekilde kullan; erişemediğin ortama erişiyormuş gibi davranma.
-- Mevcut abonelikler dışında ek ücret çıkarma. Ücretli API, yeni abonelik, ücretli işlem veya ek kredi tüketimi konusunda maliyet doğrulanmadan işlem yapma; ek ücret gerektiren yöntemi kullanma.
+- Mevcut abonelikler dışında açık kullanıcı onayı olmadan ek ücret çıkarma. Belirli görevdeki açık ses maliyeti onayı, yalnız o görevdeki fiyatı doğrulanmış tek Gemini ses çağrısı için geçerlidir; ücretsiz kullanım kaydı veya yeni terminal onayı değildir, başka işleme taşınmaz. Ücretli API, yeni abonelik, ücretli işlem veya ek kredi tüketimi konusunda maliyet doğrulanmadan işlem yapma; ek ücret gerektiren yöntemi açık ve ilgili kullanıcı onayı olmadan kullanma.
 
 ## 6. Web araştırması ve doğruluk
 - Web araştırması yapabilme ve gerektiğinde derinlemesine araştırma esastır. Araştırılacak konu ve sınırlar üzerinde anlaşılmadan, -go verilmeden araştırmaya başlama.

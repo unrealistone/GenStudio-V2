@@ -112,7 +112,7 @@ def check_audio_report(proj: str) -> list[str]:
     return errs
 
 
-def check_video_critic(proj: str, video_path: str) -> list[str]:
+def check_video_critic(proj: str, video_path: str, require_audio=True) -> list[str]:
     errs = []
     critic_dir = os.path.join(proj, "critic")
     rep_path = os.path.join(critic_dir, "report.json")
@@ -126,10 +126,10 @@ def check_video_critic(proj: str, video_path: str) -> list[str]:
         return [f"VIDEO_GATE: {err}"]
     if data.get("warnings"):
         errs.append(f"CRITIC_PACK_WARNINGS: {data['warnings']}")
-    if not data.get("has_audio"):
+    if require_audio and not data.get("has_audio"):
         errs.append("VIDEO_GATE: video has no audio track.")
     lufs = float((data.get("loudness") or {}).get("input_i", -99.0))
-    if not (-16.5 <= lufs <= -12.0):
+    if data.get("has_audio") and not (-16.5 <= lufs <= -12.0):
         errs.append(f"LOUDNESS_OUT_OF_RANGE: {lufs} LUFS (expected -16.5..-12.0).")
     return errs
 
@@ -207,12 +207,16 @@ def main() -> None:
     args = p.parse_args()
 
     proj = os.path.abspath(args.project_dir)
+    job, _ = load_json(os.path.join(proj, "job.json"))
+    # Legacy projects retain their existing checks. A new explicitly silent
+    # or non-narrated job does not inherit a narration-only gate.
+    narration = job is None or bool(job.get("voice") or job.get("news"))
     failures = {
-        "story_radio": check_story(proj),
-        "script": check_script(proj),
+        "story_radio": check_story(proj) if narration else [],
+        "script": check_script(proj) if narration else [],
         "storyboard_engines": check_storyboard(proj),
-        "audio_noise": check_audio_report(proj),
-        "video_critic_pack": check_video_critic(proj, args.video),
+        "audio_noise": check_audio_report(proj) if narration else [],
+        "video_critic_pack": check_video_critic(proj, args.video, require_audio=narration),
         "html_glyph_overflow": check_html_overflow(args.html),
         "independent_critic": check_independent_critic(proj, args.video),
     }
