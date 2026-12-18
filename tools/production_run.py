@@ -209,6 +209,9 @@ def doctor():
                 except (OSError, subprocess.SubprocessError):
                     result["drive_probe_removed"] = False
     result["ready"] = all(result[k] for k in ("ffmpeg", "ffprobe", "gemini_auth", "drive_roundtrip", "drive_probe_removed"))
+    if not result["ready"]:
+        # Cloud chats keep Drive access and the Gemini key inside Modal.
+        result["modal_bridge"] = "python tools/modal_bridge.py guide"
     return result
 
 
@@ -316,6 +319,37 @@ def trim_wrapped(raw, out):
     run(["ffmpeg", "-v", "error", "-y", "-i", raw, "-ss", str(first), "-t", str(length), "-af", f"afade=t=in:d=0.02,afade=t=out:st={max(0,length-.02)}:d=0.02", "-ar", "48000", "-ac", "2", "-c:a", "pcm_s24le", out])
 
 
+def bridge_voice(p, spoken, voice_id, style, model, key, raw, gate_cost):
+    """Gemini TTS for chats without a local key, through the Modal bridge.
+
+    Two phases because the Modal call is made by the chat itself (MCP). The
+    local cost gate runs once per distinct request and is recorded, so a rerun
+    never spends again. Returns None once the verified audio is in place.
+    """
+    import modal_bridge as mb
+    audio = p / "audio"
+    audio.mkdir(parents=True, exist_ok=True)
+    reqf, manifest, got = audio / "bridge_tts_request.json", audio / "bridge_tts_result.json", audio / "bridge_download" / "raw.wav"
+    rec = read_json(reqf) if reqf.exists() else {}
+    if rec.get("key") != key:
+        tokens = gate_cost(spoken, style, model, p)
+        rec = {"key": key, "request": mb.tts_request(spoken, voice_id, style, model, tokens)}
+        write_json(reqf, rec)
+    call_id = rec["request"]["call_id"]
+    if got.is_file() and manifest.is_file() and read_json(manifest).get("call_id") == call_id:
+        try:
+            mb.accept_tts(got, manifest, raw)
+        except mb.BridgeError as e:
+            raise JobError(str(e))
+        return None
+    pj = str(p)
+    return {"ok": True, "pending": "modal_tts", "call_id": call_id, "workspace": pj,
+            "next": [f"1. modal_exec_python (ortam genstudio): `python tools/modal_bridge.py snippet tts --project {pj}` çıktısını çalıştır; sonucu {audio / 'bridge_tts_result.json'} dosyasına kaydet (GS-RESULT sonrası JSON).",
+                     f"2. modal_exec_bash: `python tools/modal_bridge.py snippet url --dir down --id {call_id}` çıktısıyla URL al.",
+                     f"3. `python tools/modal_bridge.py fetch --url <URL> --dest {audio / 'bridge_download'} --manifest {manifest}`",
+                     "4. Aynı voice komutunu yeniden çalıştır. Aynı istek için ikinci ücretli çağrı yapılmaz."]}
+
+
 def voice(project, style="", music=None):
     p, j = job_at(project)
     if not j.get("gemini"):
@@ -334,7 +368,7 @@ def voice(project, style="", music=None):
         voice_id = os.environ.get("GENSTUDIO_GEMINI_PREBUILT_VOICE")
     if not voice_id:
         raise JobError("Ses seçimi mevcut ayarlarda bulunamadı.")
-    from tts_natural import synth_gemini
+    from tts_natural import synth_gemini, gate_cost
     raw = p / "audio" / "raw.wav"
     cache = p / "audio" / "tts_cache.json"
     # The temporary Sahi voice profile already requires helper sentences in a
@@ -345,7 +379,14 @@ def voice(project, style="", music=None):
     key = hashlib.sha256(json.dumps([spoken, model, voice_id, style], ensure_ascii=False).encode()).hexdigest()
     previous = read_json(cache) if cache.exists() else {}
     if not raw.is_file() or previous.get("key") != key or previous.get("sha256") != sha(raw):
-        synth_gemini(spoken, str(raw), voice_id, style, model, project=p)
+        if os.environ.get("GEMINI_API_KEY") or os.environ.get("GOOGLE_API_KEY") or os.environ.get("GENSTUDIO_MODAL_BRIDGE") == "0":
+            synth_gemini(spoken, str(raw), voice_id, style, model, project=p)
+        else:
+            # Cloud chat without a local key: the key stays inside Modal. The
+            # cost gate still runs here, once per distinct request.
+            pending = bridge_voice(p, spoken, voice_id, style, model, key, raw, gate_cost)
+            if pending:
+                return pending
         write_json(cache, {"key": key, "sha256": sha(raw), "model": model, "custom_voice": voice_id.startswith(("voice_", "voicekey_"))})
     narration = raw
     if wrapped:
@@ -487,7 +528,7 @@ def finish(project, video, html=None):
               "driveVerified": drive_ok, "duration": float(info["format"]["duration"])}
     write_json(receipt, record)
     if j.get("drive") and not drive_ok:
-        return {"ok": True, **record, "workspace": str(p), "next": "Drive bağlayıcısıyla aynı proje klasörüne gerçek dosyayı aktar; geri okuma/sağlama toplamını doğrula."}
+        return {"ok": True, **record, "workspace": str(p), "next": f"Drive'a aktarım bekliyor: `python tools/modal_bridge.py put --project {p}` adımlarını izle (Modal köprüsü, geri okuma doğrulamalı), sonunda `confirm` ile kaydet. Doğrulanmadan Drive'a yazıldı deme."}
     if drive_ok and remote_root():
         target = dest.get("remote") or remote_root() + "/" + dest["folder"]
         # The final proof also belongs to the same Drive project.
@@ -517,6 +558,8 @@ def main():
     try:
         result = doctor() if a.command == "doctor" else prepare(json.load(sys.stdin)) if a.command == "prepare" else status(a.project) if a.command == "status" else voice(a.project, a.style, a.music) if a.command == "voice" else assemble(a.project, a.scenes, a.audio, a.output) if a.command == "assemble" else finish(a.project, a.video, a.html)
         print(json.dumps(result, ensure_ascii=False))
+        if result.get("pending"):
+            return 3
         return 1 if a.command == "doctor" and not result.get("ready") else 0
     except (RuntimeError, OSError, ValueError, KeyError, TypeError, subprocess.SubprocessError) as e:
         # Never emit API response bodies or keys. JobError contains only

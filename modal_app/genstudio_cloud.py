@@ -33,9 +33,11 @@ image = (modal.Image.debian_slim(python_version="3.12")
          .apt_install("ffmpeg", "rclone", "fonts-dejavu-core"))
 jobs_vol = modal.Volume.from_name("genstudio-jobs", create_if_missing=True)
 code_vol = modal.Volume.from_name("genstudio-code", create_if_missing=True)
-# Attach the Drive secret only when the user created it and deploys with
-# GENSTUDIO_DEPLOY_DRIVE=1 (a missing secret would break every function).
-secrets = [modal.Secret.from_name(DRIVE_SECRET)] if os.environ.get("GENSTUDIO_DEPLOY_DRIVE") == "1" else []
+# The user-created `genstudio-drive` secret is attached to every job function.
+# Must NOT depend on an environment variable: the container re-imports this
+# module without it, and a different dependency list makes every function fail
+# at startup ("Function has N dependencies but container got M object ids").
+secrets = [modal.Secret.from_name(DRIVE_SECRET)]
 COMMON = dict(image=image, volumes={"/jobs": jobs_vol, "/code": code_vol}, secrets=secrets,
               max_containers=1, min_containers=0, scaledown_window=2, retries=0,
               restrict_modal_access=True)
@@ -233,3 +235,165 @@ def api(req: dict) -> dict:
     sys.path.insert(0, "/app/tools")
     import modal_job
     return api_dispatch(req, modal_job)
+
+
+# ---------- Drive + Gemini bridge (cloud chats without rclone/token) ----------
+# Cloud chats cannot hold the Drive token or the Gemini key. They reach both
+# only through this function: Drive access comes from the existing
+# `genstudio-drive` secret, the Gemini key is read inside the container from
+# GenStudio/.env and never returned. Files move through the `genstudio-jobs`
+# volume under bridge/ (shell <-> volume with modal-volume-url, no token).
+# Only `rclone copy` + `rclone check`: no delete, move or sync. Spending stays
+# gated by the caller (tts_natural.gate_cost); the server adds hard limits and
+# a one-use call_id so a request can never be replayed.
+BRIDGE_OPS = ("ping", "drive_put", "drive_get", "tts")
+TTS_MODEL = "gemini-3.8-flash-tts"
+TTS_MAX_BYTES = 8192
+TTS_MAX_TOKENS = 4096
+BRIDGE_MAX_FILES = 200
+BRIDGE_MAX_BYTES = 2 << 30
+ENV_REMOTE = "gdrive:GenStudio/.env"
+
+
+def bridge_vol_path(rel, root="/jobs"):
+    safe_rel(rel, "volume")
+    if not rel.startswith("bridge/") or rel.rstrip("/") == "bridge":
+        raise ValueError(f"volume yolu bridge/ altinda olmali: {rel!r}")
+    return Path(root) / rel
+
+
+def bridge_drive_path(rel, prefixes=DRIVE_PREFIXES):
+    safe_rel(rel, "drive")
+    for pre in prefixes:
+        if rel.startswith(pre) and rel[len(pre):].strip("/"):
+            return rel.rstrip("/")
+    raise ValueError(f"drive yolu izinli kokun altinda bir proje klasoru olmali: {rel!r}")
+
+
+def _walk_files(base):
+    base = Path(base)
+    return [p for p in sorted(base.rglob("*")) if p.is_file()] if base.is_dir() else ([base] if base.is_file() else [])
+
+
+def _describe(base, files):
+    base = Path(base)
+    return [{"path": p.name if base.is_file() else str(p.relative_to(base)), "bytes": p.stat().st_size, "sha256": sha256(p)} for p in files]
+
+
+def parse_env_key(text):
+    """GEMINI_API_KEY from an .env text; the value never leaves the caller."""
+    for line in (text or "").splitlines():
+        k, _, v = line.strip().partition("=")
+        if k.strip() in ("GEMINI_API_KEY", "GOOGLE_API_KEY") and v.strip():
+            return v.strip().strip("\"'")
+    return None
+
+
+def _commit_jobs():
+    try:
+        jobs_vol.commit()
+    except Exception:
+        pass
+
+
+def _default_ctx():
+    def run(cmd, env=None, timeout=120):
+        return subprocess.run(cmd, capture_output=True, text=True, timeout=timeout, env=env)
+
+    def http_status(key):
+        import urllib.request
+        import urllib.error
+        req = urllib.request.Request("https://generativelanguage.googleapis.com/v1beta/models?pageSize=1", headers={"x-goog-api-key": key})
+        try:
+            with urllib.request.urlopen(req, timeout=15) as r:
+                return r.status
+        except urllib.error.HTTPError as e:
+            return e.code
+
+    def tts(key, text, voice, style, model, max_tokens, out):
+        import sys
+        sys.path.insert(0, "/app/tools")
+        import tts_natural
+        tts_natural.request_gemini_wav(key, text, voice, style, model, max_tokens, out)
+
+    return {"root": "/jobs", "run": run, "http_status": http_status, "tts": tts, "env": drive_env(), "commit": _commit_jobs}
+
+
+def bridge_dispatch(req, ctx=None):
+    """Pure dispatcher; every external effect goes through ctx (offline tests)."""
+    if not isinstance(req, dict) or req.get("op") not in BRIDGE_OPS:
+        return {"ok": False, "refused": f"islem izinli degil; izinliler: {', '.join(BRIDGE_OPS)}"}
+    ctx = ctx or _default_ctx()
+    op, root, run, env = req["op"], ctx["root"], ctx["run"], ctx.get("env")
+    try:
+        if op == "ping":
+            ls = run(["rclone", "lsf", "gdrive:GenStudio", "--max-depth", "1"], env)
+            cat = run(["rclone", "cat", ENV_REMOTE], env)
+            key = parse_env_key(cat.stdout) if cat.returncode == 0 else None
+            return {"ok": ls.returncode == 0 and bool(key), "drive_ok": ls.returncode == 0,
+                    "drive_entries": len([x for x in ls.stdout.splitlines() if x.strip()]),
+                    "gemini_key_present": bool(key), "gemini_http": ctx["http_status"](key) if key else None,
+                    "paid_generation_calls": 0}
+        if op == "drive_put":
+            dest, src = bridge_drive_path(req.get("dest", "")), bridge_vol_path(req.get("src", ""), root)
+            files = _walk_files(src)
+            if not files or len(files) > BRIDGE_MAX_FILES or sum(p.stat().st_size for p in files) > BRIDGE_MAX_BYTES:
+                return {"ok": False, "refused": "kaynak bos ya da sinirlari asiyor"}
+            desc = _describe(src, files)
+            for cmd in (["rclone", "copy", str(src), f"gdrive:{dest}", "--checksum"],
+                        ["rclone", "check", str(src), f"gdrive:{dest}", "--one-way"]):
+                p = run(cmd, env, 600)
+                if p.returncode:
+                    return {"ok": False, "stage": cmd[1], "error": "drive aktarimi/dogrulamasi basarisiz; Drive'a yazildi sayilmaz", "files": desc}
+            return {"ok": True, "verified": True, "dest": dest, "files": desc}
+        if op == "drive_get":
+            src, dest = bridge_drive_path(req.get("src", "")), bridge_vol_path(req.get("dest", ""), root)
+            dest.mkdir(parents=True, exist_ok=True)
+            p = run(["rclone", "copy", f"gdrive:{src}", str(dest), "--checksum"], env, 600)
+            files = _walk_files(dest)
+            if p.returncode or not files:
+                return {"ok": False, "error": "drive okuma basarisiz ya da bos"}
+            ctx["commit"]()
+            return {"ok": True, "src": src, "volume": req["dest"], "files": _describe(dest, files)}
+        # tts: the caller already passed the cost gate; hard limits repeated here.
+        import uuid
+        call_id = str(uuid.UUID(str(req.get("call_id", ""))))
+        text, style, voice, model = req.get("text", ""), req.get("style", ""), req.get("voice", ""), req.get("model", "")
+        tokens = req.get("max_tokens")
+        if model != TTS_MODEL or not voice or not text.strip() or len((text + style).encode("utf-8")) > TTS_MAX_BYTES \
+                or not isinstance(tokens, int) or not 1 <= tokens <= TTS_MAX_TOKENS:
+            return {"ok": False, "refused": "ses istegi sinirlara uymuyor; API cagrisi yapilmadi"}
+        out = bridge_vol_path(req.get("out", ""), root)
+        marker = Path(root) / "bridge" / "calls" / call_id
+        marker.parent.mkdir(parents=True, exist_ok=True)
+        try:
+            os.close(os.open(marker, os.O_WRONLY | os.O_CREAT | os.O_EXCL, 0o600))
+        except FileExistsError:
+            return {"ok": False, "refused": "bu call_id daha once kullanildi; tekrar cagri yapilmadi"}
+        ctx["commit"]()  # consumed even if the provider fails, like the local grant
+        cat = run(["rclone", "cat", ENV_REMOTE], env)
+        key = parse_env_key(cat.stdout) if cat.returncode == 0 else None
+        if not key:
+            return {"ok": False, "error": "Gemini anahtari Drive .env icinde okunamadi; API cagrisi yapilmadi"}
+        out.parent.mkdir(parents=True, exist_ok=True)
+        ctx["tts"](key, text, voice, style, model, tokens, str(out))
+        ctx["commit"]()
+        return {"ok": True, "call_id": call_id, "volume": req["out"], "files": _describe(out.parent, [out])}
+    except (ValueError, RuntimeError, OSError, subprocess.SubprocessError) as e:
+        return {"ok": False, "error": f"{e.__class__.__name__}: {str(e)[:300]}"}
+
+
+def _bridge_image():
+    img = modal.Image.debian_slim(python_version="3.12").apt_install("rclone")
+    if modal.is_local():
+        root = Path(__file__).resolve().parent.parent
+        for n in ("tts_natural.py", "env_loader.py", "cost_guard.py"):
+            img = img.add_local_file(str(root / "tools" / n), f"/app/tools/{n}")
+    return img
+
+
+@app.function(image=_bridge_image(), cpu=1, memory=1024, timeout=300, volumes={"/jobs": jobs_vol}, secrets=secrets,
+              max_containers=1, min_containers=0, scaledown_window=2, retries=0)
+def bridge(req: dict) -> dict:
+    jobs_vol.reload()
+    return bridge_dispatch(req)

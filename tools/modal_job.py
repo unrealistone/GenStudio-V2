@@ -476,7 +476,8 @@ def cmd_resume(args, ctx):
     return {"ok": True, "killswitch": False}
 
 
-BOOT_FILES = ("tools/modal_job.py", "modal_app/genstudio_cloud.py", "modal_app/policy.json")
+BOOT_FILES = ("tools/modal_job.py", "modal_app/genstudio_cloud.py", "modal_app/policy.json",
+              "tools/tts_natural.py", "tools/env_loader.py", "tools/cost_guard.py")
 
 
 def upload_boot(vol):
@@ -493,7 +494,7 @@ def cmd_deploy(args, ctx):
     g.app.deploy(name=APP_NAME)
     upload_boot(modal.Volume.from_name(CODE_VOLUME, create_if_missing=True))
     return {"ok": True, "app": APP_NAME, "boot_uploaded": list(BOOT_FILES),
-            "drive_secret_attached": os.environ.get("GENSTUDIO_DEPLOY_DRIVE") == "1"}
+            "drive_secret_attached": True}
 
 
 def cmd_sync_code(args, ctx):
@@ -507,9 +508,7 @@ def cmd_sync_code(args, ctx):
 
 def build_snippet(cmd_argv):
     """Self-contained code for MCP-only agents (paste into modal_exec_python)."""
-    files = {"tools/modal_job.py": Path(__file__).read_bytes(),
-             "modal_app/genstudio_cloud.py": (ROOT / "modal_app" / "genstudio_cloud.py").read_bytes(),
-             "modal_app/policy.json": POLICY_PATH.read_bytes()}
+    files = {rel: (ROOT / rel).read_bytes() for rel in BOOT_FILES}
     blob = base64.b64encode(zlib.compress(json.dumps(
         {k: base64.b64encode(v).decode() for k, v in files.items()}).encode(), 9)).decode()
     return (
