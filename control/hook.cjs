@@ -109,7 +109,7 @@ try {
     consumeTicket:key=>{const from=path.join(dir,"ticket-"+key+".json"),to=from+"."+process.pid+".claimed";try{fs.renameSync(from,to);fs.rmSync(to,{force:true});return true}catch{return false}}
   };
   const save=(next)=>{
-    if(!next.active&&!next.pending.length&&!next.pendingLearn&&!delegation&&!next.pendingUserText&&!next.repoUnlocked){fs.rmSync(statePath,{force:true});return;}
+    if(!next.active&&!next.pending.length&&!next.pendingLearn&&!delegation&&!next.pendingUserText&&!next.repoUnlocked&&!next.lastUserPromptId){fs.rmSync(statePath,{force:true});return;}
     const temp=statePath+"."+process.pid+".tmp";
     // lastSeen lets a restarted worker resume the SAME open task for a short window (task-state.cjs).
     const stamped=next.active?{...next,active:{...next.active,lastSeen:Date.now()}}:next;
@@ -120,6 +120,10 @@ try {
     const stored=JSON.parse(fs.readFileSync(statePath,"utf8"));
     if(stored.namespace===namespace&&(stored.fingerprint===fingerprint||(stored.schema===2&&!stored.delegation&&stored.state?.repoUnlocked===true&&stored.state?.active?.request?.text))){state=stored.state;grantId=stored.grantId??null;delegation=stored.delegation??null;}
   } catch(e) { if(e.code!=="ENOENT" && rawType==="PreToolUse")throw e; }
+  // Replay of a previously handled native prompt is not another user turn.
+  // Keep this marker even when a job has just completed or been revoked.
+  const promptId=platform==="claude"&&rawEvent.hook_event_name==="UserPromptSubmit"&&typeof rawEvent.prompt_id==="string"&&rawEvent.prompt_id.trim()?rawEvent.prompt_id:null;
+  if(promptId&&state?.lastUserPromptId===promptId){console.log("{}");return;}
   if(platform==="antigravity"){
     const tInfo=readAntigravityTranscript(rawEvent.transcriptPath);
     const prompt=delegationControl.hasTicket(rawEvent.lastUserInput)?rawEvent.lastUserInput:(tInfo.delegatedPrompt||rawEvent.lastUserInput);
@@ -194,6 +198,8 @@ try {
   const verdict=evaluate(event,state,policy,platform,{runtime:true,relaxAfterGo:true,environment:process.env,repoRoot:root,workBranch,discoveryGate:true,home:os.homedir(),brain:process.env.GENSTUDIO_BRAIN_PATH,canonical,internalRecipient,verifyReadOnlyScript,repoEntryExists,repoEntryIgnored});
   if(platform==="antigravity"&&event.hook_event_name==="UserPromptSubmit"&&!delegation&&verdict.state?.active?.goTurn===true)grantId=randomId();
   const type=event.hook_event_name;
+  if(promptId)verdict.state={...verdict.state,lastUserPromptId:promptId};
+  else if(state?.lastUserPromptId&&!['SessionEnd','Interrupt','StopFailure'].includes(type))verdict.state={...verdict.state,lastUserPromptId:state.lastUserPromptId};
   // Preflight runs once on an actual user-authorized request, not as a model tool call.
   // It uses the existing read-only inventory; no provider call or new approval.
   if(type==="UserPromptSubmit"&&verdict.state?.active?.request?.text&&verdict.state.active.ledger.discovery!==true&&!verdict.state.active.inventoryAttempted){

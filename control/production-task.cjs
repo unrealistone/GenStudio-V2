@@ -101,6 +101,34 @@ function prompt(active){
   const constraints=[p.aspect,p.durationSeconds?`${p.durationSeconds} sn`:null,p.clone?"kullanıcının ses klonu":null,p.realMedia?"gerçek medya":null].filter(Boolean).join(", ");
   return `Bitmiş video görevi (${constraints||"brief"}). Çalışma: ${p.workspace}. Önce job.json ve script/style_context.md dosyalarını oku; uzak erişim gerekiyorsa aynı işte production_run.py status çalıştır. Metin alt aşamadır, kullanıcıya taslak veya medya seçimi sorma. Araştırma+medya, metin ve sahneler ses erişiminden bağımsız ilerler; ses anahtarı yoksa bunları durdurma. Gemini için production_run.py voice kullan; status içindeki görev onayını esas al, aynı onayı tekrar sorma. Son komut: python tools/production_run.py finish --project "${p.workspace}" --video exports/final.mp4. Yalnız doğrulanmış bitmiş videoyu teslim et.${approval}`;
 }
+// Read receipts describe observed text, not the requested offset or tool name.
+// This handles complete reads, paged reads and native line-numbered results.
+// Ranges from different versions of the context must never be combined.
+function styleReadReceipt(file,event,previous){
+  try{
+    const norm=s=>String(s).replace(/\r\n?/g,"\n");
+    const split=s=>{const a=norm(s).split("\n");if(a.at(-1)==="")a.pop();return a;};
+    const content=norm(fs.readFileSync(file,"utf8")),all=split(content);
+    const digest=crypto.createHash("sha256").update(content).digest("hex");
+    const r=event.tool_response??event.tool_output;
+    const body=r?.file??r;
+    const text=typeof body==="string"?body:typeof body?.content==="string"?body.content:typeof body?.text==="string"?body.text:null;
+    if(text===null)return previous;
+    const got=split(text),input=event.tool_input??{};
+    let from=Number(body?.startLine??input.offset??input.StartLine??1)-1;
+    let seen=got;
+    const numbered=got.map(x=>/^\s*(\d+)\t(.*)$/.exec(x));
+    if(numbered.length&&numbered.every(Boolean)){
+      from=Number(numbered[0][1])-1;
+      if(numbered.some((m,i)=>Number(m[1])!==from+i+1))return previous;
+      seen=numbered.map(m=>m[2]);
+    }
+    if(!Number.isInteger(from)||from<0||!seen.length||from+seen.length>all.length||seen.some((v,i)=>v!==all[from+i]))return previous;
+    const ranges=[...(previous?.digest===digest?previous.ranges:[]),[from,from+seen.length]].sort((a,b)=>a[0]-b[0]);
+    const merged=[];for(const range of ranges){const last=merged.at(-1);if(last&&last[1]>=range[0])last[1]=Math.max(last[1],range[1]);else merged.push([...range]);}
+    return {digest,ranges:merged,complete:merged.length===1&&merged[0][0]===0&&merged[0][1]===all.length};
+  }catch{return previous;}
+}
 function observe(active,event,success){
   if(!active?.production||!success)return active;
   const p=active.production;
@@ -114,8 +142,9 @@ function observe(active,event,success){
     const lines=output.split(/\r?\n/).filter(x=>x.trim().startsWith("{"));
     try{const rec=JSON.parse(lines.at(-1));if(rec.ok===true&&rec.passed===true&&rec.id===p.id&&rec.workspace===p.workspace&&/^[a-f0-9]{64}$/.test(rec.sha256))return {...active,evidence:{...(active.evidence??{}),videoProduced:true,videoVerified:true},production:{...p,finishedSha:rec.sha256,finishObserved:true}};}catch{}
   }
-  if(names.includes(event.tool_name)&&typeof f==="string"&&p.workspace&&path.resolve(event.cwd??".",f)===path.join(p.workspace,"script","style_context.md")&&(!input.offset||input.offset===1)&&!input.limit){
-    return {...active,production:{...p,styleRead:true}};
+  if(names.includes(event.tool_name)&&typeof f==="string"&&p.workspace&&path.resolve(event.cwd??".",f)===path.join(p.workspace,"script","style_context.md")){
+    const receipt=styleReadReceipt(path.resolve(event.cwd??".",f),event,p.styleReadReceipt);
+    if(receipt)return {...active,production:{...p,styleRead:receipt.complete,styleReadReceipt:receipt}};
   }
   return active;
 }

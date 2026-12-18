@@ -42,8 +42,8 @@ function browserViolation(action,input,policy,inBatch=false,checks) {
 }
 
 // One approval for the whole task, in plain words (RULES.md madde 1: onay yalnız özel işlemde, gerekçesiyle).
-const GRANT_REASON="Bu görev boyunca normal repo dosyalarını düzenleme, commit ve çalışma dalına push. Kurallar, denetim, maliyet ve kalıcı bilgi ayrı açık repo yetkisi ister. "
-  +"Repo dışı kalanlar yine ayrıca sorulur: başka dal, force push, gizli dosyalar, AI Brain kasası, ücretli işlem, başka sohbete mesaj. "
+const GRANT_REASON="Bu görev boyunca normal repo dosyalarını düzenleme, commit ve çalışma dalına/main dalına normal push. Kurallar, denetim, maliyet ve kalıcı bilgi ayrı açık repo yetkisi ister. "
+  +"Repo dışı kalanlar yine ayrıca sorulur: diğer dal veya depo, force push, gizli dosyalar, AI Brain kasası, ücretli işlem, başka sohbete mesaj. "
   +"Onaylarsan bu görevde repo için bir daha sorulmaz; görev bitince izin kapanır.";
 
 function toolCategory(name, policy) {
@@ -133,11 +133,12 @@ function evaluateTool(event, state, policy, platform, options={}) {
     const nativeSandbox = platform === "antigravity" && name === "run_command" && native && input.BypassSandbox === true;
     if (input.BypassSandbox === true && !nativeSandbox) return ask("Sandbox dışı erişim için platform onayı gerekli; web araştırması yetkisiyle ilgisi yok. Kullanıcıya belirtilen proje klasörü ve işlem için onay sun.");
     const command = input.command ?? input.CommandLine ?? event.command;
-    // Only the plain "git push [-u] origin <current work branch>" form (no force, no refspec, no
-    // chaining, never main/master) belongs to the repo grant. Everything else about publishing still asks.
-    const pushForm=/^\s*git\s+push\s+(?:(?:-u|--set-upstream)\s+)?origin\s+([A-Za-z0-9._\/-]+)\s*$/.exec(String(command??""));
-    const pushOk=!!pushForm&&typeof options.workBranch==="string"&&pushForm[1]===options.workBranch&&!/^(?:main|master)$/.test(options.workBranch);
-    if(pushOk&&!repoGranted)return {...ask(GRANT_REASON+" Şu an: çalışma dalına push ("+options.workBranch+").","special"),grantable:true};
+    // A user-approved repo maintenance grant covers non-forced publication
+    // of the current branch and explicit publication to main, in this repo.
+    // Other destinations, force, flags and chained commands remain exceptional.
+    const pushForm=/^\s*git\s+push\s+(?:(?:-u|--set-upstream)\s+)?origin\s+([A-Za-z0-9._\/-]+|HEAD:main)\s*$/.exec(String(command??""));
+    const pushOk=!!pushForm&&!!targets?.isRoot(cwd)&&typeof options.workBranch==="string"&&!!options.workBranch&&(pushForm[1]===options.workBranch||pushForm[1]==="main"||pushForm[1]==="HEAD:main");
+    if(pushOk&&!repoGranted)return {...ask(GRANT_REASON+" Şu an: repo push ("+pushForm[1]+").","special"),grantable:true};
     const found = pushOk?null:explicitShellViolation(command, scopes, policy, name, cwd, options.environment,targets,options.verifyReadOnlyScript,options.repoEntryExists,options.repoEntryIgnored);
     const violation = found?.kind==="repo-entry"&&repoGranted?null:found; // repo add/delete/move is inside the task's repo grant
     if (violation?.kind === "protected-repo-entry") return deny(violation.message);

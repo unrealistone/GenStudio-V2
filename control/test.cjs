@@ -1519,7 +1519,7 @@ function tests(evaluate,policy) {
     const skills=!asks(write("w8b",".agents/skills/zz_probe.md"))&&!asks(write("w8c",".github/zz_probe.yml"));
     const outside=asks(pre("w8d","Write",{file_path:path.join(home,".claude","settings.json"),content:"x"})); // ... but nothing outside the repo
     const push=b=>asks(pre("p"+b,"Bash",{command:"git push -u origin "+b}));
-    const pushMain=push("main"), force=asks(pre("pf","Bash",{command:"git push --force origin "+branch})), chained=asks(pre("pc","Bash",{command:"git push origin "+branch+" && echo x"}));
+    const pushMain=!push("main")&&pre("p-head-main","Bash",{command:"git push origin HEAD:main"}).status===0, force=asks(pre("pf","Bash",{command:"git push --force origin "+branch})), chained=asks(pre("pc","Bash",{command:"git push origin "+branch+" && echo x"}));
     const pushWork=/^[\w./-]+$/.test(branch)&&!/^(?:main|master|HEAD)$/.test(branch)?!push(branch):true;
     // A new task starts without the grant.
     send({hook_event_name:"Stop",last_assistant_message:"Bitti.\n"+require("./receipt.cjs").example([1,2,3,4,5,6,7,8,9,10])+"\nGörev durumu: tamamlandı"});

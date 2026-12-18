@@ -22,6 +22,10 @@ function approvalRoute(event, verdict, platform) {
 // messages cannot be distinguished reliably by the documented hook payload.
 function internalClaudePrompt(raw, platform) {
   if (platform !== "claude" || raw?.hook_event_name !== "UserPromptSubmit" || typeof raw.prompt !== "string") return false;
+  // Prefer origin metadata when the provider supplies it. A host or agent
+  // event must never become a user grant, even if it contains plain text.
+  if (typeof raw.source === "string" && !["user", "sdk"].includes(raw.source.toLowerCase())) return true;
+  if (raw.isMeta === true || raw.is_meta === true) return true;
   const prompt = raw.prompt.trimStart();
   return /^<(?:task-notification|agent-message|cross-session-message|system-reminder|system-note|relay|wake)(?=[\s>])[^>]*>/i.test(prompt)
     || /^Another Claude session sent a message:/i.test(prompt);
