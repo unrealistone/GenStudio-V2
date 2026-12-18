@@ -100,6 +100,8 @@ function paidProvider(command, cwd, root) {
 }
 
 function planProblems(root, learningOptions={}) {
+  const job=readJson(path.join(root,"job.json"));
+  if(job?.workflow===2)return typeof job.brief==="string"&&job.brief.trim()&&job.id&&job.workspace===root?[]:["Sistem görev kaydı geçersiz"];
   const plan = readJson(path.join(root, "plan.json"));
   if (!plan) return ["plan.json yok"];
   const p = [];
@@ -176,7 +178,7 @@ function deliveryProblems(file) {
   else if (pass.video_sha256 !== sha256(file)) p.push("production_gate_pass.json bu video sürümüne ait değil (video değişti; kapıyı yeniden çalıştır)");
   const rep = readJson(path.join(root, "delivery_report.json"));
   if (!rep || !Array.isArray(rep.unverified)) p.push("delivery_report.json içinde unverified[] yok (kural 7: doğrulanamayanlar yazılmalı, boşsa [])");
-  p.push(...require("../tools/learning.cjs").planProblems(readJson(path.join(root,"plan.json")),undefined,{project:root,requireLoad:true}));
+  if(readJson(path.join(root,"job.json"))?.workflow!==2)p.push(...require("../tools/learning.cjs").planProblems(readJson(path.join(root,"plan.json")),undefined,{project:root,requireLoad:true}));
   return p.map(x => x + (m ? "" : ""));
 }
 
@@ -213,6 +215,7 @@ function check({ name, input = {}, cwd, ledger }) {
     if (name === "Agent" || name === "Task") {
       const proj = projectOf(String(input.prompt ?? ""), cwd);
       if (!proj || !fs.existsSync(proj)) return null;
+      if(readJson(path.join(proj,"job.json"))?.workflow===2)return null;
       const plan = readJson(path.join(proj, "plan.json"));
       if (!plan) return fmt("alt ajan", proj, ["plan.json yok"]);
       if (!(plan.max_subagents >= 0)) return fmt("alt ajan", proj, ["plan.json içinde max_subagents (sayı) yok"]);

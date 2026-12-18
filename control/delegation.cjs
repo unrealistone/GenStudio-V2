@@ -30,7 +30,9 @@ function issue(specs,parent,fingerprint,io,workspacePaths=[]){
   return specs.map(spec=>{
     const token=io.randomId();
     if(!HEX.test(token))throw Error("Alt görev bileti üretilemedi.");
-    const prompt=normalize(spec.Prompt)+(record.state.active.learningMode==="review"?"\nÖğrenme incelemesi: kalıcı kayıt veya yetenek değişikliği yapma; yalnız görev içi kanıt ve taslak.":"")+"\n\nYalnız sana devredilen işi yap. Ana görevin sınırları ve GenStudio kuralları geçerli; başka sohbete mesaj, kalıcı kayıt, ücret veya sandbox için ek yetki verilmedi. Normal işlerde yeni GO veya kullanıcı onayı isteme. Korunan klasörü çalışma dizini yapma; gerektiğinde proje/geçici dizinden mutlak kaynak yollarıyla yeniden dene.\n[GenStudio alt görev bileti: "+token+"]";
+    const context=require("./phase-contract.cjs");
+    const specialized=context.bundle(record.state.active,context.workerPhases(record.state.active,spec.Prompt));
+    const prompt=normalize(spec.Prompt)+specialized+(record.state.active.learningMode==="review"?"\nÖğrenme incelemesi: kalıcı kayıt veya yetenek değişikliği yapma; yalnız görev içi kanıt ve taslak.":"")+"\n\nYalnız sana devredilen işi yap. Ana görevin sınırları ve GenStudio kuralları geçerli; başka sohbete mesaj, kalıcı kayıt, ücret veya sandbox için ek yetki verilmedi. Normal işlerde yeni GO veya kullanıcı onayı isteme. Korunan klasörü çalışma dizini yapma; gerektiğinde proje/geçici dizinden mutlak kaynak yollarıyla yeniden dene.\n[GenStudio alt görev bileti: "+token+"]";
     const link={parentKey:parent.key,parentGrant:parent.grantId,promptHash:io.hash(normalize(prompt))};
     io.writeTicket(token,{...link,fingerprint,namespace:io.namespace});
     return {...spec,Prompt:prompt};

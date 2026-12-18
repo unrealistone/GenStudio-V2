@@ -8,6 +8,7 @@ const { createScriptVerifier } = require("./script-effects.cjs");
 const { internalClaudePrompt, adaptAntigravityEvent } = require("./platform-protocol.cjs");
 const { buildPromptOutput, buildSessionContext } = require("./reminder.cjs");
 const delegationControl=require("./delegation.cjs");
+const phaseContext=require("./phase-contract.cjs");
 const nativeEvidence=require("./native-evidence.cjs");
 const {acquire}=require("./session-lock.cjs");
 const root = path.resolve(__dirname,"..");
@@ -234,6 +235,15 @@ try {
     try{summaryText=fs.readFileSync(path.join(__dirname,"rule-summary.md"),"utf8");}catch{}
   }
   const inventory=require("./production-task.cjs").prompt(verdict.state?.active)||verdict.state?.active?.inventory||"";
+  const taskContext=type==="UserPromptSubmit"&&verdict.state?.active?.production?.id!==state?.active?.production?.id?phaseContext.bundle(verdict.state?.active):"";
+  const promptOutput=()=>{
+    const output=buildPromptOutput(platform,verdict.context,policy,rules,summaryText,inventory);
+    if(taskContext){
+      if(platform==="antigravity")output.injectSteps[0].systemMessage.systemMessage+=(output.injectSteps[0].systemMessage.systemMessage.includes(inventory)?"":"\n"+inventory)+taskContext;
+      else output.hookSpecificOutput.additionalContext+=(output.hookSpecificOutput.additionalContext.includes(inventory)?"":"\n"+inventory)+taskContext;
+    }
+    return output;
+  };
   if(type==="Stop"&&["unverified","verification_failed"].includes(verdict.context)){
     const retry=verdict.context==="unverified";
     const reason=retry?"GenStudio: teslim henüz doğrulanmadı. Kullanıcıdan tekrar izin istemeden mevcut görevde şu eksikleri gerçekten gider veya gerçek engeli belirt: "+(verdict.state.active?.unmet??[]).join(" | "):"GenStudio: iş tamamlanmış kabul edilmedi. Doğrulama başarısız: "+verdict.reason;
@@ -264,7 +274,7 @@ try {
       } else if(verdict.state?.active?.unmet?.length){
         const warn="[GenStudio DOĞRULAMA KİLİDİ] Önceki tamamlanma reddedildi; eksik adımları gerçekten tamamlayıp doğrulamadan 'Görev durumu: tamamlandı' yazma:\n- "+verdict.state.active.unmet.join("\n- ");
         console.log(JSON.stringify({injectSteps:[{systemMessage:{systemMessage:warn}}]}));
-      } else if(verdict.context)console.log(JSON.stringify(buildPromptOutput(platform,verdict.context,policy,rules,summaryText,inventory)));
+      } else if(verdict.context)console.log(JSON.stringify(promptOutput()));
       else console.log("{}");
     } else {
       console.log("{}");
@@ -272,7 +282,7 @@ try {
     return;
   }
   if(type==="SubagentStart"&&verdict.context==="child"){
-    const msg="Ana görevin -go yetkisi yalnız devredilen işte geçerli. Yeni GO isteme. Özel onay, maliyet ve platform kuralları aynen geçerli. Her yanıt ve işlem öncesi aşağıdaki kuralların tamamını kontrol et. Normal işlerde yeni GO veya kullanıcı onayı isteme. Korunan klasörü çalışma dizini yapma; gerektiğinde proje/geçici dizinden mutlak kaynak yollarıyla yeniden dene.\n\n"+rules;
+    const msg="Ana görevin -go yetkisi yalnız devredilen işte geçerli. Yeni GO isteme. Özel onay, maliyet ve platform kuralları aynen geçerli. Her yanıt ve işlem öncesi aşağıdaki kuralların tamamını kontrol et. Normal işlerde yeni GO veya kullanıcı onayı isteme. Korunan klasörü çalışma dizini yapma; gerektiğinde proje/geçici dizinden mutlak kaynak yollarıyla yeniden dene.\n\n"+rules+phaseContext.bundle(verdict.state?.active,phaseContext.workerPhases(verdict.state?.active,event.agent_type));
     if(platform==="claude"||platform==="codex")console.log(JSON.stringify({hookSpecificOutput:{hookEventName:"SubagentStart",additionalContext:msg}}));
     else console.log("{}"); // Kimi SubagentStart is observation-only.
     return;
@@ -282,11 +292,11 @@ try {
   // Normal PreToolUse has no positive native permission override.
   if(!verdict.allow){process.stderr.write("GenStudio: bu çağrı yapılmadı. "+verdict.reason);process.exitCode=2;}
   else if(verdict.context==="rules"){
-    console.log(JSON.stringify({hookSpecificOutput:{hookEventName:"SessionStart",additionalContext:buildSessionContext(platform,event.source,rules,protocol)}}));
+    console.log(JSON.stringify({hookSpecificOutput:{hookEventName:"SessionStart",additionalContext:buildSessionContext(platform,event.source,rules,protocol)+((event.source==="compact"||event.source==="resume")?phaseContext.bundle(verdict.state?.active):"")}}));
   } else if(type==="Stop"){
     console.log("{}");
   } else if(verdict.context) {
-    console.log(JSON.stringify(buildPromptOutput(platform,verdict.context,policy,rules,summaryText,inventory)));
+    console.log(JSON.stringify(promptOutput()));
   }
 } catch(e){
   const evName=platform==="antigravity"?rawEvent.hookEventName:event.hook_event_name;

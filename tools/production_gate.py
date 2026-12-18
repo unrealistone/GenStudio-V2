@@ -239,18 +239,19 @@ def main() -> None:
     # Legacy projects retain their existing checks. A new explicitly silent
     # or non-narrated job does not inherit a narration-only gate.
     narration = job is None or bool(job.get("voice") or job.get("news"))
+    managed = bool(job and job.get("workflow") == 2)
     failures = {
         "story_radio": check_story(proj) if narration else [],
         "script": check_script(proj) if narration else [],
-        "storyboard_engines": check_storyboard(proj),
+        "storyboard_engines": [] if managed else check_storyboard(proj),
         "audio_noise": check_audio_report(proj) if narration else [],
         "video_critic_pack": check_video_critic(proj, args.video, require_audio=narration),
         "html_glyph_overflow": check_html_overflow(args.html),
-        "independent_critic": check_independent_critic(proj, args.video),
+        "independent_critic": [] if managed else check_independent_critic(proj, args.video),
     }
     all_errs = [f"[{k}] {e}" for k, lst in failures.items() for e in lst]
     passed = len(all_errs) == 0
-    result = {"project": proj, "passed": passed, "error_count": len(all_errs), "failures": failures}
+    result = {"project": proj, "verification_scope": "technical" if managed else "legacy", "passed": passed, "error_count": len(all_errs), "failures": failures}
     if args.video and os.path.isfile(args.video):
         result["video"] = os.path.abspath(args.video)
         result["video_sha256"] = file_sha256(args.video)

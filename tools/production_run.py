@@ -318,12 +318,13 @@ def prepare(spec):
         old = read_json(project / "job.json")
         if old.get("id") != job_id:
             raise JobError("Başka bir projeye yazma girişimi reddedildi.")
-        return {"ok": True, "workspace": str(project), "preflight": readiness(spec), "phaseContexts": old.get("phase_contexts", {}), "missingContext": old.get("missing_context", []), "brain": old.get("brain", {})}
+        return {"ok": True, "workspace": str(project), "preflight": readiness(spec), "phaseContexts": old.get("phase_contexts", {}), "missingContext": old.get("missing_context", []), "brain": old.get("brain", {}), "workflow": old.get("workflow", 1)}
     project.mkdir(exist_ok=False)
     route = resolve_route(spec["genre"], aspect)
     brand = spec.get("brand") or "_template"
     scaffold_project(str(project), f"{channel} video", spec["genre"], brand, aspect, route)
     (project / "script").mkdir(exist_ok=True)
+    (project / "parts").mkdir(exist_ok=True)
     (project / "BRIEF.md").write_text(spec["brief"].strip() + "\n", encoding="utf-8")
     phase_contexts, context_hashes, missing, brain = build_phase_context(project, spec, route, brand)
     preflight = readiness(spec)
@@ -334,7 +335,7 @@ def prepare(spec):
         context["channel"] = spec["channel"]
     job = {**spec, "workspace": str(project), "transport": transport, "preflight": preflight,
            "route": route, "context_files": context_hashes, "missing_context": missing, "learning_context": context,
-           "phase_contexts": phase_contexts, "brain": brain,
+           "phase_contexts": phase_contexts, "brain": brain, "workflow": 2,
            "steps": ["access", "research_and_media", "story", "voice", "storyboard", "scene_render", "assembly", "review", "finish"]}
     write_json(project / "job.json", job)
     with (project / "PROJECT.md").open("a", encoding="utf-8") as f:
@@ -344,7 +345,7 @@ def prepare(spec):
     tools = [{"part": "task preparation", "stage": "research", "tool": "production_run.py", "why": "Aynı yetkiyle proje ve mevcut bağlamı hazırlayan yerleşik iş akışı", "alternatives_considered": ["Elle yeni proje ve tekrar bağlam okuma"]}]
     write_json(project / "plan.json", {"scope": spec["brief"], "go_basis": spec["brief"], "needs_claims": bool(spec.get("news")), "max_subagents": 2,
                                        "paid_calls": [], "tools": tools, "learning_context": context})
-    return {"ok": True, "workspace": str(project), "preflight": preflight, "transportMode": transport["mode"], "missingContext": missing, "phaseContexts": phase_contexts, "brain": brain}
+    return {"ok": True, "workspace": str(project), "preflight": preflight, "transportMode": transport["mode"], "missingContext": missing, "phaseContexts": phase_contexts, "brain": brain, "workflow": 2}
 
 
 def job_at(project):
@@ -580,7 +581,7 @@ def finish(project, video, html=None):
     run(cmd, 600)
     if read_json(p / "critic" / "production_gate_pass.json").get("video_sha256") != sha(v):
         raise JobError("Üretim kontrolü güncel videoya ait değil.")
-    write_json(p / "delivery_report.json", {"video": v.relative_to(p).as_posix(), "video_sha256": sha(v), "technical_gate": "critic/production_gate_pass.json", "unverified": []})
+    write_json(p / "delivery_report.json", {"video": v.relative_to(p).as_posix(), "video_sha256": sha(v), "technical_gate": "critic/production_gate_pass.json", "unverified": ["Yaratıcı değerlendirme ve gerçek izleme/dinleme, teknik ölçümden çıkarılamaz."] if j.get("workflow")==2 else []})
     dest = j["transport"]
     drive_ok = False
     if dest["mode"] == "mount":
@@ -613,6 +614,11 @@ def main():
     subs = p.add_subparsers(dest="command", required=True)
     subs.add_parser("prepare")
     subs.add_parser("doctor")
+    subs.add_parser("catalog")
+    for name in ("part", "execute"):
+        q = subs.add_parser(name)
+        q.add_argument("--project", required=True)
+        q.add_argument("--request", required=True)
     for name in ("status", "voice", "assemble", "finish"):
         q = subs.add_parser(name)
         q.add_argument("--project", required=True)
@@ -628,7 +634,20 @@ def main():
             q.add_argument("--html")
     a = p.parse_args()
     try:
-        result = doctor() if a.command == "doctor" else prepare(json.load(sys.stdin)) if a.command == "prepare" else status(a.project) if a.command == "status" else voice(a.project, a.style, a.music) if a.command == "voice" else assemble(a.project, a.scenes, a.audio, a.output) if a.command == "assemble" else finish(a.project, a.video, a.html)
+        if a.command in ("catalog", "part", "execute"):
+            import work_units
+            result = work_units.catalog() if a.command == "catalog" else (work_units.prepare(a.project,a.request) if a.command == "part" else work_units.execute(a.project,a.request))
+            print(json.dumps(result, ensure_ascii=False))
+            return 3 if isinstance(result,dict) and result.get("pending") else 0
+        if a.command in ("voice", "assemble", "finish"):
+            import work_units
+            req={"id":a.command,"operation":a.command}
+            if a.command=="voice": req.update(style=a.style,music=a.music)
+            elif a.command=="assemble": req.update(source=a.scenes,audio=a.audio,output=a.output)
+            else: req.update(source=a.video,html=a.html)
+            result=work_units.execute(a.project,req)
+        else:
+            result=doctor() if a.command=="doctor" else prepare(json.load(sys.stdin)) if a.command=="prepare" else status(a.project)
         print(json.dumps(result, ensure_ascii=False))
         if result.get("pending"):
             return 3

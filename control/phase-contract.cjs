@@ -85,7 +85,7 @@ function invariant(active){
   try{
     const j=JSON.parse(fs.readFileSync(path.join(p.workspace,'job.json'),'utf8'));
     if(Array.isArray(p.missingContext)&&p.missingContext.length)return 'Gerekli mevcut uzmanlık dosyaları eksik: '+p.missingContext.join(', ')+'.';
-    if(j.id!==p.id||j.workspace!==p.workspace||j.brief!==active.request.text||JSON.stringify(j.phase_contexts)!==JSON.stringify(p.phaseContexts))return 'Yetkilendirilmiş görev/bağlam kaydı değiştirildi; özgün job.json kaydını geri yükle.';
+    if((j.workflow??1)!==(p.workflow??1)||j.id!==p.id||j.workspace!==p.workspace||j.brief!==active.request.text||JSON.stringify(j.phase_contexts)!==JSON.stringify(p.phaseContexts))return 'Yetkilendirilmiş görev/bağlam kaydı değiştirildi; özgün job.json kaydını geri yükle.';
     for(const k of ['genre','aspect','brand','channel','durationSeconds','voice','clone','gemini','news','realMedia','requiresPhoto','requiresFootage','drive','noOtherProjects']){
       if(j[k]!==p[k])return 'Yetkilendirilmiş görev alanı değiştirildi: '+k+'.';
     }
@@ -102,7 +102,7 @@ function phasesFor(active,event,policy){
   const targets=write?[...new Set([...writePaths(n,i),target].map(relative).filter(Boolean))]:[];
   if((policy.tools?.web??[]).includes(n)||/^mcp_.*(?:search_web|web_search|fetch_url|navigate)$/.test(n))add('director');
   for(const rel of targets){
-    if(rel==='job.json'||rel==='BRIEF.md'||Object.values(p.phaseContexts??{}).some(c=>c.path===rel))return {protected:rel,phases:[]};
+    if(rel==='job.json'||rel==='BRIEF.md'||rel.startsWith('parts/.receipts/')||Object.values(p.phaseContexts??{}).some(c=>c.path===rel))return {protected:rel,phases:[]};
     add('director');
     if(/(?:^|\/)(?:01_story[^/]*|script[^/]*|senaryo[^/]*|narration[^/]*)\.(?:md|txt|json)$/i.test(rel))add('script');
     if(/^(?:02_storyboard|scenes\/|assets\/|build\/)/i.test(rel))add('visual');
@@ -130,12 +130,34 @@ function gate(active,event,policy){
   if(fixed)return 'GenStudio görev kaydı sistem tarafından oluşturulur; değiştirilemez: '+fixed+'.';
   if(!phases.length)return null;
   const invalid=invariant(active);if(invalid)return invalid;
+  // Version 2 delivers the context itself at task/worker startup. The
+  // controller no longer requires a separate agent Read or a tick receipt.
+  if(p.workflow===2)return null;
   const absent=missing(p,phases);
   return absent.length?'İşlemden önce ilgili mevcut uzmanlık bağlamını tam oku: '+absent.map(k=>contextPath(p,k)).join(' | ')+'. Aynı görev yetkili; kullanıcıdan tekrar izin isteme.':null;
 }
 function finishIssues(active){
   const p=active?.production;if(!p?.phaseContexts)return [];
   const invalid=invariant(active);if(invalid)return [invalid];
+  if(p.workflow===2)return [];
   return missing(p,Object.keys(p.phaseContexts).filter(x=>x!=='subtitles'||p.usedSubtitles)).map(k=>'Gerekli uzmanlık bağlamı okunmadı: '+contextPath(p,k));
 }
-module.exports={readReceipt,readTarget,observe,current,missing,phasesFor,gate,finishIssues,invariant};
+function bundle(active,selection){
+  const p=active?.production;
+  if(p?.workflow!==2||!p.workspace||active.turnMode!=="work")return "";
+  const issue=invariant(active);if(issue)throw Error(issue);
+  const phases=selection??Object.keys(p.phaseContexts??{});
+  const text=[];
+  for(const phase of [...new Set(phases)]){
+    const file=contextPath(p,phase);if(!file)continue;
+    text.push(fs.readFileSync(file,"utf8"));
+  }
+  return text.length?"\n\n# GenStudio otomatik uzmanlık bağlamı\n"+text.join("\n\n"):"";
+}
+function workerPhases(active,text){
+  const s=String(text??"").toLocaleLowerCase("tr");
+  const groups=[['script',/metin|senaryo|script|narrat|writing|araştır|research/],['audio',/ses|audio|voice|tts|sound/],['visual',/görsel|visual|motion|render|sahne|scene|animasyon|blender|3d|cad|footage|clip|kurgu/],['subtitles',/altyaz|subtitle|caption/],['quality',/kalite|quality|critic|review|denet/]];
+  const selected=groups.filter(([,r])=>r.test(s)).map(([k])=>k);
+  return selected.length?['director',...selected]:undefined;
+}
+module.exports={bundle,workerPhases,readReceipt,readTarget,observe,current,missing,phasesFor,gate,finishIssues,invariant};

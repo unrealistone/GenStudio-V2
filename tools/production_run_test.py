@@ -38,21 +38,33 @@ class ProductionTests(unittest.TestCase):
             with self.assertRaises(pr.JobError): pr.validate_output(p,{**spec,'voice':True},v)
             with self.assertRaises(pr.JobError): pr.validate_output(p,{**spec,'aspect':'16:9'},v)
             with self.assertRaises(pr.JobError): pr.validate_output(p,{**spec,'realMedia':True},v)
-            # Test actual technical verification and absence-of-review rejection.
-            pr.write_json(p/'02_storyboard_engines.json',{'carrier_element':'test only','scenes':[{'engine':'motion-kit','source_type':'synthetic-test','visual_intent':'color A'},{'engine':'motion-kit','source_type':'synthetic-test','visual_intent':'color B'}]})
-            with self.assertRaises(pr.JobError): pr.finish(p,'exports/final.mp4')
-            self.assertFalse((p/'critic'/'job_delivery.json').exists())
-            # Test-only review fixture for the technical path. No real reviewer claim.
-            pr.write_json(p/'04_independent_critic.json',{'verdict':'PASS','author_agent':'fixture-author','reviewer_agent':'fixture-reviewer','video_sha256':pr.sha(v)})
+            # Managed delivery measures the actual file, never a fabricated reviewer verdict.
+            self.assertFalse((p/'04_independent_critic.json').exists())
             done=pr.finish(p,'exports/final.mp4')
             self.assertTrue(done['passed']);self.assertEqual(done['sha256'],pr.sha(v));self.assertFalse(done['driveVerified'])
             # A local test must not masquerade as successful Drive synchronization.
             pr.write_json(p/'job.json',{**pr.read_json(p/'job.json'),'drive':True,'transport':{'mode':'connector','folder':p.name,'remote':None}})
             done=pr.finish(p,'exports/final.mp4');self.assertFalse(done['driveVerified']);self.assertIn('next',done)
-            # A changed file cannot use an old review.
-            with v.open('ab') as f: f.write(b'changed-test-file')
+            # A broken file cannot reuse the previous technical receipt.
+            v.write_bytes(b'invalid-video')
             with self.assertRaises(pr.JobError): pr.finish(p,'exports/final.mp4')
             self.assertFalse((p/'critic'/'job_delivery.json').exists())
+
+    def test_managed_parts(self):
+        import work_units as wu
+        with tempfile.TemporaryDirectory(prefix='gs-part-test-') as tmp, patch.dict(os.environ, {'GENSTUDIO_JOB_HOME':tmp,'GENSTUDIO_PROJECTS_DIR':'','GENSTUDIO_PROJECTS_REMOTE':'','GENSTUDIO_ENV_REMOTE':''}):
+            p=Path(pr.prepare({'kind':'video','id':str(uuid.uuid4()),'brief':'Synthetic part selection regression','genre':'shorts-kinetic','aspect':'9:16','durationSeconds':2,'voice':False})['workspace'])
+            pr.run(['ffmpeg','-v','error','-y','-f','lavfi','-i','color=c=red:s=270x480:r=30:d=1','-c:v','libx264','-threads','1','-pix_fmt','yuv420p',p/'scenes'/'source.mp4'])
+            q={'id':'visual-a','operation':'render','feature':'clip','source':'scenes/source.mp4','output':'scenes/normalized.mp4','duration':1}
+            part=wu.prepare(p,q);self.assertEqual(part['selected']['id'],'clip');self.assertIn('Skill: footage',part['context']['text'])
+            rec=wu.execute(p,q);self.assertEqual(rec['sha256'],pr.sha(rec['output']));self.assertTrue(wu.execute(p,q)['cached'])
+            meta=pr.probe(rec['output']);self.assertEqual((meta['streams'][0]['width'],meta['streams'][0]['height']),(1080,1920))
+            pr.write_json(p/'script'/'words.json',{'words':[{'word':'Test','start':0.1,'end':0.6}]})
+            q2={'id':'captions','operation':'subtitles','source':'script/words.json','output':'scenes/text.ass'}
+            part=wu.prepare(p,q2);self.assertEqual(part['selected']['id'],'captions');self.assertIn('Skill: subtitles',part['context']['text'])
+            self.assertIn('Dialogue:',Path(wu.execute(p,q2)['output']).read_text(encoding='utf-8'))
+            for bad in ({**q,'source':'script/words.json'},{**q,'duration':3},{**q,'output':'parts/.receipts/fake.mp4'},{**q,'output':'scenes/wrong.wav'}):
+                with self.assertRaises(pr.JobError):wu.execute(p,bad)
 
     def test_voice_floor_measured_without_padding(self):
         import numpy as np

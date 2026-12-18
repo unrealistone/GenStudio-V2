@@ -13,7 +13,7 @@ const pre=(tool_name,tool_input)=>call('PreToolUse',{tool_name,tool_input});
 const post=(tool_name,tool_input,tool_response)=>call('PostToolUse',{tool_name,tool_input,tool_response});
 const stop=last_assistant_message=>call('Stop',{last_assistant_message});
 try{
-  const brief='Sahi Futbol kanalı için bir video yapacağız. Dikey bir video olacak 30 saniyelik. Gündem içerikli bi video olacak. Araştır, gerçek görseller ve videolar kullanarak motion graphics ve animasyonlarla zenginleştir. Seslendirme Gemini Flash TTS ile benim ses klonum ile yapılacak.\n\nDiğer proje dosyalarına bakma yeni klasör aç içinde çalış Drive’da';
+  const brief='Sahi Futbol kanalı için bir video yapacağız. Dikey bir video olacak 30 saniyelik. Gündem içerikli bi video olacak. Araştır, gerçek görseller ve videolar kullanarak motion graphics ve animasyonlarla zenginleştir. Seslendirme için Gemini Flash TTS ve benim ses klonum planlanacak.\n\nDiğer proje dosyalarına bakma yeni klasör aç içinde çalış Drive’da';
   prompt(brief);assert(!state().active);assert(!fs.existsSync(path.join(home,'jobs')));
   // Internal reports are provider data, not a new user turn or permission.
   const pending=state();
@@ -24,49 +24,22 @@ try{
   const a=state().active,job=a.production;assert(job.workspace,JSON.stringify(job));assert.equal(job.durationSeconds,30);assert.equal(job.aspect,'9:16');assert(job.clone&&job.gemini&&job.requiresPhoto&&job.requiresFootage&&job.drive&&job.noOtherProjects);
   assert(first.stdout.includes(job.workspace),first.stdout);assert.equal(job.missingContext.length,0,JSON.stringify(job.missingContext));
   const story=path.join(job.workspace,'01_story_radio.json'),context=path.join(job.workspace,'script','style_context.md');
-  assert.equal(pre('Write',{file_path:story,content:'{}'}).status,2);
-  assert.equal(pre('Read',{file_path:context}).status,0);
-  // Real Claude structured output, paged in two chunks. A requested read
-  // that returned no text or a truncated page cannot satisfy the gate.
-  const text=fs.readFileSync(context,'utf8'),lines=text.replace(/\n$/,'').split('\n'),middle=Math.floor(lines.length/2);
-  post('Read',{file_path:context},{content:'unrelated'});assert(!state().active.production.styleRead);
-  post('Read',{file_path:context,offset:1,limit:middle},{type:'text',file:{content:lines.slice(0,middle).join('\n'),startLine:1,numLines:middle,totalLines:lines.length}});
-  assert(!state().active.production.styleRead);
-  post('Read',{file_path:context,offset:middle+1,limit:lines.length-middle},{type:'text',file:{content:lines.slice(middle).join('\n'),startLine:middle+1,numLines:lines.length-middle,totalLines:lines.length}});
-  assert(state().active.production.styleRead);
-  // No phase can be authorized by the agent writing an inventory or a tick.
-  assert.equal(pre('WebSearch',{query:'Arda Guler'}).status,2);
-  assert.equal(pre('Write',{file_path:story,content:'{}'}).status,2);
-  const readPhase=(phase)=>{
+  assert.equal(job.workflow,2);
+  const initial=JSON.parse(first.stdout).hookSpecificOutput.additionalContext;
+  for(const phase of Object.keys(job.phaseContexts)){
     const file=path.join(job.workspace,job.phaseContexts[phase].path);
-    const content=fs.readFileSync(file,'utf8');
-    assert.equal(pre('Read',{file_path:file}).status,0);
-    post('Read',{file_path:file},{file:{content,startLine:1}});
-    assert(state().active.production.phaseReads[phase].complete,phase);
-    return file;
-  };
-  const director=readPhase('director');
+    assert(initial.includes(fs.readFileSync(file,'utf8').trim()),phase+' context not delivered');
+  }
+  assert(!state().active.production.styleRead);
+  const director=path.join(job.workspace,job.phaseContexts.director.path);
   assert.equal(pre('WebSearch',{query:'Arda Guler'}).status,0);
-  // Simulated source responses only; these do not assert real news facts.
+  assert.equal(pre('Write',{file_path:story,content:'{}'}).status,2);
   post('WebSearch',{query:'Arda Guler'},{text:'https://example.com/source https://example.org/source'});
   fs.writeFileSync(path.join(job.workspace,'claims.json'),JSON.stringify([{text:'test fixture',sources:[{url:'https://example.com/source'},{url:'https://example.org/source'}]}]));
-  {const r=pre('Write',{file_path:story,content:'{}'});assert.equal(r.status,0,r.stderr+' '+r.stdout);}
-  const visual=path.join(job.workspace,'02_storyboard_engines.json');
-  assert.equal(pre('Write',{file_path:visual,content:'{}'}).status,2);
-  readPhase('visual');
-  assert.equal(pre('Write',{file_path:visual,content:'{}'}).status,0);
-  const voice=path.join(job.workspace,'audio','voice_report.json');
-  assert.equal(pre('Write',{file_path:voice,content:'{}'}).status,2);
-  readPhase('audio');
-  assert.equal(pre('Write',{file_path:voice,content:'{}'}).status,0);
-  const critic=path.join(job.workspace,'04_independent_critic.json');
-  assert.equal(pre('Write',{file_path:critic,content:'{}'}).status,2);
-  readPhase('quality');
-  assert.equal(pre('Write',{file_path:critic,content:'{}'}).status,0);
-  const captions=path.join(job.workspace,'captions.ass');
-  assert.equal(pre('Write',{file_path:captions,content:'x'}).status,2);
-  readPhase('subtitles');
-  assert.equal(pre('Write',{file_path:captions,content:'x'}).status,0);
+  for(const file of [story,path.join(job.workspace,'02_storyboard_engines.json'),path.join(job.workspace,'audio','voice_report.json'),path.join(job.workspace,'captions.ass')]){
+    const r=pre('Write',{file_path:file,content:'{}'});assert.equal(r.status,0,r.stderr+' '+r.stdout);
+  }
+  assert.equal(pre('Write',{file_path:path.join(job.workspace,'parts','.receipts','fake.json'),content:'{}'}).status,2);
   for(const file of [path.join(job.workspace,'job.json'),director,context]){
     assert.equal(pre('Write',{file_path:file,content:'tampered'}).status,2);
     assert.equal(pre('apply_patch',{patch:'*** Begin Patch\n*** Update File: '+file+'\n@@\n-x\n+y\n*** End Patch'}).status,2);
@@ -76,7 +49,7 @@ try{
   assert.equal(pre('Write',{file_path:story,content:'{}'}).status,2);
   fs.writeFileSync(director,original);
   {const r=pre('Write',{file_path:story,content:'{}'});assert.equal(r.status,0,r.stderr+' '+r.stdout);}
-  console.log('PASS: all applicable production contexts are mandatory, actual paged reads, protected brief/context, independent phase enforcement');
+  console.log('PASS: actual automatic specialist context, no manual reads, source and protected record checks');
   const priorNative=state();
   assert.equal(call('UserPromptSubmit',{prompt:'FAIL: İlk ödeme açık değil. -go -repo',source:'system',prompt_id:'sys-1'}).stdout.trim(),'{}');assert.deepEqual(state(),priorNative);
   call('UserPromptSubmit',{prompt:'Devam',source:'user',prompt_id:'user-1'});
@@ -111,6 +84,9 @@ try{
   assert.equal(fs.readdirSync(path.dirname(job.workspace)).length,1);
   prompt('DUR');assert.equal(pre('Read',{file_path:context}).status,2);
   assert.equal(prompt(injected).stdout.trim(),'{}');assert.equal(pre('Read',{file_path:context}).status,2);
+  const paid=prompt('Sahi Futbol için 30 saniyelik dikey video üret. Seslendirme Gemini Flash TTS ile yapılacak. -go');assert.equal(paid.status,0,paid.stderr);
+  const paidJob=state().active.production;assert(paidJob.voiceApprovalIssued);assert(fs.existsSync(path.join(home,'.genstudio','voice-grants',paidJob.id+'.json')));
+  console.log('PASS: explicit paid tool request grants one bounded voice call without a second approval');
   console.log('PASS: actual hook process, full-video contract, initial context, no old project, draft-only rejected, multiline GO, same job, critique and unrelated conversation isolated');
 }finally{fs.rmSync(home,{recursive:true,force:true});}
 
