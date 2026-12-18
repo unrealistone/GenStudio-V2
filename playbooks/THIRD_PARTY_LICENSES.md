@@ -15,6 +15,13 @@ GenStudio loads these open-source craft playbooks **on demand** via `tools/route
 | `https://github.com/iart-ai/motion-design-skills` | MIT | `playbooks/motion-design/` | 9 |
 | `https://github.com/iart-ai/generative-illustration-skills` | MIT | `playbooks/generative-illustration/` | 1 |
 | `https://github.com/jakubkrehel/skills` | MIT | `playbooks/design-craft/` | 4 |
-| `https://github.com/heygen-com/hyperframes` | Apache-2.0 | `playbooks/hyperframes-engine/` | 4 |
+| `https://github.com/heygen-com/hyperframes` | Apache-2.0 | `playbooks/hyperframes-engine/` | 9 |
+| `https://github.com/browser-use/video-use` | MIT | `playbooks/b-roll-talking-head/` | 1 |
+| `https://github.com/Orkas-AI/Orkas-VideoStudio` | MIT | `playbooks/design-craft/` | 2 |
+| `https://github.com/haidrrrry/claude-remotion-skill` | MIT | `playbooks/motion-design/` | 1 |
+| `https://github.com/Vincentwei1021/video-shotcraft` | Apache-2.0 | `playbooks/motion-design/` | 1 |
+| `https://github.com/HKUDS/ViMax` | MIT | `playbooks/motion-design/` | 2 |
+| `https://github.com/aimvgg/claude-video-editing-skills` | Apache-2.0 | `playbooks/reference-remake/` | 2 |
+| `https://github.com/OpenMontageInc/OpenMontage` | AGPL-3.0 (ilham/kişisel kullanım) | `playbooks/reference-remake/` | 1 |
 
 All upstream copyright and license terms apply to their respective files. HyperFrames playbooks have telemetry/cloud-billing prompts stripped to preserve GenStudio's zero-cost, local-first policy.

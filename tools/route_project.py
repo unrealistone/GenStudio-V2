@@ -79,6 +79,7 @@ ROUTES = {
             "playbooks/motion-design/shot-composition.md",
             "playbooks/design-craft/better-typography.md",
             "playbooks/hyperframes-engine/hyperframes.md",
+            "playbooks/hyperframes-engine/motion-doctrine.md",
         ],
         "tools_sequence": [
             "python tools/media_fetch.py \"<query>\" <assets_dir> --sources cleveland,wikimedia,loc --min-width 1920",
@@ -234,6 +235,12 @@ ROUTES = {
             "playbooks/motion-design/shot-composition.md",
             "playbooks/design-craft/better-typography.md",
             "playbooks/motion-design/beat-sync-editing.md",
+            "playbooks/hyperframes-engine/motion-doctrine.md",
+            "playbooks/hyperframes-engine/cut-the-curve.md",
+            "playbooks/motion-design/video-shotcraft-guide.md",
+            "playbooks/motion-design/remotion-craft-patterns.md",
+            "playbooks/design-craft/composition-design-review.md",
+            "playbooks/design-craft/design-system-importer.md",
         ],
         "tools_sequence": [
             "python tools/setup_env.py --with-showreel --skip-pip",
@@ -273,6 +280,10 @@ ROUTES = {
             "playbooks/motion-design/motion-art-direction.md",
             "playbooks/motion-design/shot-composition.md",
             "playbooks/motion-design/beat-sync-editing.md",
+            "playbooks/hyperframes-engine/motion-doctrine.md",
+            "playbooks/hyperframes-engine/captions-overlay.md",
+            "playbooks/design-craft/composition-design-review.md",
+            "playbooks/reference-remake/reference-video-production.md",
         ],
         "tools_sequence": [
             "python tools/asset_gate.py <assets_dir> --min-width 1080",
@@ -293,13 +304,16 @@ ROUTES = {
         "optional_engines": ["OpenTimelineIO / Resolve FCPXML export", "Pedalboard voice cleanup"],
         "playbooks": [
             "playbooks/b-roll-talking-head/talking-head-b-roll.md",
+            "playbooks/b-roll-talking-head/video-use-editing-craft.md",
             "playbooks/lower-thirds/lower-thirds.md",
             "playbooks/motion-design/beat-sync-editing.md",
             "playbooks/hyperframes-engine/media-use.md",
         ],
         "tools_sequence": [
             "python tools/footage_sync.py transcribe <raw_cam.mp4> <out_dir> --language tr",
+            "python tools/pack_transcripts.py <out_dir>/words.json -o <out_dir>/takes_packed.md",
             "python tools/footage_sync.py rough-cut <raw_cam.mp4> <exports/cut.fcpxml> --export resolve --margin 0.18s",
+            "python tools/cut_boundary_check.py <exports/draft.mp4> <preview/cuts>",
             "python tools/audio_master.py --voice <cam_audio.wav> --polish --music <bgm.mp3> --out <master.wav>",
             "python tools/critic_pack.py <final.mp4> <critic_dir>",
         ],

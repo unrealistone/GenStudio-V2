@@ -30,10 +30,24 @@ Rastgele birkaç kareye bakarak bir ekran kaydını veya ham görüntüyü anlad
    python tools/footage_sync.py sync-exec <scenes/sync_plan.json> <exports/synced_screen.mp4>
    ```
 
-## 2. Konuşma / Röportaj / Belgesel Kaba Kurgusu
+## 2. Konuşma / Röportaj / Belgesel Kaba Kurgusu (`video-use` Kurgu Kuralları)
+Detaylı 12 kurgu doğruluk kuralı için: `playbooks/b-roll-talking-head/video-use-editing-craft.md`.
 1. `python tools/footage_sync.py transcribe <raw/cam.mp4> <audio/transcript> --language tr`
-2. **Anlamsal kesimler (tekrar/hata):** Yetkilendirilmiş kurgu kapsamı içinde açık tekrar/hataları düzelt ve kararları zaman damgasıyla kaydet. Konuşmanın anlamını değiştiren veya kapsamı belirsiz cümle silme kararını kullanıcıyla netleştir. Kullanıcı onaylı metni aynen koruma talebinde bulunduysa bu şart geçerlidir.
-3. **Mekanik sessizlik kesimi (`auto-editor`) ve NLE çıktısı:**
+2. **Token-dostu ham görüntü okuma (`takes_packed.md`):**
+   ```bash
+   python tools/pack_transcripts.py <audio/transcript/words.json> -o <audio/transcript/takes_packed.md>
+   ```
+   Ham JSON yerine 0.5sn sessizlik veya konuşmacı değişiminde bölünmüş kelime-hassas `takes_packed.md` üzerinden kesim kararları (EDL) çıkarılır.
+3. **Anlamsal kesimler (tekrar/hata) ve kesim kalitesi:** Yetkilendirilmiş kurgu kapsamı içinde açık tekrar/hataları düzelt ve kararları zaman damgasıyla kaydet. Konuşmanın anlamını değiştiren veya kapsamı belirsiz cümle silme kararını kullanıcıyla netleştir. Kullanıcı onaylı metni aynen koruma talebinde bulunduysa bu şart geçerlidir.
+   - **Kelime ortasından kesme:** Kesimleri kelime sınırına hizala ve 30–200ms tampon bırak.
+   - **30ms ses crossfade:** Segment sınırlarında ses patlamasını önlemek için `afade=t=in:st=0:d=0.03,afade=t=out:st={dur-0.03}:d=0.03` uygula.
+   - **Altyazı daima en sonda:** Altyazı katmanını tüm görsel/overlay işlemlerinden sonra ekle.
+4. **Kesim sınırı ve siyah kare doğrulaması:**
+   ```bash
+   python tools/cut_boundary_check.py <exports/draft.mp4> <preview/cuts> --cuts 4.2,11.8,23.5
+   ```
+   Kesim noktalarının ±1sn çevresinden kare çıkarır, siyah kare (`blackdetect`) ve EBU R128 ses sağlığını denetler.
+5. **Mekanik sessizlik kesimi (`auto-editor`) ve NLE çıktısı:**
    - Hızlı anlatım/Shorts: `--margin 0.12s`
    - Eğitim/konuşma: `--margin 0.18s`
    - Belgesel/hikâye: agresif sessizlik kesimi YAPMA (nefes payı koru).

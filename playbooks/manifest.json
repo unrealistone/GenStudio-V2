@@ -42,7 +42,8 @@
     "license": "MIT",
     "category": "b-roll-talking-head",
     "files": [
-      "b-roll-talking-head/talking-head-b-roll.md"
+      "b-roll-talking-head/talking-head-b-roll.md",
+      "b-roll-talking-head/video-use-editing-craft.md"
     ]
   },
   {
@@ -115,7 +116,56 @@
       "hyperframes-engine/hyperframes.md",
       "hyperframes-engine/media-use.md",
       "hyperframes-engine/reverse-any-video.md",
-      "hyperframes-engine/style-sampling.md"
+      "hyperframes-engine/style-sampling.md",
+      "hyperframes-engine/motion-doctrine.md",
+      "hyperframes-engine/cut-the-curve.md",
+      "hyperframes-engine/captions-overlay.md",
+      "hyperframes-engine/seam-craft.md",
+      "hyperframes-engine/oversized-cursor.md"
+    ]
+  },
+  {
+    "repo": "Orkas-AI/Orkas-VideoStudio",
+    "license": "MIT",
+    "category": "design-craft",
+    "files": [
+      "design-craft/composition-design-review.md",
+      "design-craft/design-system-importer.md"
+    ]
+  },
+  {
+    "repo": "haidrrrry/claude-remotion-skill",
+    "license": "MIT",
+    "category": "motion-design",
+    "files": [
+      "motion-design/remotion-craft-patterns.md"
+    ]
+  },
+  {
+    "repo": "Vincentwei1021/video-shotcraft",
+    "license": "Apache-2.0",
+    "category": "motion-design",
+    "files": [
+      "motion-design/video-shotcraft-guide.md"
+    ]
+  },
+  {
+    "repo": "HKUDS/ViMax",
+    "license": "MIT",
+    "category": "motion-design",
+    "files": [
+      "motion-design/camera-continuity.md",
+      "motion-design/material-light.md"
+    ]
+  },
+  {
+    "repo": "aimvgg/claude-video-editing-skills",
+    "license": "Apache-2.0",
+    "category": "reference-remake",
+    "files": [
+      "reference-remake/restyle-reference-video.md",
+      "reference-remake/find-youtube-clips-and-quotes.md",
+      "reference-remake/reference-video-production.md"
     ]
   }
 ]

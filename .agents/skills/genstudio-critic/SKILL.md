@@ -20,7 +20,9 @@ Bir videonun render almış olması veya 1080p çıkması **kalite kanıtı değ
    ```
    Bu araç `contact_sheet.png`, tam çözünürlüklü kritik an kareleri (`keyframe_*.png`) ve `report.json` (çözünürlük, `audio_sample_rate`, EBU R128 LUFS/True Peak, uyarılar) üretir.
 
-## 2. Gözle İnceleme ve 8 Sert Kriter
+## 2. Gözle İnceleme, Tasarım Rubriği ve 8 Sert Kriter
+Tasarım odaklı kompozisyonlarda (marka, ürün, lansman, showreel, motion graphics) `playbooks/design-craft/composition-design-review.md` içindeki **`blocker / fix / polish`** rubriğini uygula: tüm kareleri tek seferde inceleyip bütün `blocker` bulgularını tek düzeltme turunda gider; 3 kez üst üste aynı sahne şablonunu tekrarlama ve gereksiz tamamı BÜYÜK HARF zorlaması yapma.
+
 Çıkarılan kareleri gerçekten görsel olarak incele ve her başlığı 1–5 arası puanla:
 1. **İlk Kare ve Kompozisyon:** İlk 1 saniyede güçlü görsel hiyerarşi ve tek ana odak var mı? Ucuz kart/slayt görünümü veya birbiriyle yarışan metin yığını var mı?
 2. **Çözünürlük ve Netlik:** Piksellenme, bulanıklık, bozuk kenar veya şeffaflık artığı var mı?
