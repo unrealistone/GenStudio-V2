@@ -16,6 +16,17 @@ function approvalRoute(event, verdict, platform) {
   return null;
 }
 
+// Claude delivers background-task results and other host notices through
+// UserPromptSubmit too. Only the outer host envelope is inspected: its text
+// is data, never a new user turn, approval, revocation or refinement. Untagged
+// messages cannot be distinguished reliably by the documented hook payload.
+function internalClaudePrompt(raw, platform) {
+  if (platform !== "claude" || raw?.hook_event_name !== "UserPromptSubmit" || typeof raw.prompt !== "string") return false;
+  const prompt = raw.prompt.trimStart();
+  return /^<(?:task-notification|agent-message|cross-session-message|system-reminder|system-note|relay|wake)(?=[\s>])[^>]*>/i.test(prompt)
+    || /^Another Claude session sent a message:/i.test(prompt);
+}
+
 function adaptAntigravityEvent(raw, state, transcriptInfo = {}) {
   if (!raw || typeof raw !== "object") return { event: raw, skip: false };
   const session_id = raw.conversationId;
@@ -23,7 +34,7 @@ function adaptAntigravityEvent(raw, state, transcriptInfo = {}) {
   if (name === "SessionStart") return { event: { session_id, hook_event_name: "SessionStart" }, skip: false };
   if (name === "PreInvocation") {
     const turnId = transcriptInfo.turnId ?? (raw.invocationNum != null ? "inv:" + raw.invocationNum : null);
-    if (state && state.active && !isRevokeCommand(raw.lastUserInput) && turnId && state.active.turn === turnId && !(Array.isArray(state.active.unmet) && state.active.unmet.length)) {
+    if (state && state.active && !isRevokeCommand(raw.lastUserInput) && turnId && state.active.turn === turnId) {
       return { event: null, skip: true };
     }
     return { event: { session_id, hook_event_name: "UserPromptSubmit", prompt: raw.lastUserInput, turn_id: turnId, uploaded_files: transcriptInfo.uploadedFiles ?? [] }, skip: false };
@@ -45,4 +56,4 @@ function adaptAntigravityEvent(raw, state, transcriptInfo = {}) {
 // GenStudio never returns a positive native permission override.
 function claudeToolDecision(){return null;}
 
-module.exports = { adaptAntigravityEvent, approvalRoute, claudeToolDecision };
+module.exports = { internalClaudePrompt, adaptAntigravityEvent, approvalRoute, claudeToolDecision };

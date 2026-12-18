@@ -5,7 +5,7 @@ const crypto = require("node:crypto");
 const { spawnSync } = require("node:child_process");
 const { evaluate } = require("./core.cjs");
 const { createScriptVerifier } = require("./script-effects.cjs");
-const { adaptAntigravityEvent } = require("./platform-protocol.cjs");
+const { internalClaudePrompt, adaptAntigravityEvent } = require("./platform-protocol.cjs");
 const { buildPromptOutput, buildSessionContext } = require("./reminder.cjs");
 const delegationControl=require("./delegation.cjs");
 const nativeEvidence=require("./native-evidence.cjs");
@@ -79,6 +79,9 @@ function readAntigravityTranscript(transcriptPath) {
 try {
   if(!["claude","codex","antigravity","kimi"].includes(platform))throw Error("Platform doğrulanamadı");
   rawEvent=JSON.parse(fs.readFileSync(0,"utf8"));
+  // Host reports still reach the model, but never touch the user-authority
+  // state (including cost grants, pending exceptions and the production turn).
+  if(internalClaudePrompt(rawEvent,platform)){console.log("{}");return;}
   const norm=s=>s.replace(/\r\n/g,"\n");
   const rules=norm(fs.readFileSync(path.join(root,"RULES.md"),"utf8"));
   // Generated AGENTS.md must match the canonical rules before any grant on platforms that load it.
@@ -147,7 +150,16 @@ try {
       // continue the same task with its child. Interrupt/revoke still close.
       adapted.event.last_assistant_message="";
     }
-    if(adapted.skip&&!newChild){console.log("{}");return;}
+    if(adapted.skip&&!newChild){
+      // A Stop continuation of the same user turn is not a new GO. Preserve
+      // its original job, receipts, retry count and approval state.
+      const unmet=state?.active?.unmet;
+      if(rawType==="PreInvocation"&&Array.isArray(unmet)&&unmet.length){
+        const warn="[GenStudio DOĞRULAMA KİLİDİ] Önceki tamamlanma reddedildi; eksik adımları gerçekten tamamlayıp doğrulamadan 'Görev durumu: tamamlandı' yazma:\n- "+unmet.join("\n- ");
+        console.log(JSON.stringify({injectSteps:[{systemMessage:{systemMessage:warn}}]}));
+      }else console.log("{}");
+      return;
+    }
     event=adapted.skip?{session_id:sessionId,hook_event_name:"UserPromptSubmit",prompt:"Devredilen görev",turn_id:state.active.turn}:adapted.event;
     if(delegation&&event)event.delegated=true;
   } else {
