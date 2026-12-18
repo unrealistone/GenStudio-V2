@@ -64,9 +64,11 @@ def load_genstudio_env() -> str | None:
     remote = os.environ.get("GENSTUDIO_ENV_REMOTE", "").strip()
     if not remote:
         root = os.environ.get("GENSTUDIO_PROJECTS_REMOTE", "").strip().rstrip("/")
-        if root.endswith("/Projects"):
+        if root.endswith(":Projects"):
+            remote = root.rsplit(":", 1)[0] + ":.env"
+        elif root.endswith("/Projects"):
             remote = root.rsplit("/", 1)[0] + "/.env"
-    if remote and re.fullmatch(r"[A-Za-z0-9_-]+:[^\r\n]+/\.env", remote) and shutil.which("rclone"):
+    if remote and re.fullmatch(r"[A-Za-z0-9_-]+:(?:[^\r\n]+/)?\.env", remote) and shutil.which("rclone"):
         try:
             result = subprocess.run(["rclone", "cat", remote], capture_output=True, text=True, encoding="utf-8", timeout=12)
             if result.returncode == 0 and len(result.stdout) < 65536:
