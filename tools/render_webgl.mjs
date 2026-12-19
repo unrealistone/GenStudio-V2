@@ -129,7 +129,7 @@ async function main() {
       "--enable-webgl",
       "--ignore-gpu-blocklist",
       "--use-gl=angle",
-      "--use-angle=d3d11",
+      ...(process.platform==="win32"?["--use-angle=d3d11"]:[]),
       "--disable-dev-shm-usage",
     ],
   });

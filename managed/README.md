@@ -1,20 +1,19 @@
-# Managed GenStudio (development branch)
+# Managed GenStudio
 
-The native hooks remain the compatibility path, not an enforcement boundary. This path starts a provider in an isolated tool session, gives it the actual task-specific context, and invokes the existing production runner from the host. The model does not receive raw shell, credentials, arbitrary filesystem writes, or the ability to authorize a charge. The host returns the actual requested artifact instead of trusting the model's status text. Existing RULES.md and specialist sources remain the source of truth.
+Development branch: provider-neutral task owner and execution host. Native chat hooks remain the compatibility path, not an enforcement boundary. Existing RULES.md, specialist skills, approved brand methods, and production tools remain the source of truth.
 
-Implementation contract:
-- Reuse production_run.py, work_units.py, creative_work.py, cost_guard.py and the existing approved source material. No parallel video engine, fixed storyboard, aesthetic score or reviewer model.
-- User scope and costs are owned by the host; a provider proposal is not authorization. Only real user events are accepted. No automatic paid retry.
-- Codex App Server isolated dynamic tools are experimental: refuse to start on an unconfirmed server or API-key account. Do not silently fall back to a normal agent thread.
-- Provider-neutral dispatcher allows further adapters; a provider must offer equivalent verified isolation and subscription access before it is advertised as supported.
-- This is a separate managed entrypoint; it does not change existing Codex Cloud/Claude chat sessions merely by updating AGENTS.md. Live account access, research/Drive connectors, paid TTS and all video engines must be tested in their actual environment before migration. Do not call simulated protocol tests live production tests.
+- Reads actual user authorization and retains verified script/research results for follow-up. Prior task results are not new payment permission.
+- Uses isolated Codex App Server dynamic tools; Claude, Kimi and Antigravity have experimental native CLI decision adapters. No extracted OAuth token, replacement inference API, or automatic paid fallback.
+- Supplies task-specific skill and Brain material. Compiles selected creative recipes and invokes existing work_units / production_run operators. No extra critic or aesthetic score.
+- Connects public HTTPS research, factual quote binding, script, voice, media, scene HTML, rendering, subtitles, assembly, finishing and verified delivery. Quote binding is not semantic proof that a claim is true.
+- Keeps raw speech, uses existing Whisper word alignment for safe helper removal and checks processed speech. Alignment cannot certify every phoneme or natural delivery.
+- Reads existing mounted or configured rclone AI Brain notes; uses exact approved references and the index. Uses existing Drive remote or deployed Modal bridge with verified cost evidence. Local mount alone does not prove cloud upload.
+- Scoped scene renderer exposes project assets and selected local libraries only; fast canvas renderer remains in the native compatibility path until isolated execution is tested.
 
-References: https://github.com/openai/codex/tree/main/codex-rs/app-server and https://learn.chatgpt.com/docs/app-server.
+Managed conversation entrypoint: `npm run managed`, or `node managed/run.cjs --agent claude` (also codex, kimi, antigravity). An explicit external narration source can be supplied with --source; otherwise the last verified script in the same conversation is available. Natural-language tasks retain existing -go authorization.
 
+## Verification and deployment status
 
-## Current implemented slice
+`npm run test:managed` covers simulated transport/dispatch and synthetic voice-boundary regressions, not real account calls. This branch does not automatically replace current Codex Cloud UI or native chat hooks. Full repository tests, actual provider login/isolation, live source retrieval, rendering, ASR, Modal/Drive access and real delivery must be verified before migration. No live account or paid service deployment performed.
 
-- Host-controlled scope, tool dispatch, task isolation confirmation, ChatGPT login and model-provider checks, actual existing script compiler and standalone Gemini voice runner (the latter still requires its existing configured source and authorized cost path).
-- Non-news script and audio-only task entrypoints, not the full video production system. News research, Drive delivery, generated-scene execution, existing native connectors and other model adapters are deliberately not claimed to work.
-- Run `npm run test:managed` to execute the simulated transport regressions on a checkout. The branch's JavaScript was tested against a simulated App Server transport, not an actual signed-in model; the production subprocess, cloud routing and audio word completeness remain unverified.
-- Experimental local entrypoint: `node managed/run.cjs --kind script "Metin yaz. -go"`. This is a developer test entrypoint, not a replacement for the user's existing chat workflow. Do not deploy it as complete.
+Official interfaces: https://github.com/openai/codex/tree/main/codex-rs/app-server ; https://code.claude.com/docs/en/cli-reference ; https://moonshotai.github.io/kimi-cli/ ; https://antigravity.google/docs/cli/reference/ .

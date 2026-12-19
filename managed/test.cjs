@@ -2,6 +2,7 @@
 const assert=require("node:assert/strict");
 const {createTask}=require("./controller.cjs");
 const {runCodex}=require("./codex.cjs");
+const {createConversation}=require("./conversation.cjs");
 function mockBackend(){
  let n=0,produced=false;
  return {count:()=>n,begin:async(brief,p)=>({kind:p.kind,context:{script:{text:"approved example"},audio:{text:"approved audio"}},operations:[{operation:"voice",available:true}]}),
@@ -54,5 +55,31 @@ function fakeTransport({isolated=true,account="chatgpt",provider="openai",produc
  await assert.rejects(run({provider:"custom"}),/Unexpected inference provider/);
  await assert.rejects(run({native:true}),/Unexpected native tool/);
  assert.equal((await run({produce:false})).ok,false);
- console.log("PASS: real task scope, duplicate calls, no unauthorized effects, pending not delivered, isolated protocol and account checks");
+ const video=createTask({brief:"Video üret -go",authorized:true,scope:{kind:"video"},backend:{
+  ...mockBackend(),begin:async()=>({kind:"video",context:{visual:{text:"actual skill"},script:{text:"approved"}},operations:[{operation:"finish",available:true},{operation:"render",available:true}]}),
+  operate:async r=>({ok:true,passed:r.operation==="finish"}),delivery:async kind=>({ok:true,kind,path:"verified.mp4"})
+ }});
+ await video.dispatch("gs_begin",{kind:"video"},"v1");
+ assert.equal((await video.delivery()).ok,false);
+ await video.dispatch("gs_operate",{request:{id:"finish",operation:"finish"}},"v2");
+ assert.equal((await video.delivery()).kind,"video");
+ const research=createTask({brief:"Araştır -go",authorized:true,scope:{kind:"research"},backend:{
+  ...mockBackend(),begin:async()=>({kind:"research",context:{director:{text:"rules"}},operations:[]}),
+  research:async()=>({ok:true,url:"https://example.org",text:"observed"}),researchResult:async()=>({ok:true}),
+  delivery:async kind=>({ok:true,kind,text:"observed"})
+ }});
+ await research.dispatch("gs_begin",{kind:"research"},"r1");
+ await research.dispatch("gs_research",{operation:"read",url:"https://example.org"},"r2");
+ await research.dispatch("gs_research_result",{text:"observed",urls:["https://example.org"]},"r3");
+ assert.equal((await research.delivery()).kind,"research");
+ const chat=createConversation({markers:s=>s.endsWith("-go")?["-go"]:[],controlOnly:s=>s==="-go"});
+ assert.equal(chat.accept("Gemini ile metin yaz").ready,false);
+ const first=chat.accept("-go");assert.equal(first.brief,"Gemini ile metin yaz\n-go");
+ chat.complete(first.brief,{ok:true,kind:"script",text:"Actual approved story"});
+ const next=chat.accept("Şimdi seslendir -go");
+ assert.equal(next.brief,"Şimdi seslendir -go");assert.equal(next.source.text,"Actual approved story");
+ assert.equal(next.previous.length,1);
+ chat.complete(next.brief,{ok:false,kind:"script",text:"fake"});
+ assert.equal(chat.accept("Tekrar dene -go").source.text,"Actual approved story");
+ console.log("PASS: authorization, duplicate effects, isolated protocol, video/research delivery and conversation separation");
 })().catch(e=>{console.error(e);process.exitCode=1});

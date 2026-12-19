@@ -14,7 +14,8 @@
     "test:production": "node control/production-test.cjs && python tools/production_run_test.py",
     "test:creative": "node control/creative-intent-test.cjs && python tools/creative_work_test.py",
     "test:approval": "node control/paid-intent-test.cjs && node control/creative-intent-test.cjs",
-    "test:managed": "node managed/test.cjs && python tools/voice_integrity_test.py && node managed/decision-test.cjs"
+    "test:managed": "node managed/test.cjs && python tools/voice_integrity_test.py && node managed/decision-test.cjs",
+    "managed": "node managed/run.cjs"
   },
   "dependencies": {
     "d3": "^7.9.0",
