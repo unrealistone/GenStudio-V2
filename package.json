@@ -16,7 +16,7 @@
     "test:approval": "node control/paid-intent-test.cjs && node control/creative-intent-test.cjs",
     "test:managed": "node managed/test.cjs && python tools/voice_integrity_test.py && node managed/decision-test.cjs",
     "managed": "node managed/run.cjs",
-    "test:system-rules": "node control/system-rules-test.cjs",
+    "test:system-rules": "node control/system-rules-test.cjs && node control/enforcement-test.cjs && python tools/input_contract_test.py",
     "test:production-inputs": "python tools/production_inputs_test.py"
   },
   "dependencies": {

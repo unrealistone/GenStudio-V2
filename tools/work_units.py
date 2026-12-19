@@ -130,6 +130,8 @@ def context(project, job, request, chosen):
             files.append({'source':label,'sha256':digest})
             seen.add(p)
         except (OSError, ValueError, UnicodeError):
+            if expected or label.startswith(('Skill:', 'Marka:')):
+                error('Zorunlu kaynak bulunamadı: ' + label)
             warnings.append(label + ': erişilemedi')
     add(ROOT/'.agents'/'skills'/('genstudio-'+skill)/'SKILL.md', 'Skill: '+skill)
     brand = job.get('brand') or '_template'
@@ -209,12 +211,14 @@ def execute(project, request, *, _compiled=False):
     q=read_part(p,raw)
     if j.get("kind") == "audio" and q.get("operation") != "voice":
         error("Bu görev yalnız seslendirmedir.")
-    chosen,_=select(q)
+    # Always resolve the operator and its actual context inside execution.
+    prepared = prepare(p, q)
+    chosen = prepared["selected"]
     if j.get("creative_protocol") and not _compiled and q.get("operation") == "render" and chosen["id"] in ("web-canvas","web-page"):
         source = pr.inside(p,q["source"])
         if source.relative_to(p).parts[0] in ("scenes","build"):
             error("Yazılan sahne, seçilen yaratıcı kararın artifact/operator girdisiyle yürütülür.")
-    ctx=context(p,j,q,chosen)
+    ctx=prepared["context"]
     op=q['operation']; tool=chosen['tool']
     w,h=pr.ASPECTS[j.get('aspect') or '16:9']
     aspect=j.get('aspect') or '16:9'
@@ -299,14 +303,25 @@ def execute(project, request, *, _compiled=False):
         key_request={k:v for k,v in q.items() if k!='id'}
         key=hashlib.sha256(json.dumps([key_request,hashes,codehash,aspect,ctx['sources']],sort_keys=True,ensure_ascii=False).encode()).hexdigest()
         receipts=p/'parts'/'.receipts'; receipts.mkdir(parents=True,exist_ok=True)
-        recfile=receipts/(q['id']+'.json')
+        recfile=receipts/('operation-'+q['id']+'.json')
         cachefile=receipts/('cache-'+key+'.json')
         previous=pr.read_json(cachefile) if cachefile.is_file() else (pr.read_json(recfile) if recfile.is_file() else {})
         if cacheable and output.is_file() and previous.get('key')==key and previous.get('sha256')==pr.sha(output):
             reused={**previous,'part':q['id'],'cached':True}
             pr.write_json(recfile,reused)
             return reused
-        pr.run(argv,1800)
+        try:
+            pr.run(argv,1800)
+        except (pr.JobError, subprocess.TimeoutExpired):
+            # Use disjoint, free public collections only for unrestricted
+            # image discovery. Never repeat a paid or user-pinned operation.
+            if chosen["id"] != "image-source" or "sources" in q:
+                raise
+            remaining = [s for s in ("wikimedia", "loc", "nasa", "cleveland") if s not in sources.split(",")]
+            if not remaining:
+                raise
+            argv[argv.index("--sources")+1] = ",".join(remaining)
+            pr.run(argv,1800)
         if op=='render':
             meta=pr.probe(output); v=next((s for s in meta['streams'] if s.get('codec_type')=='video'),{})
             if (v.get('width'),v.get('height'))!=(w,h) or abs(float(meta['format']['duration'])-duration())>max(.1,2/fps()): error('Üretilen sahne görev parametreleriyle uyumsuz.')
@@ -316,7 +331,7 @@ def execute(project, request, *, _compiled=False):
         if output.is_dir() and not any(x.is_file() for x in output.rglob('*')): error('Seçilen araç kullanılabilir dosya üretmedi.')
         result={'ok':True,'output':str(output)}
         if output.is_file(): result['sha256']=pr.sha(output)
-        rec={**result,'part':q['id'],'operation':op,'selected':chosen['id'],'tool':tool,'key':key,'context_sources':ctx['sources']}
+        rec={**result,'job':j['id'],'part':q['id'],'operation':op,'selected':chosen['id'],'tool':tool,'key':key,'context_sources':ctx['sources']}
         pr.write_json(recfile,rec)
         if cacheable: pr.write_json(cachefile,rec)
         return rec

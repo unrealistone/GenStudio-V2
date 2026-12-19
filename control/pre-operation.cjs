@@ -24,6 +24,10 @@ function same(a,b){return typeof a==="string"&&typeof b==="string"&&(process.pla
 function runner(command,cwd,root){
   const a=tokens(command);
   if(!a||a.length<3||!root||!cwd)return null;
+  if(a[0].includes("/")||a[0].includes("\\")){
+    const venv=path.join(root,".venv",process.platform==="win32"?"Scripts":"bin");
+    if(!same(path.dirname(path.resolve(cwd,a[0])),venv))return null;
+  }
   if(!/^(?:python(?:3(?:\.\d+)?)?|py)(?:\.exe)?$/i.test(path.basename(a[0].replace(/\\/g,"/"))))return null;
   if(!same(path.resolve(cwd,a[1]),path.join(root,"tools","production_run.py")))return null;
   return {operation:a[2],args:a.slice(3)};
@@ -52,14 +56,23 @@ function check(active,event,policy,platform,options={}){
     return "Madde 3: yalnız inceleme yetkisi var; üretim, düzenleme ve harcama kapalı.";
   }
   const p=active.production;
-  if(!p?.native_host||!shells.has(n))return null;
+  if(!p?.native_host)return null;
+  if(!category && !shells.has(n))return "Madde 10: tanımsız üretim aracı.";
+  if(!shells.has(n))return null;
   if(isLiteralReadCommand(cmd))return null;
   const run=runner(cmd,cwd,options.repoRoot);
   // Known raw paid speech/API commands must not substitute a project voice
   // executor. A string claiming to contain a cost guard is not authority.
   const paid=stage.paidProvider(cmd,cwd,p.workspace??cwd,{trustGuard:false});
   if(paid&&!run&&paid!=="modal")return "Madde 5: doğrudan ücretli çağrının sistemce doğrulanmış bütçe denetimi yok; kayıtlı maliyet denetimli üretim yöntemini kullan.";
-  if(!run)return null;
+  if(!run){
+    const words=tokens(cmd);
+    const helper=words?.[0]==="node" && ["tools/capabilities.cjs","tools/scope.cjs","tools/learning.cjs"].includes(words[1]) &&
+      same(cwd,options.repoRoot) && (words[1]!=="tools/learning.cjs"||words[2]==="resolve");
+    if(p.workspace && p.workflow===2 && !helper)
+      return "Madde 9: üretim etkileri yalnız production_run.py üzerinden yürütülür.";
+    return null;
+  }
   if(["catalog","doctor"].includes(run.operation))return null;
   if(run.operation==="prepare")return "Madde 3: görev hazırlığını ana hook gerçek kullanıcı isteğinden oluşturur; ajan yeni görev kaydı oluşturamaz.";
   if(!["part","execute","status","voice","assemble","finish"].includes(run.operation))return "Tanımlı üretim işlemi değil.";
@@ -74,6 +87,10 @@ function check(active,event,policy,platform,options={}){
     if(!file)return "Madde 3: üretim girdisi görev klasörü içinde bulunamadı.";
     try{request=JSON.parse(fs.readFileSync(file,"utf8"));op=request.operation}catch{return "Madde 3: üretim girdisi okunamadı."}
     if(typeof op!=="string")return "Madde 4: kayıtlı işlem türü gerekli.";
+  }
+  if(p.news && op==="creative" && request?.phase==="script" && !request?.context_only){
+    const issues=stage.claimsProblems(p.workspace,{needs_claims:true},{...active.ledger,sourceScopeVersion:1,scopeSource:"user"});
+    if(issues.length)return "Madde 6: "+issues.join(", ");
   }
   if(p.kind==="script"&&op!=="creative")return "Madde 3: yalnız metin görevi; medya ve video işlemleri kapalı.";
   if(p.kind==="script"&&op==="creative"&&request?.phase!==undefined&&request.phase!=="script")return "Madde 3: yalnız metin iş parçası yetkili.";

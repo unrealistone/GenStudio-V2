@@ -61,15 +61,24 @@ class ProductionTests(unittest.TestCase):
             self.assertIn("anlatim-ornekleri.md",(p/"script/style_context.md").read_text(encoding="utf-8"))
             material = "## Olay\nSomut olay: bir uygulamanın erişim koşulları ülkelere göre değişiyor.\n## Ayrıntılar\n" + ("Erişim koşulları ve ilgili açıklama metni. " * 6) + "\n## Kalp\nKullanıcıların gördüğü özellikler aynı değil.\n## Haber\n" + ("Uygulamaya ilişkin açıklamanın koşulları ve kapsamı. " * 6)
             (p/"script/material.md").write_text(material,encoding="utf-8")
-            pr.write_json(p/"claims.json",[{"text":"Synthetic fixture only","sources":[{"url":"https://example.org/a"},{"url":"https://example.com/b"}]}])
+            pr.write_json(p/"claims.json",[{"text":"Açılış B. Olayın açıklaması.", "sources":[{"url":"https://example.org/a","quote":"Açılış B. Olayın açıklaması."},{"url":"https://example.com/b","quote":"Olayın açıklaması. Açılış B."}]}])
             context=wu.prepare(p,{"id":"story","operation":"creative","phase":"script","context_only":True})
-            quote=context["sources"]["script/style_context.md"]["text"].splitlines()[0]
+            header=context["sources"]["script/style_context.md"]["text"].splitlines()[0]
+            quote="Her haber kendi akışıyla anlatılır."
             basis=[{"source":"script/material.md","quote":"Somut olay"},{"source":"script/style_context.md","quote":quote}]
             options=[{"id":key,"direction":"Gerçek olaydan nedene geç.","basis":[{**item,"value":hook} for item in basis],"artifact":{"format":"story","path":"01_story_radio.json","segments":[{"id":"opening","from_basis":[0,1]},{"id":"body","direction":"Olayı açıkla."}]}} for key,hook in (("a","Açılış A."),("b","Açılış B."),("c","Açılış C."))]
+            import copy
+            bad=copy.deepcopy(options)
+            bad[1]["basis"][1]["quote"]=header
+            with self.assertRaisesRegex(pr.JobError, "uzmanlık metninden"):
+                wu.prepare(p,{"id":"story","operation":"creative","phase":"script","goal":"Doğal anlatım","candidates":bad,"selected":"b"})
             decision=wu.prepare(p,{"id":"story","operation":"creative","phase":"script","goal":"Doğal anlatım","candidates":options,"selected":"b"})
             self.assertEqual(decision["producer_input"]["id"],"b")
             with self.assertRaises(pr.JobError):
                 wu.execute(p,{"id":"story","operation":"creative","fills":{"body":"Bu videoda dönüm noktası."}})
+            self.assertFalse((p/"01_story_radio.json").exists())
+            with self.assertRaisesRegex(pr.JobError, "kaynaklı iddialarda"):
+                wu.execute(p,{"id":"story","operation":"creative","fills":{"body":"Mars gezegeninde şirket kuruldu."}})
             self.assertFalse((p/"01_story_radio.json").exists())
             result=wu.execute(p,{"id":"story","operation":"creative","fills":{"body":"Olayın açıklaması."}})
             self.assertTrue(pr.read_json(p/"critic/script_pass.json")["passed"])
@@ -100,12 +109,22 @@ class ProductionTests(unittest.TestCase):
     def test_managed_parts(self):
         import work_units as wu
         with tempfile.TemporaryDirectory(prefix='gs-part-test-') as tmp, patch.dict(os.environ, {'GENSTUDIO_JOB_HOME':tmp,'GENSTUDIO_PROJECTS_DIR':'','GENSTUDIO_PROJECTS_REMOTE':'','GENSTUDIO_ENV_REMOTE':''}):
-            p=Path(pr.prepare({'kind':'video','id':str(uuid.uuid4()),'brief':'Synthetic part selection regression','genre':'shorts-kinetic','aspect':'9:16','durationSeconds':2,'voice':False})['workspace'])
+            p=Path(pr.prepare({'kind':'video','id':str(uuid.uuid4()),'creative_protocol':True,'brief':'Synthetic part selection regression','genre':'shorts-kinetic','aspect':'9:16','durationSeconds':2,'voice':False})['workspace'])
             pr.run(['ffmpeg','-v','error','-y','-f','lavfi','-i','color=c=red:s=270x480:r=30:d=1','-c:v','libx264','-threads','1','-pix_fmt','yuv420p',p/'scenes'/'source.mp4'])
             q={'id':'visual-a','operation':'render','feature':'clip','source':'scenes/source.mp4','output':'scenes/normalized.mp4','duration':1}
             part=wu.prepare(p,q);self.assertEqual(part['selected']['id'],'clip');self.assertIn('Skill: footage',part['context']['text'])
             rec=wu.execute(p,q);self.assertEqual(rec['sha256'],pr.sha(rec['output']));self.assertTrue(wu.execute(p,q)['cached']);self.assertTrue(wu.execute(p,{**q,'id':'visual-b'})['cached'])
             meta=pr.probe(rec['output']);self.assertEqual((meta['streams'][0]['width'],meta['streams'][0]['height']),(1080,1920))
+            pr.write_json(p/'scenes'/'manifest.json',[{'file':'scenes/source.mp4'}])
+            with self.assertRaisesRegex(pr.JobError, 'Kurgu girdisi'):
+                pr.assemble(p,'scenes/manifest.json',None)
+            pr.write_json(p/'scenes'/'manifest.json',[{'file':'scenes/normalized.mp4'}]*2)
+            assembled=pr.assemble(p,'scenes/manifest.json',None)
+            self.assertTrue(assembled['ok'])
+            self.assertTrue(pr.finish(p,'exports/final.mp4')['passed'])
+            (p/'scenes'/'manifest.json').write_text('[]')
+            with self.assertRaisesRegex(pr.JobError, 'girdileri değişti'):
+                pr.finish(p,'exports/final.mp4')
             pr.write_json(p/'script'/'words.json',{'words':[{'word':'Test','start':0.1,'end':0.6}]})
             q2={'id':'captions','operation':'subtitles','source':'script/words.json','output':'scenes/text.ass'}
             part=wu.prepare(p,q2);self.assertEqual(part['selected']['id'],'captions');self.assertIn('Skill: subtitles',part['context']['text'])

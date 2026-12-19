@@ -98,6 +98,8 @@ function invariant(active){
 function protectedRelative(p,rel){
   if(!p?.native_host||typeof rel!=="string")return false;
   const key=rel.replace(/\\/g,"/").toLowerCase();
+  if(p.creativeProtocol && (/^script\/(?!material\.md$)/.test(key) ||
+      /^(?:scenes|build)\/.*\.(?:html?|js|jsx|tsx|mjs)$/.test(key) || /draft.*\.(?:txt|md)$/.test(key)))return true;
   return key==="job.json"||key==="brief.md"||key==="cost_ledger.jsonl"||
     key==="plan.json"&&p.workflow===2||
     /^(?:parts\/\.(?:receipts|decisions))(?:\/|$)/.test(key)||

@@ -116,6 +116,21 @@ function prompt(active){
 }
 function observe(active,event,success){
   if(!active?.production||!success)return active;
+  // A new verified output opens a new recovery step. Repeated status
+  // messages and duplicate cached output never replenish the retry budget.
+  const produced=event.tool_response??event.tool_output;
+  const command=String(event.tool_input?.command??event.tool_input?.CommandLine??"");
+  if(active.production.workflow===2 && /production_run\.py["']?\s+(execute|assemble|voice)\s/.test(command)){
+    try{
+      const rec=JSON.parse(typeof produced==="string"?produced:produced?.stdout);
+      const file=path.resolve(active.production.workspace,rec.output??rec.video??rec.audio);
+      const rel=path.relative(active.production.workspace,fs.realpathSync(file));
+      if(rec.ok && !rec.cached && !rel.startsWith("..") && !path.isAbsolute(rel) &&
+         !(active.progressDigests??[]).includes(rec.sha256) &&
+         crypto.createHash("sha256").update(fs.readFileSync(file)).digest("hex")===rec.sha256)
+        active={...active,progressDigests:[...(active.progressDigests??[]),rec.sha256],stopAttempts:0,lastStopIssues:null,completionRejected:false};
+    }catch{} // Unverified results do not count as progress.
+  }
   const observed=active.production.workflow===2?active.production:phaseContract.observe(active.production,event);
   if(observed!==active.production)active={...active,production:observed};
   const p=active.production;

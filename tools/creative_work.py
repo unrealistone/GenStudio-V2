@@ -36,6 +36,8 @@ def source_files(project, job, phase):
     for key in dict.fromkeys((phase, "director")):
         entry = job.get("phase_contexts", {}).get(key)
         if entry:
+            if entry.get("missing"):
+                fail("Eksik uzmanlık kaynağı: " + ", ".join(entry["missing"]))
             rels.append(entry["path"])
     sources = {}
     for rel in dict.fromkeys(rels):
@@ -189,6 +191,13 @@ def prepare(project, request):
                 fail("Karar dayanağı gerçek görev bağlamında bulunamadı.")
         bound = set()
         selected = recipe(p, option, anchors, bound)
+        if j.get("workflow") == 2:
+            item = selected.get("artifact")
+            if item and item["format"] == "story" and phase != "script":
+                fail("Metin yalnız script uzmanlığı ile oluşturulur.")
+            if item and item["format"] == "text":
+                if phase != "visual" or not re.fullmatch(r"(?:scenes|build)/[a-zA-Z0-9_/-]+\.(?:html|json)", item["path"]):
+                    fail("Yaratıcı sahne yalnız visual bağlamında ve sahne klasöründe oluşturulur.")
         # In current workflows, an attached quote alone cannot satisfy the
         # specialist/factual input requirement. The compiled value must be
         # an actual output segment or supported parameter.
@@ -200,6 +209,9 @@ def prepare(project, request):
             used = {anchors[i]["source"] for i in bound}
             if not required_sources <= used:
                 fail("İlgili dayanak gerçek üretim girdisine bağlanmalı: " + ", ".join(sorted(required_sources - used)))
+            if required:
+                from input_contract import check_basis
+                check_basis(required, sources[required["path"]]["text"], anchors, bound)
         selected["basis"] = anchors
         compiled.append(selected)
     if len({o["id"] for o in compiled}) != len(compiled):
@@ -267,6 +279,11 @@ def execute(project, request):
             # of the writer itself. A rejected candidate never becomes the
             # current story, and cannot reach narration or rendering.
             accepted = None
+            if j.get("workflow") == 2:
+                from input_contract import check_story, check_facts
+                check_story(j["phase_contexts"]["script"], text)
+                if j.get("news"):
+                    check_facts(text, read_json(p / "claims.json"))
             if j.get("workflow") == 2 and j.get("news"):
                 from script_check import evaluate_story, record_result
                 accepted = evaluate_story(str(p), text, j)

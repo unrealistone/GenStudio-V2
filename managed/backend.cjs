@@ -64,6 +64,8 @@ function createBackend(){
   check(!closed&&active&&project,"No active managed task");
   const current=readJson(path.join(project,"job.json"));
   check(current.id===active.production.id&&current.workspace===project&&current.brief===active.request.text,"Prepared task changed");
+  for(const key of ["phase_contexts","context_files","workflow","missing_context","managed_host","native_host","brain"])
+   check(JSON.stringify(current[key])===JSON.stringify(jobRecord[key]),"Production context changed: "+key);
   for(const key of ["kind","brand","channel","genre","aspect","durationSeconds","news","voice","clone","gemini","creative_protocol"])check(current[key]===jobRecord[key],"Task scope changed: "+key);
  }
  function callPart(command,request){

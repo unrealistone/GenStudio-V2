@@ -10,6 +10,8 @@
 
 ## Mevcut yürütücü üzerinden kullanım
 
+Her ilgili SKILL.md gövdesinden en az 12 karakterlik gerçek bir alıntıyı aynı bağlam yolundan ayrı bir basis öğesi olarak al. Başlık ve YAML geçmez. Her birini gerçek segment veya parametreye from_basis ile bağla. Haber anlatımının her cümlesini iki farklı alan adından okunmuş gerçek alıntılarla claims.json içinde birebir temellendir. Araştırma verisini script/material.md içinde, işlem taleplerini parts/ altında tut. Üretim dosyalarını yalnız ortak yürütücü oluştursun.
+
 1. Görevin otomatik bağlamını ve araştırma malzemesini kullan. Bir parçanın bağlamını tekrar gerektiğinde `production_run.py part --project <klasör> --request <json>` üzerinden `{"operation":"creative","phase":"script","context_only":true}` ile al.
 2. Önemli yaratıcı kararı alırken gerçek alternatifleri üret. Metin skill'inin haber açılarında üç somut açılış, mevcut örneklerle ve haber malzemesiyle karşılaştırılır. Diğer yaratıcı parçalarda sayı, biçim ve yöntem işe bağlıdır. Seçilen açılış, sahne kodu veya araç girdisi gerçekten kullanılmalıdır.
 3. Aynı `part` komutuna aşağıdaki tipte proje içi karar dosyası ver. Kaynak alıntısı gerçek dönen bağlamdan alınır, uydurulmaz. Örnek alan yapısıdır; konu ve üslup kalıbı değildir.

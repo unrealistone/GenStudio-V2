@@ -24,7 +24,7 @@ function evaluate(event, state, policy, platform, options={}) {
       const missing=production.finishIssues(state.active);
       event={...event,delivery_attempt:missing.length===0,completion_issues:missing};
     }else{
-      if(script&&completed&&!incomplete)issues.push(...production.finishIssues(state.active));
+      if(script&&(completed||state.active.production.workflow===2))issues.push(...production.finishIssues(state.active));
       if(delivery&&state.active.production?.workflow!==2)issues.push(...nativeEvidence.completionIssues(state.active,msg,event.cwd??options.repoRoot));
       if(msg&&["claude","codex"].includes(platform)&&!event.stop_hook_active&&!/(?:^|\n)Görev durumu:[^\n]*\s*$/i.test(msg))issues.push("Görev durumunu açıkça belirt; tamamlanmamış işi bitmiş gösterme.");
       event={...event,delivery_attempt:event.delivery_attempt===true||delivery||completed,completion_issues:issues};
