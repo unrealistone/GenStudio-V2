@@ -256,6 +256,8 @@ def execute(project, request, *, _compiled=False):
             argv=['ffmpeg','-v','error','-y','-i',source,'-t',str(d),'-vf',f'scale={w}:{h}:force_original_aspect_ratio=decrease,pad={w}:{h}:(ow-iw)/2:(oh-ih)/2,setsar=1,fps={fr}', '-an','-c:v','libx264','-pix_fmt','yuv420p','-crf','18','-threads','2',output]
         else:
             argv=['node',tool_path(tool),'--html',source,'--out',output,'--duration',str(d),'--fps',str(fr),'--width',str(w),'--height',str(h)]
+            if j.get("managed_host") and chosen["id"] == "web-page":
+                argv.extend(["--mount", str(p / "assets")])
     elif op=='subtitles':
         output=dst()
         if aspect not in ('9:16','16:9'): error('Mevcut altyazı aracı bu oranı desteklemiyor.')

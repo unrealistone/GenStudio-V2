@@ -92,13 +92,17 @@ function createBackend(){
   if(r.operation==="finish")check(!r.html,"Unsafe duplicate HTML validation unavailable");
   if(r.operation==="voice"&&jobRecord.kind==="video")check(!r.source,"Video uses the actual compiled story");
  }
+ function syncArtifact(rel){
+  if(!jobRecord.drive)return {driveVerified:false};
+  return invokePython(["--project",project,"--file",rel],{script:path.join(ROOT,"tools","managed_storage.py"),workspace:project,timeout:660000});
+ }
  function registerMedia(r){
   const dir=inside(project,r.output,false);
   const file=path.join(dir,r.feature==="image"?"manifest.json":"footage_manifest.json");
   check(fs.existsSync(file),"Actual source manifest not found");
   const data=readJson(file),items=Array.isArray(data)?data:(data.accepted??data.assets??[]);
   const recFile=path.join(project,"assets","sources.json");
-  const prev=fs.existsSync(recFile)?readJson(recFile):[];
+  const prev=fs.existsSync(recFile)?readJson(recFile):[];const accepted=[];
   for(const item of items){
    const name=item.local_file??item.file??item.filename??item.path;
    const url=item.page_url??item.source_url??item.url??item.page;
@@ -107,9 +111,10 @@ function createBackend(){
    if(!fs.existsSync(asset)||!fs.statSync(asset).isFile())continue;
    const relative=path.relative(project,asset).split(path.sep).join("/");
    const rec={file:relative,url,license:item.license,kind:r.feature,sha256:sha(asset)};
-   if(!prev.some(x=>x.file===relative))prev.push(rec);
+   accepted.push(rec);if(!prev.some(x=>x.file===relative))prev.push(rec);
   }
   writeJson(recFile,prev);
+  check(accepted.length>0,"No actual usable licensed media found");return accepted;
  }
  return {
   async research(args){
@@ -120,7 +125,7 @@ function createBackend(){
    return result;
   },
   async material({claims,material}){
-   assertJob();check(jobRecord.news,"No news research in task");check(typeof material==="string"&&Array.isArray(claims)&&claims.length>0,"Actual factual material required");
+   assertJob();check(["script","video"].includes(jobRecord.kind),"No factual composition in task");check(typeof material==="string"&&Array.isArray(claims)&&claims.length>0,"Actual factual material required");
    const verified=claims.map(c=>{
     check(typeof c.text==="string"&&c.text.trim()&&Array.isArray(c.sources)&&c.sources.length>=2,"Claims require real independent sources");
     const evidence=c.sources.map(s=>{
@@ -223,8 +228,10 @@ function createBackend(){
    if(request.operation==="finish")check(!request.html,"Final video validation uses the isolated renderer's actual artifact, not a second unisolated page load");
    // The existing bridge/voice pipeline preserves raw audio and avoids
    // repeat paid requests. A pending MCP-only bridge is NOT a completed job.
+   const prepared=callPart("part",request);
+   check(prepared.ok===true,"No compatible registered operation");
    const result=callPart("execute",request);
-   if(result.ok&&!result.pending&&request.operation==="media")registerMedia(request);
+   if(result.ok&&!result.pending&&request.operation==="media")result.assets=registerMedia(request);
    return result;
   },
   async status(){if(active?.production?.kind==="research")return {ok:true,sources:sources.size};assertJob();return invoke(["status","--project",project],{timeout:30000})},
@@ -236,20 +243,22 @@ function createBackend(){
     check(status.storyCurrent===true,"Script was not compiled from the selected decision");
     const file=inside(project,"01_story_radio.json"),text=readJson(file).radio_cut_text;
     check(typeof text==="string"&&text.trim(),"No produced script");
-    return {ok:true,kind,path:file,text,sha256:sha(file)};
+    return {ok:true,kind,path:file,text,sha256:sha(file),...syncArtifact("01_story_radio.json")};
    }
    if(kind==="audio"){
     check(status.audioCurrent===true,"Actual audio not produced");
     const file=inside(project,"audio/master_48k.wav");
     const record=readJson(inside(project,"audio/word_integrity.json"));
     check(record.complete===true&&record.master_sha256===sha(file),"Actual spoken-word alignment missing");
-    return {ok:true,kind,path:file,sha256:sha(file),spokenWordAlignment:true,unverified:["Natural delivery and every phoneme are not proven by automatic word recognition."]};
+    return {ok:true,kind,path:file,sha256:sha(file),...syncArtifact("audio/master_48k.wav"),spokenWordAlignment:true,unverified:["Natural delivery and every phoneme are not proven by automatic word recognition."]};
    }
    if(kind==="video"){
     const receipt=readJson(inside(project,"critic/job_delivery.json")),file=inside(project,receipt.video);
     check(receipt.id===jobRecord.id&&receipt.passed===true&&receipt.sha256===sha(file),"Actual video verification missing");
-    check(!jobRecord.drive||receipt.driveVerified===true,"Drive read-back not verified");
-    return {ok:true,kind,path:file,sha256:sha(file),driveVerified:receipt.driveVerified};
+    const synced=jobRecord.drive&&!receipt.driveVerified?syncArtifact(receipt.video):{driveVerified:receipt.driveVerified};
+    check(!jobRecord.drive||synced.driveVerified===true,"Drive read-back not verified");
+    if(synced.driveVerified&&!receipt.driveVerified)writeJson(inside(project,"critic/job_delivery.json"),{...receipt,driveVerified:true});
+    return {ok:true,kind,path:file,sha256:sha(file),...synced};
    }
    throw Error("Unsupported delivery");
   },

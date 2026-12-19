@@ -80,7 +80,7 @@ function buildAntigravity(cwd,env){
   const s=json(file);
   assert(!s.modelProvider&&!(s.useG1Credits===true||s.useG1Credits==="on"),"Antigravity native subscription-only mode is not confirmed");
  }
- processResult("agy",["auth","--status"],cwd,env);
+ processResult("agy",["login","--status"],cwd,env);
  const agentName="genstudio-"+crypto.randomBytes(6).toString("hex");
  const dir=path.join(cwd,".agents","agents");fs.mkdirSync(dir,{recursive:true});
  let conversation=null;

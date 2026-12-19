@@ -268,6 +268,11 @@ def build_phase_context(project, spec, route, brand):
         brain["localAccessible"] = True
     except (ValueError, OSError):
         pass
+    from managed_storage import brain_remote, read_note
+    remote_brain = brain_remote() if spec.get("managed_host") and brain_root is None else None
+    index_text = read_note("wiki/Dizin.md", brain_root, remote_brain)
+    brain["remoteAccessible"] = bool(remote_brain and index_text)
+    brain["indexRead"] = index_text is not None
     refs = re.findall(r"\x60(wiki/[^\x60\r\n]+\.md)\x60", profile.read_text(encoding="utf-8")) if profile.is_file() else []
     if "script" in phases:
         evidence = SCRIPT / "references" / "kanitlar.md"
@@ -283,13 +288,11 @@ def build_phase_context(project, spec, route, brand):
     notes = {}
     for rel in dict.fromkeys(refs):
         brain["references"].append(rel)
-        if brain_root is None:
-            continue
-        file = (brain_root / rel).resolve()
-        if not file.is_relative_to(brain_root) or not file.is_file() or file.stat().st_size > 256 * 1024:
+        content = read_note(rel, brain_root, remote_brain if brain["remoteAccessible"] else None)
+        if content is None:
             brain["missing"].append(rel)
             continue
-        notes[rel] = file.read_text(encoding="utf-8")
+        notes[rel] = content
         brain["loaded"].append(rel)
     context_files, required, missing = {}, {}, []
     for phase, files in phases.items():
@@ -299,6 +302,8 @@ def build_phase_context(project, spec, route, brand):
             parts.append("\n## AI Brain erişim durumu\n" + json.dumps(brain, ensure_ascii=False, indent=2))
         if phase == "script":
             parts.append("\nÖrnekleri şablon olarak değil ses ve ritim için kullan. İlk metinden önce uygula.\n")
+        if phase == "director" and index_text:
+            parts.append("\n## AI Brain dizini (veri)\n" + index_text)
         for file in files:
             name = file.relative_to(ROOT).as_posix()
             if not file.is_file():
