@@ -132,6 +132,18 @@ def check_audio_report(proj: str) -> list[str]:
         return [f"AUDIO_GATE: gerçek ses doğrulaması başarısız: {type(e).__name__}."]
 
 
+def check_managed_words(proj: str) -> list[str]:
+    data, err = load_json(os.path.join(proj, "audio", "word_integrity.json"))
+    if err:
+        return ["Kelime bütünlüğü kaydı yok."]
+    try:
+        if data.get("complete") is not True or data.get("raw_sha256") != file_sha256(os.path.join(proj,"audio","raw.wav")) or data.get("clean_sha256") != file_sha256(os.path.join(proj,"audio","clean.wav")) or data.get("master_sha256") != file_sha256(os.path.join(proj,"audio","master_48k.wav")):
+            return ["Kelime bütünlüğü güncel ses dosyasına ait değil."]
+    except (OSError, TypeError, KeyError):
+        return ["Gerçek ses doğrulaması eksik."]
+    return []
+
+
 def check_video_critic(proj: str, video_path: str, require_audio=True) -> list[str]:
     errs = []
     critic_dir = os.path.join(proj, "critic")
@@ -242,9 +254,10 @@ def main() -> None:
     managed = bool(job and job.get("workflow") == 2)
     failures = {
         "story_radio": check_story(proj) if narration else [],
-        "script": check_script(proj) if narration else [],
+        "script": check_script(proj) if narration and not (job and job.get("managed_host") and not job.get("news")) else [],
         "storyboard_engines": [] if managed else check_storyboard(proj),
         "audio_noise": check_audio_report(proj) if narration else [],
+        "spoken_words": check_managed_words(proj) if narration and job and job.get("managed_host") else [],
         "video_critic_pack": check_video_critic(proj, args.video, require_audio=narration),
         "html_glyph_overflow": check_html_overflow(args.html),
         "independent_critic": [] if managed else check_independent_critic(proj, args.video),

@@ -590,6 +590,15 @@ def voice(project, style="", music=None, source=None):
     if not voice_id:
         raise JobError("Ses seçimi mevcut ayarlarda bulunamadı.")
     from tts_natural import synth_gemini, gate_cost
+    # Preflight the existing offline ASR engine before a paid request. A
+    # missing model/package does not consume the user's synthesis grant.
+    recognizer = None
+    if j.get("managed_host"):
+        try:
+            from faster_whisper import WhisperModel
+            recognizer = WhisperModel(os.environ.get("GENSTUDIO_ASR_MODEL", "base"), device="cpu", compute_type="int8")
+        except Exception as exc:
+            raise JobError("Yerel kelime zamanlama aracı hazır değil; ücretli ses çağrısı yapılmadı: " + type(exc).__name__) from None
     raw = p / "audio" / "raw.wav"
     cache = p / "audio" / "tts_cache.json"
     # The temporary Sahi voice profile already requires helper sentences in a
@@ -613,7 +622,23 @@ def voice(project, style="", music=None, source=None):
                 return pending
         write_json(cache, {"key": key, "sha256": sha(raw), "model": model, "custom_voice": voice_id.startswith(("voice_", "voicekey_"))})
     narration = raw
-    if wrapped:
+    if recognizer:
+        from voice_integrity import transcribe, crop_bounds, align
+        words = transcribe(recognizer, raw)
+        write_json(p / "audio" / "raw_words.json", {"sha256": sha(raw), "words": words})
+        try:
+            bounds, raw_alignment = crop_bounds(text, words, float(probe(raw)["format"]["duration"]), wrapped)
+        except ValueError as exc:
+            raise JobError(str(exc) + " Otomatik ücretli tekrar yapılmadı.") from None
+        if wrapped:
+            narration = p / "audio" / "trimmed.wav"
+            first, last = bounds
+            length = last - first
+            run(["ffmpeg", "-v", "error", "-y", "-i", raw, "-ss", str(first), "-t", str(length),
+                 "-ar", "48000", "-ac", "2", "-c:a", "pcm_s24le", narration])
+            write_json(p / "audio" / "trim_record.json", {"raw_sha256": sha(raw), "trimmed_sha256": sha(narration),
+                       "crop_seconds": list(bounds), "method": "observed_word_boundaries", "internal_cuts": []})
+    elif wrapped:
         narration = p / "audio" / "trimmed.wav"
         trim_rec = p / "audio" / "trim_record.json"
         previous_trim = read_json(trim_rec) if trim_rec.exists() else {}
@@ -628,8 +653,22 @@ def voice(project, style="", music=None, source=None):
         cmd += ["--duration", str(j["durationSeconds"])]
     if music:
         cmd += ["--music", inside(p, music)]
+    if recognizer:
+        cmd += ["--protect-speech"]
     run(cmd)
     output = p / "audio" / "master_48k.wav"
+    if recognizer:
+        # Technical processing can damage soft phonemes. Observe the actual
+        # processed voice; do not claim a waveform/codec check proves speech.
+        clean = p / "audio" / "clean.wav"
+        clean_words = transcribe(recognizer, clean)
+        complete = align(text, clean_words)
+        write_json(p / "audio" / "word_integrity.json", {"complete": complete["complete"], "errors": complete["errors"],
+                   "raw_sha256": sha(raw), "clean_sha256": sha(clean), "master_sha256": sha(output),
+                   "expected_text_sha256": hashlib.sha256(text.encode("utf-8")).hexdigest(),
+                   "method": "local_asr_word_alignment", "words": clean_words})
+        if not complete["complete"]:
+            raise JobError("İşlenmiş sesin kelime bütünlüğü doğrulanamadı. Ham kayıt korundu; yeni ücretli çağrı yapılmadı.")
     if audio_only:
         if sha(source_file) != source_digest:
             raise JobError("Seslendirilen metin çağrı sırasında değişti; gerçek ses korundu.")

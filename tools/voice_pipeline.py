@@ -80,6 +80,7 @@ def file_hash(path):
 def main() -> None:
     p = argparse.ArgumentParser(description="GenStudio adaptive voice denoise & master pipeline.")
     p.add_argument("--raw", required=True, help="Trimmed raw voice WAV")
+    p.add_argument("--protect-speech", action="store_true", help="Preserve quiet phonemes; no hard speech gate")
     p.add_argument("--out", required=True, help="Cleaned 48kHz stereo voice WAV output")
     p.add_argument("--target-voice-lufs", type=float, default=-15.0)
     p.add_argument("--max-noise-db", type=float, default=-80.0, help="Hard fail if p10 noise floor > this dB")
@@ -113,8 +114,7 @@ def main() -> None:
         chain = (
             f"volume={pre_gain}dB,"
             "highpass=f=85,lowpass=f=11200,"
-            f"afftdn=nr=24:nf={nf}:tn=1,"
-            f"agate=threshold={gate_th}dB:ratio=4.5:attack=5:release=140:range=0.015,"
+            + ("afftdn=nr=6:nf=-45:tn=1," if args.protect_speech else f"afftdn=nr=24:nf={nf}:tn=1,agate=threshold={gate_th}dB:ratio=4.5:attack=5:release=140:range=0.015,") +
             "equalizer=f=240:t=q:w=1.2:g=-1.5,"
             "equalizer=f=3000:t=q:w=1.4:g=1.2,"
             "acompressor=threshold=-20dB:ratio=2.2:attack=12:release=140:makeup=1.0,"

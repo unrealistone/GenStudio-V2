@@ -100,7 +100,7 @@ function createBackend(){
   const recFile=path.join(project,"assets","sources.json");
   const prev=fs.existsSync(recFile)?readJson(recFile):[];
   for(const item of items){
-   const name=item.file??item.filename??item.path;
+   const name=item.local_file??item.file??item.filename??item.path;
    const url=item.page_url??item.source_url??item.url??item.page;
    if(typeof name!=="string"||typeof url!=="string"||!/^https?:\/\//.test(url)||!item.license)continue;
    const asset=path.resolve(dir,path.basename(name));
@@ -241,7 +241,9 @@ function createBackend(){
    if(kind==="audio"){
     check(status.audioCurrent===true,"Actual audio not produced");
     const file=inside(project,"audio/master_48k.wav");
-    return {ok:true,kind,path:file,sha256:sha(file),unverified:["Spoken-word completeness and natural delivery have not yet been verified by this adapter."]};
+    const record=readJson(inside(project,"audio/word_integrity.json"));
+    check(record.complete===true&&record.master_sha256===sha(file),"Actual spoken-word alignment missing");
+    return {ok:true,kind,path:file,sha256:sha(file),spokenWordAlignment:true,unverified:["Natural delivery and every phoneme are not proven by automatic word recognition."]};
    }
    if(kind==="video"){
     const receipt=readJson(inside(project,"critic/job_delivery.json")),file=inside(project,receipt.video);
