@@ -154,7 +154,7 @@ function unsafeDestination(value,ctx,checks){
   if(!v)return false;
   if(v.includes("@ENV:")||(!checks.rooted&&/(?:^|\/)\.\.(?:\/|$)/.test(v)))return true;
   const full=normalizePath(v,ctx.cwd);
-  return full.includes("@ENV:")||(!checks.rooted&&/(?:^|\/)\.\.(?:\/|$)/.test(full))||(checks.rooted&&checks.unresolved(full))||checks.protected(full)||checks.persistent(full);
+  return checks.repoWrite?.(full)||full.includes("@ENV:")||(!checks.rooted&&/(?:^|\/)\.\.(?:\/|$)/.test(full))||(checks.rooted&&checks.unresolved(full))||checks.protected(full)||checks.persistent(full);
 }
 function sensitiveOperand(value,ctx,checks){
   const v=slash(value);

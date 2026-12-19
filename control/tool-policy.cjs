@@ -145,7 +145,7 @@ function evaluateTool(event, state, policy, platform, options={}) {
     const pushForm=/^\s*git\s+push\s+(?:(?:-u|--set-upstream)\s+)?origin\s+([A-Za-z0-9._\/-]+|HEAD:main)\s*$/.exec(String(command??""));
     const pushOk=!!pushForm&&!!targets?.isRoot(cwd)&&typeof options.workBranch==="string"&&!!options.workBranch&&(pushForm[1]===options.workBranch||pushForm[1]==="main"||pushForm[1]==="HEAD:main");
     if(pushOk&&!repoGranted)return {...ask(GRANT_REASON+" Şu an: repo push ("+pushForm[1]+").","special"),grantable:true};
-    const found = pushOk?null:explicitShellViolation(command, scopes, policy, name, cwd, options.environment,targets,options.verifyReadOnlyScript,options.repoEntryExists,options.repoEntryIgnored);
+    const found = pushOk?null:explicitShellViolation(command, scopes, policy, name, cwd, options.environment,targets,options.verifyReadOnlyScript,options.repoEntryExists,options.repoEntryIgnored,options.runtime===true&&!repoGranted);
     const violation = found?.kind==="repo-entry"&&repoGranted?null:found; // repo add/delete/move is inside the task's repo grant
     if (violation?.kind === "protected-repo-entry") return deny(violation.message);
     if (violation?.kind === "repo-entry") return {...ask(GRANT_REASON+" Şu an: "+violation.message,"special"), repoEntryChange:true, grantable:true};
@@ -163,6 +163,7 @@ function evaluateTool(event, state, policy, platform, options={}) {
       // Kural/denetim/maliyet kilidi: bu dosyalara yalnız kullanıcı bu görevde kendi komutuyla (-repo) kapıyı açtıysa dokunulur.
       // Hibe ya da yeni dosya ekleme yolundan ÖNCE denetlenir; hibe bu kilidi açmaz.
       if(paths.some(p=>targets.internal(p)))return deny("GenStudio ve Git iç durumuna doğrudan yazma yasak.");
+      if(options.runtime===true&&!repoGranted&&paths.some(p=>targets.inRepo(p)&&!targets.paths(p,undefined,false).every(candidate=>options.repoEntryIgnored?.(candidate)===true)))return deny("bu çağrı yapılmadı. Repo yazımı için oturumda açık -repo yetkisi yok.");
       if (!sensitiveRepoGranted && paths.some(p => targets.inRepo(p)&&(controlSensitive(p,targets)||targets.protected(p)||targets.persistent(p))))
         return deny("bu çağrı yapılmadı. Kural, denetim, maliyet veya kalıcı bilgi dosyası: bu oturumda açık repo izni yok.");
       const entries = name === "apply_patch" ? patchPaths(input) : [];

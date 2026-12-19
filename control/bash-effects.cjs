@@ -218,7 +218,7 @@ function inspectBash(s,checks,cwd="",environment={}){
   if(current)vars.set("PWD",current);
   const full=p=>/^(?:[a-z]:\/|\/|~(?:\/|$))/i.test(slash(p))?slash(p):current?current+"/"+slash(p):slash(p);
   const sensitive=p=>checks.protected(full(p))||checks.persistent(full(p));
-  const dest=p=>sensitive(p)||(checks.rooted&&checks.rootTarget(full(p)))||(!checks.rooted&&/(?:^|\/)\.\.(?:\/|$)/.test(slash(p)))||(checks.rooted&&checks.unresolved(full(p)));
+  const dest=p=>checks.repoWrite?.(full(p))||sensitive(p)||(checks.rooted&&checks.rootTarget(full(p)))||(!checks.rooted&&/(?:^|\/)\.\.(?:\/|$)/.test(slash(p)))||(checks.rooted&&checks.unresolved(full(p)));
   const unresolved=v=>v.missing||/[?*[\]]/.test(v.value);
   function command(items){
     let words=[];

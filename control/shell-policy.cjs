@@ -201,7 +201,7 @@ function optionRole(flag){
   return "other";
 }
 const isWriteOption=flag=>optionRole(flag)==="write";
-function explicitShellViolation(command, scopes, policy, shellName, cwd, environment, targets, verifyReadOnlyScript, repoEntryExists, repoEntryIgnored) {
+function explicitShellViolation(command, scopes, policy, shellName, cwd, environment, targets, verifyReadOnlyScript, repoEntryExists, repoEntryIgnored, strictRepoWrites=false) {
   if (typeof command !== "string" || !command.trim()) return "Komut doğrulanamadı.";
   const ps = shellName === "PowerShell" ||
     /(?:^|[;\r\n])\s*(?:Set-Location|Get-ChildItem|Get-Content|Copy-Item|Set-Content|Add-Content|Out-File|New-Item|Remove-Item|Move-Item|Rename-Item|Test-Path|Select-String|Where-Object|ForEach-Object|Expand-Archive|Compress-Archive|Measure-Object|Resolve-Path)\b/i.test(command) ||
@@ -213,8 +213,11 @@ function explicitShellViolation(command, scopes, policy, shellName, cwd, environ
     // A command that modifies preload settings cannot inherit this contract.
     readOnlyScript:typeof verifyReadOnlyScript==="function"&&!/\bNODE_OPTIONS\b/i.test(command)?verifyReadOnlyScript:()=>false,
     rootTarget:p=>!!targets&&targets.isRoot(p),
+    repoWrite:p=>strictRepoWrites&&!!targets?.inRepo(p)&&!targets.paths(p,undefined,false).every(x=>repoEntryIgnored?.(x)===true),
     repoEntry:(p,operation)=>{
-      if(!targets?.inRepo(p)||typeof repoEntryExists!=="function")return null;
+      if(!targets?.inRepo(p))return null;
+      if(strictRepoWrites&&!targets.paths(p,undefined,false).every(x=>repoEntryIgnored?.(x)===true))return {kind:"repo-entry",message:"Repo yazımı için -repo gerekir: "+p};
+      if(typeof repoEntryExists!=="function")return null;
       if(targets.protected(p)||targets.persistent(p))return {kind:"protected-repo-entry",message:"bu çağrı yapılmadı. Korunan veya kalıcı repo hedefi açık izin olmadan değiştirilemez: "+p};
       if(operation==="add"&&normalRepoAddition(p,targets))return null;
       const candidates=targets.paths(p,undefined,false);

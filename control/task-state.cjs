@@ -184,7 +184,8 @@ function transition(event, state, policy, platform, now = Date.now()) {
     return allow(event.source === "compact"||childEvent ? state : empty, "rules");
   }
   if(childEvent&&["Stop","Interrupt","StopFailure","SessionEnd"].includes(type))return allow(state);
-  if (["SessionEnd", "Interrupt", "StopFailure"].includes(type)) return allow(empty);
+  if (type === "StopFailure") return allow(state);
+  if (["SessionEnd", "Interrupt"].includes(type)) return allow(empty);
   if (type === "ConfigChange") {
     // PreToolUse guards the actual edit. A reload notification for each open
     // session must not open a second dialog for the same on-disk change.
