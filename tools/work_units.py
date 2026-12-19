@@ -280,7 +280,9 @@ def execute(project, request, *, _compiled=False):
     elif op=='depth':
         output=dst(); argv=cmd(src(),output)
     elif op=='audio':
-        output=dst(); argv=cmd('--voice',src(),'--out',output,'--target-lufs','-14','--target-tp','-1.5')
+        from production_inputs import audio_settings
+        standard=audio_settings(ROOT)
+        output=dst(); argv=cmd('--voice',src(),'--out',output,'--target-lufs',standard['lufs'],'--target-tp',standard['peak'])
         if q.get('music'): argv+=['--music',src('music')]
     elif op=='timeline':
         output=dst(); argv=cmd(src(),output)

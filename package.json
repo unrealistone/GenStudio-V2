@@ -4,7 +4,7 @@
   "private": true,
   "description": "Device-independent, model-independent, AI video production system with optional native, CLI and MCP integrations.",
   "scripts": {
-    "test": "node control/sync-rules.cjs && node control/test.cjs && node control/request-contract-test.cjs && node control/learning-test.cjs && node control/runtime-test.cjs && node control/production-test.cjs && node control/creative-intent-test.cjs && python tools/creative_work_test.py && node control/paid-intent-test.cjs && npm run test:system-rules",
+    "test": "node control/sync-rules.cjs && node control/test.cjs && node control/request-contract-test.cjs && node control/learning-test.cjs && node control/runtime-test.cjs && node control/production-test.cjs && node control/creative-intent-test.cjs && python tools/creative_work_test.py && node control/paid-intent-test.cjs && npm run test:system-rules && npm run test:production-inputs",
     "test-learning": "node control/learning-test.cjs",
     "sync-rules": "node control/sync-rules.cjs",
     "check-env": "python tools/check_env.py",
@@ -16,7 +16,8 @@
     "test:approval": "node control/paid-intent-test.cjs && node control/creative-intent-test.cjs",
     "test:managed": "node managed/test.cjs && python tools/voice_integrity_test.py && node managed/decision-test.cjs",
     "managed": "node managed/run.cjs",
-    "test:system-rules": "node control/system-rules-test.cjs"
+    "test:system-rules": "node control/system-rules-test.cjs",
+    "test:production-inputs": "python tools/production_inputs_test.py"
   },
   "dependencies": {
     "d3": "^7.9.0",
