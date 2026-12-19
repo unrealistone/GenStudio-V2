@@ -6,7 +6,7 @@ const object=x=>x!==null&&typeof x==="object"&&!Array.isArray(x);
 const assert=(x,m)=>{if(!x)throw Error(m)};
 const str=x=>typeof x==="string"&&x.trim().length>0;
 const exact=(x,keys)=>object(x)&&Object.keys(x).every(k=>keys.includes(k));
-const KINDS=["script","audio","video"];
+const KINDS=["script","audio","video","research"];
 const jsonObject={type:"object"};
 const fn=(name,description,properties,required)=>({type:"function",name,description,inputSchema:{type:"object",properties,required,additionalProperties:false}});
 const tools=[
@@ -14,6 +14,10 @@ const tools=[
  fn("gs_context","Read the actual current specialist context for a work part before making its decision.",{phase:{type:"string",enum:["script","audio","visual","director","subtitles","quality"]}},["phase"]),
  fn("gs_compose","Execute an actual creative decision in one call: candidates with source anchors, selected recipe, and content for its variable segments. Existing creative_work.py compiles the selected recipe, not an unrelated draft. Use only the actual context/source bytes returned by GenStudio.",{decision:jsonObject,fills:jsonObject},["decision","fills"]),
  fn("gs_operate","Use an available registered production operation on the current job. Source and output paths are project-relative. No arbitrary shell, provider key or new paid service.",{request:jsonObject},["request"]),
+ fn("gs_research","Discover public news or read an exact public HTTPS source. Discovery results are not proof; read the primary and independent sources before use.",{operation:{type:"string",enum:["search","read"]},query:{type:"string"},days:{type:"integer"},url:{type:"string"}},["operation"]),
+ fn("gs_material","Bind factual claims to exact quotes from sources actually read by the host. The host builds the material/claims files; no fabricated source URLs or pass records.",{claims:{type:"array",items:jsonObject},material:{type:"string"}},["claims","material"]),
+ fn("gs_prepare_part","Get the actual selected compatible tool and its task-specific expertise before the creative or technical decision.",{request:jsonObject},["request"]),
+ fn("gs_research_result","Return the requested research result with citations to sources actually read.",{text:{type:"string"},urls:{type:"array",items:{type:"string"}}},["text","urls"]),
  fn("gs_status","Read the actual current production status.",{},[])
 ];
 function createTask({brief,authorized,scope,source,backend}){
@@ -53,11 +57,18 @@ function createTask({brief,authorized,scope,source,backend}){
    return result;
   }
   if(name==="gs_status"){assert(exact(args,[]),"Invalid status request");return backend.status();}
+  if(name==="gs_research"){assert(job.kind!=="audio","No research in narration-only task");return backend.research(clone(args));}
+  if(name==="gs_material"){assert(job.kind!=="audio","No research in narration-only task");return backend.material(clone(args));}
+  if(name==="gs_prepare_part"){assert(exact(args,["request"])&&object(args.request),"Invalid part request");return backend.preparePart(clone(args.request));}
+  if(name==="gs_research_result"){
+   assert(job.kind==="research","Only a research task returns research as its product");
+   const result=await backend.researchResult(clone(args));if(result.ok)finished={kind:"research"};return result;
+  }
   if(name==="gs_compose"){
    assert(exact(args,["decision","fills"])&&object(args.decision)&&object(args.fills),"Invalid decision");
    const d=clone(args.decision);
    assert(d.operation==="creative"&&str(d.id)&&contextPhases.has(d.phase),"Use actual specialist context first");
-   assert(job.kind!=="audio","Audio-only work preserves the selected source");
+   assert(job.kind==="script"||job.kind==="video","This task does not authorize creative file composition");
    assert(job.kind!=="script"||d.phase==="script","Only script work is authorized");
    assert(Array.isArray(d.candidates)&&d.candidates.length>0,"Real creative candidates required");
    if(job.kind==="script")for(const c of d.candidates){
@@ -74,7 +85,7 @@ function createTask({brief,authorized,scope,source,backend}){
    const r=clone(args.request);
    assert(r.operation!=="creative","Use the creative decision tool");
    assert(job.operations.some(o=>o.operation===r.operation&&o.available===true),"No registered compatible operation");
-   assert(job.kind!=="script","No media operation is authorized for a text-only task");
+   assert(job.kind==="audio"||job.kind==="video","No media operation is authorized for this task");
    if(job.kind==="audio")assert(r.operation==="voice","Only narration is authorized");
    if(r.operation==="voice"){
     assert(contextPhases.has("audio"),"Audio context required");

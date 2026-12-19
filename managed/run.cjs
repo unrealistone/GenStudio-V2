@@ -23,7 +23,7 @@ async function main(){
  const opts=parse(process.argv.slice(2));
  const brief=opts.brief;
  if(!contract.markers(brief).includes("-go")||contract.controlOnly(brief))throw Error("A real user task ending in -go is required");
- if(opts.kind&&!["script","audio","video"].includes(opts.kind))throw Error("Invalid deliverable");
+ if(opts.kind&&!["script","audio","video","research"].includes(opts.kind))throw Error("Invalid deliverable");
  const scope=production.describe(brief)??{};
  if(opts.kind&&scope.kind&&scope.kind!==opts.kind)throw Error("Conflicting deliverable");
  const source=opts.source?{text:fs.readFileSync(path.resolve(opts.source),"utf8")}:null;
@@ -32,7 +32,7 @@ async function main(){
  try{
   const task=createTask({brief,authorized:true,scope:{...scope,...(opts.kind?{kind:opts.kind}:{})},source,backend});
   const instructions=fs.readFileSync(path.join(ROOT,"RULES.md"),"utf8")+
-   "\nYou are a specialist in the managed runtime. The host already owns the actual user grant. Start with gs_begin using the requested deliverable, then use the real returned context and approved examples. The host composes the selected creative recipe using gs_compose (decision and actual fills in one call). No separate critic, duplicate draft, generic shell, or invented research. A narration-only task preserves the selected source and calls gs_operate with voice/style. Do not ask for duplicate consent. If a registered capability is unavailable, state the exact limitation; never pretend the product exists. The host, not your final message, returns the artifact.";
+   "\nYou are a specialist in the managed runtime. The host already owns the actual user grant. Start with gs_begin using the requested deliverable, then use the real returned context and approved examples. The host composes the selected creative recipe using gs_compose (decision and actual fills in one call). Use gs_research for discovery and actual source reading, gs_material to bind the exact observed quotes to claims before writing news, and gs_research_result for research-only products. Use gs_prepare_part for specialist tool context, gs_compose for scene HTML or scene manifest and real selected render operation, gs_operate for registered technical operations, then finish actual video. The managed HTML renderer permits only project scene/assets and vetted local libraries; no remote browser resources. No separate critic, duplicate draft, generic shell, or invented research. A narration-only task preserves the selected source and calls gs_operate with voice/style. Do not ask for duplicate consent. If a registered capability is unavailable, state the exact limitation; never pretend the product exists. The host, not your final message, returns the artifact.";
   const result=await runCodex({task,prompt:brief,instructions,cwd,model:opts.model});
   console.log(JSON.stringify(result,null,2));if(!result.ok)process.exitCode=1;
  }finally{backend.close();fs.rmSync(cwd,{recursive:true,force:true})}

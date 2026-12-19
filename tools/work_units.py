@@ -89,7 +89,7 @@ def select(request, *, candidates=None):
         if c['output'].startswith('.') and ofmt != c['output']:
             continue
         # Do not assume a GPU encoder works from an installed browser alone.
-        if c['id'] == 'web-canvas' and not c.get('encoder_verified'):
+        if c['id'] == 'web-canvas' and (os.environ.get('GENSTUDIO_MANAGED_WORKSPACE') or not c.get('encoder_verified')):
             continue
         found.append(c)
     if not found:

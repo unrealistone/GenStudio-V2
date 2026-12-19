@@ -82,9 +82,13 @@ async function main() {
   const repoRoot = path.resolve(scriptDir, "..");
   const htmlDir = path.dirname(htmlAbs);
   const htmlFile = path.basename(htmlAbs);
+  const managed = process.env.GENSTUDIO_MANAGED_WORKSPACE ? fs.realpathSync(process.env.GENSTUDIO_MANAGED_WORKSPACE) : null;
+  if(managed&&!fs.realpathSync(htmlAbs).startsWith(managed+path.sep))throw Error("Scene outside managed project");
+  const permittedExt=new Set([".html",".js",".mjs",".css",".json",".png",".jpg",".jpeg",".webp",".svg",".ttf",".woff",".woff2",".mp4",".webm",".wav",".mp3"]);
 
   const server = http.createServer((req, res) => {
-    const urlPath = decodeURIComponent((req.url || "/").split("?")[0]);
+    let urlPath;try{urlPath=decodeURIComponent((req.url||"/").split("?")[0]);}catch{res.writeHead(400);return res.end();}
+    if(managed&&(req.method!=="GET"||urlPath.includes("\\")||urlPath.split("/").some(x=>x===".."||x.startsWith(".")))){res.writeHead(403);return res.end();}
     let filePath;
     if (urlPath.startsWith("/_genstudio/")) {
       filePath = path.join(repoRoot, urlPath.slice("/_genstudio/".length));
@@ -92,6 +96,14 @@ async function main() {
       filePath = path.join(path.resolve(args.mount), urlPath.slice("/_media/".length));
     } else {
       filePath = path.join(htmlDir, urlPath.replace(/^\/+/, ""));
+    }
+    if(managed){
+      try{
+        const real=fs.realpathSync(filePath);
+        const roots=[path.join(managed,"scenes"),path.join(managed,"build"),path.join(managed,"assets"),path.join(repoRoot,"engine"),path.join(repoRoot,"node_modules","d3"),path.join(repoRoot,"node_modules","gsap"),path.join(repoRoot,"node_modules","roughjs")];
+        if(!roots.some(root=>real.startsWith(root+path.sep))||!permittedExt.has(path.extname(real).toLowerCase()))throw Error("outside");
+        filePath=real;
+      }catch{res.writeHead(403);return res.end();}
     }
     if (fs.existsSync(filePath) && fs.statSync(filePath).isFile()) {
       const ext = path.extname(filePath).toLowerCase();
@@ -111,9 +123,9 @@ async function main() {
   const browser = await chromium.launch({
     executablePath,
     headless: true,
+    chromiumSandbox: !!managed,
     args: [
-      "--no-sandbox",
-      "--disable-setuid-sandbox",
+      ...(!managed?["--no-sandbox","--disable-setuid-sandbox"]:[]),
       "--enable-webgl",
       "--ignore-gpu-blocklist",
       "--use-gl=angle",
@@ -122,10 +134,14 @@ async function main() {
     ],
   });
 
-  const page = await browser.newPage({
-    viewport: { width: args.width, height: args.height },
-    deviceScaleFactor: 1,
-  });
+  const context=await browser.newContext({viewport:{width:args.width,height:args.height},deviceScaleFactor:1,serviceWorkers:managed?"block":"allow"});
+  if(managed){
+    const origin="http://127.0.0.1:"+port;
+    await context.route("**/*",route=>{const url=new URL(route.request().url());return url.origin===origin?route.continue():route.abort();});
+    if(typeof context.routeWebSocket!=="function")throw Error("Managed renderer requires WebSocket interception");
+    await context.routeWebSocket("**/*",ws=>ws.close());
+  }
+  const page=await context.newPage();
 
   page.on("console", (msg) => {
     if (msg.type() === "error") console.error("[page error]", msg.text());

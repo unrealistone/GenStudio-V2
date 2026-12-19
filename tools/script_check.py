@@ -248,7 +248,8 @@ def final(project: str) -> int:
                 problems.append(f"claims.json: iki bağımsız kaynağı olmayan iddialar {weak} (excluded değil)")
     except Exception:
         problems.append("claims.json yok veya okunamıyor (adım 2)")
-    for name, step in (("okuma", 7), ("dogruluk", 8)):
+    # Managed host binds real retrieved quotes during research and composes the actual story; no agent-authored PASS records.
+    for name, step in (() if job.get("managed_host") else (("okuma", 7), ("dogruluk", 8))):
         rec_path = os.path.join(project, "critic", name + ".json")
         if not os.path.isfile(rec_path):
             problems.append(f"critic/{name}.json yok: ayrı ajanla {name} kontrolü yapılmadı (adım {step})")

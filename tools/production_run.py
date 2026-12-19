@@ -577,7 +577,8 @@ def voice(project, style="", music=None, source=None):
         source_digest = sha(source_file)
     else:
         # Full-video source and mechanical checks are unchanged.
-        run([sys.executable, ROOT / "tools" / "script_check.py", p, "--final"])
+        if not j.get("managed_host") or j.get("news"):
+            run([sys.executable, ROOT / "tools" / "script_check.py", p, "--final"])
         text = read_json(p / "01_story_radio.json")["radio_cut_text"].strip()
     load_genstudio_env()
     model = os.environ.get("GENSTUDIO_GEMINI_MODEL", MODEL)

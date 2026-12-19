@@ -10,11 +10,12 @@ const ROOT=path.resolve(__dirname,"..");
 const TOOL=path.join(ROOT,"tools","production_run.py");
 const sha=file=>crypto.createHash("sha256").update(fs.readFileSync(file)).digest("hex");
 const check=(v,m)=>{if(!v)throw Error(m)};
+const RESEARCH=path.join(__dirname,"research.py");
 const readJson=p=>JSON.parse(fs.readFileSync(p,"utf8"));
 const writeJson=(p,v)=>{const t=p+"."+crypto.randomUUID()+".tmp";try{fs.writeFileSync(t,JSON.stringify(v,null,2)+"\n",{flag:"wx",mode:0o600});fs.renameSync(t,p)}finally{fs.rmSync(t,{force:true})}};
-function invokePython(args,{input,timeout=1800000}={}){
+function invokePython(args,{input,timeout=1800000,script=TOOL,workspace}={}){
  for(const bin of process.platform==="win32"?["python","py"]:["python3","python"]){
-  const res=spawnSync(bin,[TOOL,...args],{cwd:ROOT,input:input===undefined?undefined:JSON.stringify(input),encoding:"utf8",timeout,windowsHide:true,maxBuffer:16*1024*1024});
+  const res=spawnSync(bin,[script,...args],{cwd:ROOT,env:{...process.env,...(workspace?{GENSTUDIO_MANAGED_WORKSPACE:workspace}:{})},input:input===undefined?undefined:JSON.stringify(input),encoding:"utf8",timeout,windowsHide:true,maxBuffer:16*1024*1024});
   if(res.error?.code==="ENOENT")continue;
   if(res.error)throw Error("Production runner unavailable: "+res.error.code);
   let result;try{result=JSON.parse(res.stdout)}catch{throw Error("Production runner returned no valid result")}
@@ -41,12 +42,15 @@ function safeArtifact(workspace,artifact,phase,job){
  if(artifact.format==="story"){
   check(phase==="script"&&artifact.path==="01_story_radio.json","Invalid script output");return;
  }
- // Executable scene authoring is deliberately not routed through an
- // unsandboxed renderer. It will need its own registered execution adapter.
- throw Error("This managed adapter has not verified a sandbox for generated scene code");
+ check(job.kind==="video"&&artifact.format==="text","Unsupported creative artifact");
+ const rel=artifact.path;
+ check(typeof rel==="string"&&(/^(scenes|build)\/[a-zA-Z0-9_/-]+\.html$/.test(rel)||/^scenes\/[a-zA-Z0-9_/-]+\.json$/.test(rel)),"Only scoped scene files or scene manifest may be authored");
+ inside(workspace,rel,false);
 }
 function createBackend(){
- let active=null,project=null,sessionFile=null,requestedSource=null,jobRecord=null,closed=false;
+ let active=null,project=null,sessionFile=null,requestedSource=null,jobRecord=null,closed=false,researchOutput=null;
+ const sources=new Map(),preparedParts=new Map();
+ let materialReady=false;
  const invoke=(args,opts)=>invokePython(args,opts);
  const contextFor=phase=>{
   const item=active?.production?.phaseContexts?.[phase];
@@ -69,30 +73,98 @@ function createBackend(){
   const folder=inside(project,"parts/managed-requests",false);fs.mkdirSync(folder,{recursive:true});
   const rel="parts/managed-requests/"+crypto.randomUUID()+".json";
   const f=inside(project,rel,false);
-  try{writeJson(f,request);return invoke([command,"--project",project,"--request",rel]);}
+  try{writeJson(f,request);return invoke([command,"--project",project,"--request",rel],{workspace:project});}
   finally{fs.rmSync(f,{force:true})}
  }
+ function validateOperation(r,existing){
+  check(r&&typeof r==="object"&&typeof r.id==="string"&&/^[a-zA-Z0-9_-]{1,80}$/.test(r.id),"Invalid work unit identifier");
+  const allowed=["media","render","subtitles","transcribe","cutout","depth","audio","voice","assemble","finish","timeline"];
+  check(allowed.includes(r.operation),"Unknown production operation");
+  check(jobRecord.kind==="video"||jobRecord.kind==="audio"&&r.operation==="voice","Operation outside task");
+  if(jobRecord.kind==="audio")check(Object.keys(r).every(k=>["id","operation","source","style"].includes(k)),"Unsupported voice field");
+  for(const k of ["source","audio","music","html"])if(r[k])inside(project,r[k],existing);
+  if(r.output){
+   check(/^(assets|scenes|audio|exports|build)\//.test(r.output)&&!/(?:^|\/)(?:job\.json|plan\.json|sources\.json|.*_context\.md|voice_delivery\.json|tts_cache\.json|voice_report\.json|bridge_tts_request\.json|bridge_tts_result\.json)$/.test(r.output),"Protected output");
+   inside(project,r.output,false);
+  }
+  if(r.operation==="media")check(typeof r.output==="string"&&r.output.startsWith("assets/"),"Media belongs under project assets");
+  if(r.operation==="render")check(typeof r.output==="string"&&r.output.startsWith("scenes/"),"Render belongs under project scenes");
+  if(r.operation==="finish")check(!r.html,"Unsafe duplicate HTML validation unavailable");
+  if(r.operation==="voice"&&jobRecord.kind==="video")check(!r.source,"Video uses the actual compiled story");
+ }
+ function registerMedia(r){
+  const dir=inside(project,r.output,false);
+  const file=path.join(dir,r.feature==="image"?"manifest.json":"footage_manifest.json");
+  check(fs.existsSync(file),"Actual source manifest not found");
+  const data=readJson(file),items=Array.isArray(data)?data:(data.accepted??data.assets??[]);
+  const recFile=path.join(project,"assets","sources.json");
+  const prev=fs.existsSync(recFile)?readJson(recFile):[];
+  for(const item of items){
+   const name=item.file??item.filename??item.path;
+   const url=item.page_url??item.source_url??item.url??item.page;
+   if(typeof name!=="string"||typeof url!=="string"||!/^https?:\/\//.test(url)||!item.license)continue;
+   const asset=path.resolve(dir,path.basename(name));
+   if(!fs.existsSync(asset)||!fs.statSync(asset).isFile())continue;
+   const relative=path.relative(project,asset).split(path.sep).join("/");
+   const rec={file:relative,url,license:item.license,kind:r.feature,sha256:sha(asset)};
+   if(!prev.some(x=>x.file===relative))prev.push(rec);
+  }
+  writeJson(recFile,prev);
+ }
  return {
+  async research(args){
+   check(active&&!closed&&active.production.kind!=="audio","No authorized research");
+   check(args.operation==="read"||args.operation==="search","Invalid research operation");
+   const result=invokePython([],{script:RESEARCH,input:args,timeout:120000});
+   if(result.ok&&args.operation==="read")sources.set(result.url,result.text);
+   return result;
+  },
+  async material({claims,material}){
+   assertJob();check(jobRecord.news,"No news research in task");check(typeof material==="string"&&Array.isArray(claims)&&claims.length>0,"Actual factual material required");
+   const verified=claims.map(c=>{
+    check(typeof c.text==="string"&&c.text.trim()&&Array.isArray(c.sources)&&c.sources.length>=2,"Claims require real independent sources");
+    const evidence=c.sources.map(s=>{
+     check(typeof s.quote==="string"&&s.quote.trim().length>=12&&sources.get(s.url)?.includes(s.quote),"Claim quote was not observed in this task");
+     return {url:s.url,quote:s.quote};
+    });
+    check(new Set(evidence.map(s=>new URL(s.url).hostname.replace(/^www\./,""))).size>=2,"Independent source hosts required");
+    return {text:c.text,sources:evidence,status:"observed"};
+   });
+   writeJson(path.join(project,"claims.json"),verified);
+   fs.writeFileSync(path.join(project,"script","material.md"),material+"\n\n## Gözlenen kaynak alıntıları\n"+verified.map(c=>c.text+"\n"+c.sources.map(s=>s.url+"\n"+s.quote).join("\n")).join("\n\n"),"utf8");
+   materialReady=true;
+   return {ok:true,claims:verified,source:"script/material.md",text:fs.readFileSync(path.join(project,"script","material.md"),"utf8")};
+  },
+  async researchResult({text,urls}){
+   check(active?.production?.kind==="research"&&typeof text==="string"&&text.trim()&&Array.isArray(urls)&&urls.length>0&&urls.every(u=>sources.has(u)),"Actual sourced research is required");
+   researchOutput={ok:true,kind:"research",text,urls};return researchOutput;
+  },
+  async preparePart(request){assertJob();validateOperation(request,false);const r=callPart("part",request);if(r.ok)preparedParts.set(request.id,r);return r;},
   async begin(brief,proposal,scope,source){
    check(!active&&!closed,"Task already started");
    // Preserve exact host-side user scope. The model may propose editorial
    // parameters only; it never changes user permission or selects a secret.
    const explicit=production.describe(brief);
    if(explicit)check(explicit.kind===proposal.kind,"Explicit user deliverable changed");
-   check(!proposal.news&&!explicit?.news,"Live factual research connector not yet verified in this isolated adapter");
-   check(proposal.kind!=="video","Managed video adapter requires verified research, renderer isolation and delivery integration");
-   check(!explicit?.drive&&!scope?.drive&&!/\bdrive\b|\bdrive[’']?da\b/iu.test(brief),"Managed Drive delivery is not yet verified; do not substitute a local delivery");
+   const researchOnly=proposal.kind==="research";
+   if(researchOnly){
+    active={request:{text:brief},turnMode:"work",production:{kind:"research"}};
+    return {kind:"research",context:{director:{path:"RULES.md",text:fs.readFileSync(path.join(ROOT,"RULES.md"),"utf8")}},operations:[],research:true};
+   }
    const profile=intent.profile(brief);
    const spec={
-    schema:1,id:crypto.randomUUID(),kind:proposal.kind,creative_protocol:proposal.kind==="script",
+    schema:1,id:crypto.randomUUID(),kind:proposal.kind,creative_protocol:proposal.kind!=="audio",managed_host:true,
     durationSeconds:explicit?.durationSeconds??scope?.durationSeconds??proposal.durationSeconds??null,
     aspect:explicit?.aspect??scope?.aspect??proposal.aspect??null,
     brand:profile.brand??scope?.brand??proposal.brand??null,
     channel:profile.channel??scope?.channel??proposal.channel??null,
     genre:explicit?.genre??scope?.genre??proposal.genre??"hybrid",
-    news:false,voice:proposal.kind==="audio",
-    clone:proposal.kind==="audio"&&(explicit?.clone===true||proposal.clone===true),
-    gemini:proposal.kind==="audio",realMedia:false,requiresPhoto:false,requiresFootage:false,drive:false,noOtherProjects:true,
+    news:proposal.kind!=="audio"&&(explicit?.news===true||proposal.news===true),
+    voice:proposal.kind==="audio"||proposal.kind==="video"&&(explicit?.voice===true||proposal.voice===true||proposal.news===true||explicit?.news===true),
+    clone:proposal.kind!=="script"&&(explicit?.clone===true||proposal.clone===true),
+    gemini:proposal.kind==="audio"||proposal.kind==="video"&&(explicit?.gemini===true||proposal.provider==="gemini-api"||proposal.provider==="gemini"||proposal.clone===true),
+    realMedia:explicit?.realMedia===true,requiresPhoto:explicit?.requiresPhoto===true,requiresFootage:explicit?.requiresFootage===true,
+    drive:explicit?.drive===true||scope?.drive===true,noOtherProjects:true,
     brief
    };
    check(proposal.kind!=="audio"||!proposal.provider||proposal.provider==="gemini-api"||proposal.provider==="gemini","Only the existing Gemini voice adapter is registered in this managed slice");
@@ -104,7 +176,7 @@ function createBackend(){
    const prepared=invoke(["prepare"],{input:spec,timeout:30000});
    check(prepared.ok===true&&path.isAbsolute(prepared.workspace),"Preparation did not create a project");
    project=fs.realpathSync(prepared.workspace);
-   check(!prepared.missingContext?.length,"Required approved context unavailable");
+   check(!prepared.missingContext?.length,"Required approved repository context unavailable");
    jobRecord=readJson(path.join(project,"job.json"));
    check(jobRecord.id===spec.id&&jobRecord.workspace===project&&jobRecord.brief===brief,"Wrong prepared project");
    if(requestedSource!==null)fs.writeFileSync(inside(project,"script/narration.txt",false),requestedSource,{encoding:"utf8",flag:"wx",mode:0o600});
@@ -118,31 +190,46 @@ function createBackend(){
    persist();
    const contexts={};
    for(const phase of Object.keys(active.production.phaseContexts??{}))contexts[phase]=contextFor(phase);
-   const operations=invoke(["catalog"],{timeout:30000}).filter(o=>o.available&&spec.kind==="audio"&&o.operation==="voice");
+   const operations=invoke(["catalog"],{timeout:30000}).filter(o=>o.available&&(spec.kind==="video"||spec.kind==="audio"&&o.operation==="voice")).filter(o=>o.id!=="web-canvas");
    return {kind:spec.kind,context:contexts,operations,brain:prepared.brain,
     narration:requestedSource,voiceApproval:!!active.production.voiceApprovalIssued,
-    limits:{video:false,liveResearch:false}};
+    research:spec.kind!=="audio",limits:{canvasFastEncoder:false,cloudBridgeNeedsExistingSDK:true}};
   },
-  async context(phase){assertJob();return {ok:true,phase,source:contextFor(phase)}},
+  async context(phase){if(active?.production?.kind==="research"){check(phase==="director","Research task");return {ok:true,phase,source:{text:fs.readFileSync(path.join(ROOT,"RULES.md"),"utf8")}}}assertJob();return {ok:true,phase,source:contextFor(phase)}},
   async compose(decision,fills){
-   assertJob();check(active.production.kind==="script","Only script composition is registered");
-   for(const candidate of decision.candidates??[]){check(!candidate.operator,"A script cannot run a different operation");safeArtifact(project,candidate.artifact,decision.phase,jobRecord)}
+   assertJob();check(["script","video"].includes(active.production.kind),"Task does not authorize composition");
+   if(jobRecord.news&&decision.phase==="script")check(materialReady,"Read and bind actual news sources before composition");
+   for(const candidate of decision.candidates??[]){
+    if(candidate.artifact)safeArtifact(project,candidate.artifact,decision.phase,jobRecord);
+    if(candidate.operator){
+     check(jobRecord.kind==="video","Script-only task cannot operate a renderer");
+     validateOperation(candidate.operator,false);
+     check(candidate.operator.operation==="render","Compose executes only the registered renderer; other operations use gs_operate");
+    }
+   }
    const result=callPart("part",decision);check(result.ok===true,"Creative decision not prepared");
    // The actual selected recipe is the production input, not a receipt.
-   return callPart("execute",{id:decision.id,operation:"creative",fills});
+   const done=callPart("execute",{id:decision.id,operation:"creative",fills});
+   if(done.ok&&done.output==="01_story_radio.json"&&jobRecord.news)invoke(["--final",project],{script:path.join(ROOT,"tools/script_check.py"),workspace:project,timeout:30000});
+   return done;
   },
   async operate(request){
-   assertJob();check(active.production.kind==="audio"&&request.operation==="voice","Operation not registered in managed adapter");
-   check(Object.keys(request).every(k=>["id","operation","source","style"].includes(k)),"Unsupported voice field");
-   check(typeof request.id==="string"&&/^[a-zA-Z0-9_-]{1,80}$/.test(request.id),"Invalid work unit identifier");
-   check(request.source==="script/narration.txt","Selected source cannot be replaced");
-   check(requestedSource===fs.readFileSync(inside(project,request.source),"utf8"),"Selected narration source changed");
+   assertJob();validateOperation(request,true);
+   if(jobRecord.kind==="audio"){
+    check(request.source==="script/narration.txt","Selected source cannot be replaced");
+    check(requestedSource===fs.readFileSync(inside(project,request.source),"utf8"),"Selected narration source changed");
+   }
+   if(request.operation==="voice")check(jobRecord.gemini,"No authorized configured Gemini voice");
+   if(request.operation==="finish")check(!request.html,"Final video validation uses the isolated renderer's actual artifact, not a second unisolated page load");
    // The existing bridge/voice pipeline preserves raw audio and avoids
    // repeat paid requests. A pending MCP-only bridge is NOT a completed job.
-   return callPart("execute",request);
+   const result=callPart("execute",request);
+   if(result.ok&&!result.pending&&request.operation==="media")registerMedia(request);
+   return result;
   },
-  async status(){assertJob();return invoke(["status","--project",project],{timeout:30000})},
+  async status(){if(active?.production?.kind==="research")return {ok:true,sources:sources.size};assertJob();return invoke(["status","--project",project],{timeout:30000})},
   async delivery(kind){
+   if(kind==="research"){check(researchOutput,"No sourced research result");return researchOutput;}
    assertJob();
    const status=invoke(["status","--project",project],{timeout:30000});
    if(kind==="script"){
@@ -155,6 +242,12 @@ function createBackend(){
     check(status.audioCurrent===true,"Actual audio not produced");
     const file=inside(project,"audio/master_48k.wav");
     return {ok:true,kind,path:file,sha256:sha(file),unverified:["Spoken-word completeness and natural delivery have not yet been verified by this adapter."]};
+   }
+   if(kind==="video"){
+    const receipt=readJson(inside(project,"critic/job_delivery.json")),file=inside(project,receipt.video);
+    check(receipt.id===jobRecord.id&&receipt.passed===true&&receipt.sha256===sha(file),"Actual video verification missing");
+    check(!jobRecord.drive||receipt.driveVerified===true,"Drive read-back not verified");
+    return {ok:true,kind,path:file,sha256:sha(file),driveVerified:receipt.driveVerified};
    }
    throw Error("Unsupported delivery");
   },
