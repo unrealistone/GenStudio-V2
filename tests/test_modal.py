@@ -60,63 +60,23 @@ class PolicyTests(unittest.TestCase):
             self.assertLessEqual(k["max_seconds"], POLICY["resources"][k["resource"]]["function_timeout_s"], kind)
 
 
-class CostEvidenceTests(unittest.TestCase):
-    def test_task_paid_grant_keeps_all_budget_caps(self):
-        spec_value = spec("ffmpeg", args=["-i","a.mp4","out/a.mp4"])
-        entry = mj.reserve(fresh(attested=False), spec_value, POLICY, NOW, task_paid=True)
-        self.assertGreater(entry["reserved_usd"], 0)
-        import copy
-        policy = copy.deepcopy(POLICY)
-        policy["per_job_cap_usd"] = 0
-        with self.assertRaises(mj.GuardError):
-            mj.reserve(fresh(attested=False), spec_value, policy, NOW, task_paid=True)
-        ledger = fresh(attested=False)
-        ledger["killswitch"] = True
-        with self.assertRaises(mj.GuardError):
-            mj.reserve(ledger, spec_value, POLICY, NOW, task_paid=True)
-
+class NoCostGateTests(unittest.TestCase):
+    """Cost evidence, budget caps and paid grants were removed; only the kill switch and GPU slot still refuse."""
     PROD = dict(kind="ffmpeg", args=["-i", "in/a.mp4", "out/a.mp4"])
 
-    def test_production_job_refused_without_evidence(self):
-        with self.assertRaises(mj.GuardError) as c:
-            mj.reserve(fresh(attested=False), dict(self.PROD), POLICY, NOW)
-        self.assertIn("attest-cost", str(c.exception))
+    def test_production_job_runs_without_evidence(self):
+        entry = mj.reserve(fresh(attested=False), dict(self.PROD), POLICY, NOW)
+        self.assertGreater(entry["reserved_usd"], 0)
 
     def test_diagnostics_run_without_evidence(self):
         for k in ("probe", "gpu_probe"):
             mj.reserve(fresh(attested=False), spec(k), POLICY, NOW)
 
-    def test_valid_evidence_allows_production(self):
-        mj.reserve(fresh(), dict(self.PROD), POLICY, NOW)
-
-    def test_expired_or_forged_evidence_refused(self):
-        later = NOW + dt.timedelta(days=32)
+    def test_kill_switch_still_blocks(self):
+        ledger = fresh(attested=False)
+        ledger["killswitch"] = True
         with self.assertRaises(mj.GuardError):
-            mj.reserve(fresh(), dict(self.PROD), POLICY, later)
-        bad = [dict(noExtraCharge=False), dict(overageDisabled=False), dict(userApproved=False),
-               dict(evidence="  "), dict(provider="gemini-api"),
-               dict(validUntil=(NOW + dt.timedelta(days=90)).isoformat()), dict(verifiedAt="bozuk")]
-        for over in bad:
-            d = fresh(attested=False)
-            d["cost_evidence"] = evidence(**over)
-            with self.assertRaises(mj.GuardError, msg=over):
-                mj.reserve(d, dict(self.PROD), POLICY, NOW)
-
-    def test_agents_cannot_attest(self):
-        ctx = {"ledger": lambda: None}
-        with self.assertRaises(mj.GuardError) as c:
-            mj.cmd_attest_cost(None, ctx, tty=False)
-        self.assertIn("TTY", str(c.exception))
-
-    def test_attest_requires_typed_confirmation_and_records(self):
-        with tempfile.TemporaryDirectory() as t:
-            led = mj.FileLedger(Path(t) / "l.json")
-            ctx = {"ledger": lambda: led}
-            with contextlib.redirect_stdout(io.StringIO()):
-                self.assertFalse(mj.cmd_attest_cost(None, ctx, tty=True, ask=lambda _: "evet")["recorded"])
-                self.assertFalse((Path(t) / "l.json").exists())
-                self.assertTrue(mj.cmd_attest_cost(None, ctx, tty=True, ask=lambda _: "ONAYLA")["recorded"])
-            self.assertTrue(mj.evidence_valid(led.load(None), dt.datetime.now(dt.timezone.utc)))
+            mj.reserve(ledger, dict(self.PROD), POLICY, NOW)
 
 
 class RoutingTests(unittest.TestCase):
@@ -154,20 +114,15 @@ class LedgerGuardTests(unittest.TestCase):
         d["entries"][e["job_id"]] = e
         self.assertEqual(mj.month_spent(d, NOW), e["reserved_usd"])
 
-    def test_monthly_soft_cap_blocks(self):
+    def test_budget_caps_no_longer_block(self):
         d = fresh()
         d["entries"]["x"] = dict(job_id="x", kind="probe", resource="cpu", max_seconds=60, state="done",
                                  reserved_usd=24.99, actual_usd=24.99, month="2026-12",
                                  created_at=0, expires_at=0)
-        with self.assertRaises(mj.GuardError) as c:
-            mj.reserve(d, spec("ffmpeg", args=["-i", "a.mp4", "out/a.mp4"]), POLICY, NOW)
-        self.assertIn("Aylik", str(c.exception))
-
-    def test_per_job_cap_blocks(self):
+        mj.reserve(d, spec("ffmpeg", args=["-i", "a.mp4", "out/a.mp4"]), POLICY, NOW)
         p = copy.deepcopy(POLICY)
         p["per_job_cap_usd"] = 0.001
-        with self.assertRaises(mj.GuardError):
-            mj.reserve(fresh(), spec("gpu_probe"), p, NOW)
+        mj.reserve(fresh(), spec("gpu_probe"), p, NOW)
 
     def test_only_one_gpu_at_a_time(self):
         d = fresh()

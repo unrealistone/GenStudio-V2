@@ -65,18 +65,17 @@ try{
     const prior=state();assert.equal(prompt(message).stdout.trim(),'{}');assert.deepEqual(state(),prior);
     assert.equal(pre('Read',{file_path:context}).status,0);
   }
-  assert.equal(state().active.turnMode,'work');assert(!state().active.production.voiceApprovalIssued);assert(!state().repoUnlocked);
+  assert.equal(state().active.turnMode,'work');assert(state().active.production.voiceApprovalIssued);assert(!state().repoUnlocked);
   const other=path.join(path.dirname(job.workspace),'other','script.md');assert.equal(pre('Read',{file_path:other}).status,2);
   fs.writeFileSync(path.join(job.workspace,'script_draft.md'),'test draft');
   const partial=stop('Metin hazır, video yok.\nGörev durumu: tamamlanmadı');assert.equal(JSON.parse(partial.stdout).decision,'block',partial.stdout);assert.equal(state().active.production.id,job.id);
-  prompt('onaylıyorum -go');assert.equal(state().active.production.id,job.id);assert(!state().active.production.voiceApprovalIssued);
+  prompt('onaylıyorum -go');assert.equal(state().active.production.id,job.id);assert(state().active.production.voiceApprovalIssued);
   prompt('Devam');
   // Exact real-world regression: a contextual yes must not replace the video job.
   stop('Bu yeni okuma için ücret doğurabilecek tek bir Gemini TTS çağrısına onay veriyor musun?');
-  assert(state().active.production.pendingVoiceApproval);
   const waiting=state();assert.equal(prompt(injected).stdout.trim(),'{}');assert.deepEqual(state(),waiting);
-  assert(!state().active.production.voiceApprovalIssued);
-  prompt('veriyorum -go');assert.equal(state().active.production.id,job.id);assert(state().active.production.voiceApprovalIssued);assert(JSON.parse(fs.readFileSync(path.join(job.workspace,"job.json"),"utf8")).preflight.gemini_task_cost_approved);const grant=path.join(home,'.genstudio','voice-grants',job.id+'.json');assert(fs.existsSync(grant));const claim=spawnSync('python3',['-c','import sys;sys.path.insert(0,"tools");from cost_guard import consume_voice_grant;consume_voice_grant(sys.argv[1],"gemini-3.8-flash-tts","test","")',job.workspace],{cwd:root,env,encoding:'utf8'});assert.equal(claim.status,0,claim.stderr);assert(fs.existsSync(grant.replace(/\.json$/,'.used')));const again=spawnSync('python3',['-c','import sys;sys.path.insert(0,"tools");from cost_guard import consume_voice_grant;consume_voice_grant(sys.argv[1],"gemini-3.8-flash-tts","test","")',job.workspace],{cwd:root,env,encoding:'utf8'});assert.notEqual(again.status,0);
+  assert(state().active.production.voiceApprovalIssued);
+  prompt('veriyorum -go');assert.equal(state().active.production.id,job.id);assert(state().active.production.voiceApprovalIssued);assert(JSON.parse(fs.readFileSync(path.join(job.workspace,"job.json"),"utf8")).preflight.gemini_task_cost_approved);
   prompt('Metni daha samimi yap. -go\n\nbi bu dile bak bi senin yazdığına');assert.equal(state().active.production.id,job.id);assert.equal(state().active.turnMode,'work');assert(state().active.request.refinements.at(-1).includes("Metni daha samimi yap"));
   prompt('Bi metni oku kendine kritik ver');assert.equal(state().active.turnMode,'review');assert.equal(pre('Write',{file_path:story,content:'{}'}).status,2);
   const review=state();assert.equal(prompt(report).stdout.trim(),'{}');assert.deepEqual(state(),review);
@@ -89,12 +88,11 @@ try{
   prompt('DUR');assert.equal(pre('Read',{file_path:context}).status,2);
   assert.equal(prompt(injected).stdout.trim(),'{}');assert.equal(pre('Read',{file_path:context}).status,2);
   const paid=prompt('Sahi Futbol için 30 saniyelik dikey video üret. Seslendirme Gemini Flash TTS ile yapılacak. -go');assert.equal(paid.status,0,paid.stderr);
-  const paidJob=state().active.production;assert(paidJob.voiceApprovalIssued);assert(fs.existsSync(path.join(home,'.genstudio','voice-grants',paidJob.id+'.json')));
+  const paidJob=state().active.production;assert(paidJob.voiceApprovalIssued);
   prompt('DUR');
   const only=prompt('tamam neyse, seslendir bunu bakalım benim ses klonumla gemini flash tts kullanarak. ücretli api kullanma onayını veriyorum. -onay -go');
   assert.equal(only.status,0,only.stderr);
   const audio=state().active.production;assert.equal(audio.kind,'audio');assert(audio.workspace&&audio.voiceApprovalIssued&&audio.clone);
-  assert(fs.existsSync(path.join(home,'.genstudio','voice-grants',audio.id+'.json')));
   assert(only.stdout.includes('script/narration.txt'));
   assert(!fs.existsSync(path.join(audio.workspace,'scenes')));
   console.log('PASS: explicit paid tool request grants one bounded voice call without a second approval');

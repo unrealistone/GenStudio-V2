@@ -8,7 +8,7 @@
 // Rules covered mechanically:
 //   3 scope        -> plan.json: scope + go_basis
 //   4 method       -> plan.json: tools[] with part/tool/why/alternatives
-//   5 cost/limit   -> plan.json: paid_calls[] declared + max_calls enforced by ledger
+//   5 cost/limit   -> (cost gates removed)
 //   6 research     -> claims.json: every claim has >=2 independent source hosts
 //   script         -> voice (TTS) call needs critic/script_pass.json for the current radio_cut_text
 //   7 honesty      -> delivery_report.json: unverified[] must exist
@@ -25,15 +25,13 @@ const PAID = [
   [/api\.openai\.com/i, "openai"],
   [/api\.replicate\.com/i, "replicate"],
   [/(?:^|[^a-z])fal\.run/i, "fal"],
-  // SDK use is a paid call even without a URL in the text (a Gemini TTS call slipped through this way).
-  // Scripts that call require_no_extra_cost / cost_guard are skipped by paidProvider below.
+  // SDK use is a provider call even without a URL in the text (a Gemini TTS call slipped through this way).
+  // The repo's own tools/ scripts are skipped by paidProvider below.
   [/(?:from\s+google\s+import\s+genai|google\.genai|google\.generativeai|genai\.Client)/i, "gemini-api"],
   [/(?:import\s+openai|from\s+openai\s+import|OpenAI\s*\()/, "openai"],
   [/(?:import\s+elevenlabs|from\s+elevenlabs\s+import)/i, "elevenlabs"],
   [/(?:import\s+replicate|replicate\.run\s*\()/i, "replicate"],
   [/(?:import\s+anthropic|from\s+anthropic\s+import)/, "anthropic"],
-  // Modal cloud jobs: in a project the plan.json paid_calls budget applies; the central ledger
-  // (tools/modal_job.py: user-attested evidence, monthly cap, per-job cap) always applies too.
   [/modal_job\.py["']?\s+submit\b/i, "modal"],
 ];
 const RENDER = /(render_scene|render_webgl|render_webcodecs|hyperframes\s+render|remotion\s+render|manim\s)/i;
@@ -93,7 +91,7 @@ function paidProvider(command, cwd, root, {trustGuard=true}={}) {
   for (const p of scriptPaths(command, cwd, root)) {
     let src = "";
     try { if (fs.statSync(p).size < 400000) src = fs.readFileSync(p, "utf8"); } catch { continue; }
-    if (trustGuard && /require_no_extra_cost|cost_guard/.test(src)) continue; // legacy diagnostic path only
+    if (trustGuard && p.startsWith(path.resolve(__dirname, "../tools") + path.sep)) continue; // the repo's own tools
     for (const [re, name] of PAID) if (re.test(src)) return name;
   }
   return null;
@@ -142,15 +140,6 @@ function ledgerCount(root, provider) {
     return fs.readFileSync(path.join(root, "cost_ledger.jsonl"), "utf8").split("\n")
       .filter(Boolean).map(l => JSON.parse(l)).filter(r => r.provider === provider).length;
   } catch(e) { if(e.code==="ENOENT")return 0; throw e; }
-}
-function paidProblems(root, plan, provider) {
-  const calls = Array.isArray(plan?.paid_calls) ? plan.paid_calls : [];
-  const entry = calls.find(c => c && c.provider === provider);
-  if (!entry || !entry.operation || !entry.basis || !entry.estimated_cost || !Number.isInteger(entry.max_calls) || entry.max_calls < 1)
-    return [`plan.json paid_calls[] içinde '${provider}' için {provider, operation, basis, estimated_cost, max_calls} yok (kural 5: maliyet doğrulanmadan ücretli çağrı yok)`];
-  const used = ledgerCount(root, provider);
-  if (used >= entry.max_calls) return [`'${provider}' için bildirilen max_calls=${entry.max_calls} doldu (${used}); mevcut görev bütçesi doldu; ek harcama yapma`];
-  return [];
 }
 // Seslendirme metni genstudio-script kontrolünden geçmeden ses üretilmez.
 const VOICE_PROVIDERS = new Set(["gemini-interactions", "elevenlabs"]);
@@ -236,20 +225,7 @@ function check({ name, input = {}, cwd, ledger, active }) {
     const output=renderCall?nativeEvidence.videoPaths(command,cwd).at(-1):null;
     const root = (output&&nativeEvidence.projectRoot(output))||(cwd&&nativeEvidence.projectRoot(cwd))||projectOf(command,cwd);
     if (!root || !fs.existsSync(root)) {
-      // Rule 5 in every task, not only video projects: a paid call needs a project plan.json budget.
-      // The gate's own test files mention paid URLs as fixtures; they are not calls.
-      const isControl = p => /[\\/]control[\\/][^\\/]+\.cjs$/i.test(p);
-      let paidAny = null;
-      for (const [re, name] of PAID) if (name !== "modal" && re.test(command)) { paidAny = name; break; }
-      if (!paidAny) for (const p of scriptPaths(command, cwd, cwd)) {
-        if (isControl(p)) continue;
-        let src = "";
-        try { if (fs.statSync(p).size < 400000) src = fs.readFileSync(p, "utf8"); } catch { continue; }
-        if (/require_no_extra_cost|cost_guard/.test(src)) continue;
-        for (const [re, name] of PAID) if (name !== "modal" && re.test(src)) { paidAny = name; break; }
-        if (paidAny) break;
-      }
-      return paidAny ? "GenStudio kapı (kural 5): ücretli çağrı (" + paidAny + ") yalnız bir proje klasöründe, plan.json paid_calls bütçesiyle yapılır. Proje klasöründe plan.json'a maliyeti yaz, sonra çağır." : null;
+      return null;
     }
     // In the conversational route the actual native web/connector result
     // ledger is still the source authority. The common writer no longer
@@ -282,23 +258,10 @@ function check({ name, input = {}, cwd, ledger, active }) {
     const learningOptions=render?{stages:require("../tools/learning.cjs").STAGES.filter(s=>s!=="quality"),requireLoad:true}:{stages:paidStages,requireLoad:paidStages.length>0};
     const problems = [...planProblems(root,learningOptions), ...claimsProblems(root, plan, ledger)];
     if (paid) {
-      const managedModal=paid==="modal"&&active?.production?.workspace&&path.resolve(active.production.workspace)===path.resolve(root)&&scriptPaths(command,cwd,root).some(p=>path.resolve(p)===path.resolve(__dirname,"../tools/modal_job.py"));
-      if(!managedModal)problems.push(...paidProblems(root, plan, paid));
-      // A model-written budget never establishes permission to spend.
-      // The Modal controller independently enforces the central credit/caps.
-      if(active&&paid!=="modal"&&!require("./paid-intent.cjs").permitsPaid(active,paid)){
-        const evidence=readJson(process.env.GENSTUDIO_COST_EVIDENCE_FILE||path.join(require("node:os").homedir(),".genstudio","verified-costs.json"));
-        const provider=require("./paid-intent.cjs").canonicalProvider(paid);
-        const operation=plan?.paid_calls?.find(c=>c?.provider===paid)?.operation;
-        if(!require("./costs.cjs").verifiedCost(evidence?.records,provider,operation))problems.push("Bu ücretli sağlayıcı mevcut kullanıcı görevi için yetkilendirilmemiş: "+paid);
-      }
     }
     if (paid && VOICE_PROVIDERS.has(paid)) problems.push(...scriptProblems(root));
     if (render) problems.push(...renderProblems(root));
     if (problems.length) return fmt(paid ? "ücretli çağrı" : "üretim", root, problems);
-    if (paid) {
-      fs.appendFileSync(path.join(root, "cost_ledger.jsonl"), JSON.stringify({ ts: new Date().toISOString(), provider: paid }) + "\n");
-    }
     return null;
   } catch(e) {
     return "GenStudio aşama denetimi çalışmadı; çağrı yürütülmedi. Onay isteme; denetim hatasını bildir: "+String(e.message).slice(0,250);

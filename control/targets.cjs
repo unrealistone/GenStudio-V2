@@ -52,7 +52,6 @@ function makeTargets({root="",cwd="",home="",brain="",canonical,learningReview=f
       // A repo grant never grants direct modification of Git internals or session state.
       if(rel&&/(?:^|\/)(?:\.git|\.genstudio)(?:\/|$)/.test(rel))return true;
       if(repoGrant&&rel)return false;
-      if(rel==="tools/cost_guard.py")return true;
       // Actual agent configuration, git metadata and named instruction files
       // remain protected even when outside GenStudio.
       const unwrapped=v.replace(/\/\.claude\/worktrees\/[a-z0-9_-][a-z0-9_.-]*\//gi,"/");

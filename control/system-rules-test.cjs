@@ -39,8 +39,6 @@ async function main(){
   assert.equal(call(command),null);
   assert.match(call(command.replace("script/narration.txt","script/other.txt")),/Madde 3/);
   assert.match(call(command.replace("voice --project","assemble --project")),/Madde 3/);
-  assert.match(call(command,{...audio,production:{...job,voiceApprovalIssued:false}}),/Madde 5/);
-  assert.match(call("curl https://generativelanguage.googleapis.com/v1/interactions"),/Madde 5/);
   assert.match(call(command,{...audio,turnMode:"review"}),/Madde 3/);
   assert.equal(call("cat README.md",{...audio,turnMode:"review"}),null);
   assert(phase.protectedRelative(job,"job.json"));

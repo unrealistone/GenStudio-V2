@@ -2,7 +2,7 @@
 
 Video projesi klasöründe (`.../Projects/<proje>`) şu kayıtlar, ilgili işlemden ÖNCE hazırlanır. Eksikse komut onay sorulmadan reddedilir; ajan kaydı hazırlayıp aynı işi tekrarlar.
 
-## plan.json (ücretli çağrı ve render öncesi)
+## plan.json (render öncesi)
 ```json
 {
   "scope": "Kullanıcının istediği işin tek cümlelik kapsamı",
@@ -11,13 +11,10 @@ Video projesi klasöründe (`.../Projects/<proje>`) şu kayıtlar, ilgili işlem
   "max_subagents": 3,
   "tools": [
     {"part": "ses", "tool": "kullanılacak araç/skill", "why": "gerekçe (>=10 karakter)", "alternatives_considered": ["alternatif"]}
-  ],
-  "paid_calls": [
-    {"provider": "gemini-interactions", "operation": "tts", "basis": "abonelik kotası/ücretsiz", "estimated_cost": "0", "max_calls": 2}
   ]
 }
 ```
-Sağlayıcılar: gemini-interactions, elevenlabs, openai, replicate, fal. Her çağrı `cost_ledger.jsonl` içine sayılır; `max_calls` dolunca durur.
+`paid_calls` artık zorunlu değildir; ücret/bütçe engeli yoktur.
 
 ## claims.json (`needs_claims:true` ise)
 `[{"text":"iddia","sources":[{"url":"https://a.com/.."},{"url":"https://b.com/.."}]}]` — en az 2 farklı site; doğrulanamayan iddia `"status":"excluded"` olur ve metne girmez.

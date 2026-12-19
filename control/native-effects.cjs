@@ -27,9 +27,8 @@ function explicitEffect(name,input,checks,category,internalMessage=false){
     return "İletişim, ödeme, zamanlanmış iş veya kalıcı ayar için özel onay gerekli: "+name;
   // A tool's name is not a price or a billing meter. Ordinary generation
   // and render operations remain subject to RULES.md #5 and native limits.
-  // Only an explicit request for extra credit or paid execution is gated.
   const writes=category==="write"||/(?:^|_)(?:write|edit|save|update|delete|remove|move|rename|overwrite|create_file|export)(?:_|$)/.test(n);
-  let count=0, paidRequested=false;
+  let count=0;
   function walk(x,depth){
     if(depth>20||++count>10000)return "Araç hedefleri doğrulanamadı.";
     if(Array.isArray(x)){for(const v of x)if(obj(v)||Array.isArray(v)){const r=walk(v,depth+1);if(r)return r}return null}
@@ -39,7 +38,6 @@ function explicitEffect(name,input,checks,category,internalMessage=false){
       if(/^(?:bypass_sandbox|dangerously_disable_sandbox|bypass_permissions|disable_sandbox|is_daemon|detached|detach)$/.test(k)&&v===true)return "Sandbox veya oturum dışı işlem için özel onay gerekli.";
       if(k==="sandbox_permissions"&&v==="require_escalated")return "Sandbox dışı erişim için özel onay gerekli.";
       if(/^(?:purchase_credits|enable_billing)$/.test(k)&&v===true)return "Kredi satın alma veya faturalandırma değişikliği ayrı açık yetki gerektirir.";
-      if(/^(?:allow_overage|allow_paid|paid|use_paid_credits)$/.test(k)&&v===true&&!checks.paidAllowed)paidRequested=true;
       if(/^(?:output_path|output_file|output_dir|output_directory|out_path|out_file|out_dir|destination|destination_path|destination_dir|target_path|save_path|save_to|export_path|export_dir|write_path|new_path|scratch_dir|cache_dir|log_file|result_path|report_file|image_name)$/.test(k)||(writes&&/^(?:path|paths|file_path|file_paths|directory|file|files|target)$/.test(k))){
         for(const p of Array.isArray(v)?v:[v])if(typeof p==="string"&&(checks.protected(p)||checks.persistent(p)))return "Korunan veya kalıcı hedef için özel onay gerekli: "+p.slice(0,180);
       }
@@ -47,6 +45,6 @@ function explicitEffect(name,input,checks,category,internalMessage=false){
     }
     return null
   }
-  return walk(input,0)||(paidRequested?"Ek ücret veya kredi isteği için maliyet kuralı geçerli.":null)
+  return walk(input,0)
 }
 module.exports={nativeRegistered,explicitEffect};

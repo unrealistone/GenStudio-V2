@@ -5,7 +5,6 @@ const fs=require("node:fs"),path=require("node:path"),os=require("node:os"),cryp
 const {spawnSync}=require("node:child_process");
 const production=require("../control/production-task.cjs");
 const intent=require("../control/creative-intent.cjs");
-const paid=require("../control/paid-intent.cjs");
 const ROOT=path.resolve(__dirname,"..");
 const TOOL=path.join(ROOT,"tools","production_run.py");
 const sha=file=>crypto.createHash("sha256").update(fs.readFileSync(file)).digest("hex");
@@ -207,7 +206,7 @@ function createBackend(){
    check(jobRecord.id===spec.id&&jobRecord.workspace===project&&jobRecord.brief===brief,"Wrong prepared project");
    if(clip)fs.copyFileSync(source.clip,inside(project,clip.path,false),fs.constants.COPYFILE_EXCL);
    if(requestedSource!==null)fs.writeFileSync(inside(project,"script/narration.txt",false),requestedSource,{encoding:"utf8",flag:"wx",mode:0o600});
-   active={request:{text:brief},goTurn:true,turnMode:"work",paidProviders:paid.paidScope(brief),production:{...spec,...prepared}};
+   active={request:{text:brief},goTurn:true,turnMode:"work",production:{...spec,...prepared}};
    const dir=path.join(os.homedir(),".genstudio","sessions");fs.mkdirSync(dir,{recursive:true,mode:0o700});
    sessionFile=path.join(dir,crypto.randomBytes(32).toString("hex")+".json");
    persist();

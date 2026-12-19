@@ -15,8 +15,6 @@ Bilgisayarların kapalıyken CPU/GPU işi çalıştırmak için. **Varsayılan h
 
 - **CPU/GPU'yu iş türü belirler**, çağıran değil. GPU yalnız `gpu_probe` ve `script_gpu` için; `resource` alanıyla yükseltme reddedilir. `implemented:false` türler (blender_cycles, depth_map, whisper_*) çalışmaz.
 - **Merkezi bütçe:** aylık yumuşak sınır 25 USD (kredi 30 USD), iş başına 0,50 USD, eşzamanlı GPU 1. Her işten önce en kötü durum maliyeti defterde rezerve edilir; sınırı aşacaksa **hiçbir şey başlatılmaz**. Settle edilmemiş rezervasyonlar tam değerle sayılır; defter yalnız fazla sayabilir, eksik sayamaz.
-- **Maliyet kanıtı:** Üretim işleri (`ffmpeg`, `script_*`) yalnızca kullanıcının kendi terminalinde verdiği 31 günlük kanıtla başlar: `python tools/modal_job.py attest-cost` (TTY ve `ONAYLA` yazmak gerekir; `control/costs.cjs` ile aynı mantık). Ajan, MCP veya betik onay veremez. Kısa tanı işleri (`probe`, `gpu_probe`) kanıtsız çalışır. Kanıt defterde durduğu için Modal token'ı olan biri dosyayı doğrudan yazabilir; bu bariyer yanlışlıkla/otomatik kullanıma karşıdır, asıl zorlayıcı Modal panelindeki 0 USD Spend Limit'tir.
-- **Proje bütçesi:** Proje klasöründe `modal_job.py submit` için `plan.json` içinde `paid_calls` kaydı gerekir (`provider:"modal"`, `operation`, `basis`, `estimated_cost`, `max_calls`); sayaç `cost_ledger.jsonl`'dedir (`control/stage-gate.cjs`).
 - **Defter** Modal Volume'da (`genstudio-ledger`): her cihazdan okunur, bilgisayar açık olmak zorunda değil. Sürüm numarasıyla çakışma denetimi vardır.
 - **Fiyatlar:** T4 0,000150 $/sn, CPU 0,0000131 $/çekirdek/sn, bellek 0,00000222 $/GiB/sn (https://modal.com/pricing, 2026-12-15). Kesintisiz kaynak fiyatı doğrulanamadığı için CPU/belleğe 3 kat güvenlik çarpanı, ayrıca 45 sn açılış payı ve 1,5 kat rezerv payı uygulanır; gerçek maliyet bunun altında kalır.
 
@@ -71,7 +69,7 @@ r = modal.Function.from_name('genstudio-cloud', 'api').remote({'cmd': 'budget'})
 raise SystemExit('GS-RESULT ' + json.dumps(r, ensure_ascii=False))
 ```
 
-İzinli komutlar: `plan`, `submit`, `status`, `reconcile`, `budget`, `kill-all`. `attest-cost` ve `resume` geçitten açılmaz; yalnız kullanıcının kendi terminalinde çalışır. Maliyet kapıları (kanıt, tavan, GPU eşzamanlılığı, sabit yönlendirme) sunucu tarafında uygulanır.
+İzinli komutlar: `plan`, `submit`, `status`, `reconcile`, `budget`, `kill-all`. `resume` geçitten açılmaz; yalnız kullanıcının kendi terminalinde çalışır. Kill switch, GPU eşzamanlılığı ve sabit yönlendirme sunucu tarafında uygulanır.
 
 ## Google Drive
 
@@ -79,7 +77,6 @@ Hazır ama **canlı doğrulanmadı** (kimlik bilgisi yok). Bulut tarafı `rclone
 
 ### Kullanıcı tarafından yapılması gerekenler
 
-0. **Maliyet kanıtı (ayda bir):** kendi terminalinde `python tools/modal_job.py attest-cost`. Üretim işleri bunsuz reddedilir.
 1. **Drive yetkisi:** `rclone config` ile Google Drive uzak birimi oluştur (kapsam `drive`, kök klasör = `GenStudio` klasörünün kimliği), sonra Modal Secret `genstudio-drive` oluştur: `RCLONE_CONFIG_GDRIVE_TYPE=drive`, `..._CLIENT_ID`, `..._CLIENT_SECRET`, `..._TOKEN`, `..._ROOT_FOLDER_ID`, `..._SCOPE=drive`. Token'ı sohbete yazma.
 2. **Yeniden dağıtım:** `GENSTUDIO_DEPLOY_DRIVE=1 python tools/modal_job.py deploy` (secret yokken bu değişkeni kullanma; fonksiyonlar açılmaz).
 3. **Küçük deneme:** önce tek küçük dosyayla pull+push dene, `Projects/` altında test klasörü kullan.

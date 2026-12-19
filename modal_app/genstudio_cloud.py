@@ -188,7 +188,7 @@ def run_gpu(spec: dict) -> dict:
 # ---------- central gateway (server-side controller) ----------
 # Devices call this function with their own Modal auth (MCP or token). The
 # controller, policy and ledger all live here, so there is no per-device
-# install and no extra key. attest-cost and resume are NOT exposed: they stay
+# install and no extra key. resume is NOT exposed: it stays
 # user-only in the user's own terminal.
 API_COMMANDS = ("plan", "submit", "status", "reconcile", "budget", "kill-all")
 
@@ -387,7 +387,7 @@ def _bridge_image():
     img = modal.Image.debian_slim(python_version="3.12").apt_install("rclone")
     if modal.is_local():
         root = Path(__file__).resolve().parent.parent
-        for n in ("tts_natural.py", "env_loader.py", "cost_guard.py"):
+        for n in ("tts_natural.py", "env_loader.py"):
             img = img.add_local_file(str(root / "tools" / n), f"/app/tools/{n}")
     return img
 

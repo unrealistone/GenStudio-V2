@@ -61,10 +61,6 @@ function check(active,event,policy,platform,options={}){
   if(!shells.has(n))return null;
   if(isLiteralReadCommand(cmd))return null;
   const run=runner(cmd,cwd,options.repoRoot);
-  // Known raw paid speech/API commands must not substitute a project voice
-  // executor. A string claiming to contain a cost guard is not authority.
-  const paid=stage.paidProvider(cmd,cwd,p.workspace??cwd,{trustGuard:false});
-  if(paid&&!run&&paid!=="modal")return "Madde 5: doğrudan ücretli çağrının sistemce doğrulanmış bütçe denetimi yok; kayıtlı maliyet denetimli üretim yöntemini kullan.";
   if(!run){
     const words=tokens(cmd);
     const helper=words?.[0]==="node" && ["tools/capabilities.cjs","tools/scope.cjs","tools/learning.cjs"].includes(words[1]) &&
@@ -104,7 +100,6 @@ function check(active,event,policy,platform,options={}){
     const issues=stage.claimsProblems(p.workspace,{needs_claims:true},active.ledger);
     if(issues.length)return "Madde 6: "+issues.join(" | ");
   }
-  if(op==="voice"&&p.gemini&&!p.voiceApprovalIssued&&!p.preflight?.gemini_cost_approved)return "Madde 5: bu göreve ait doğrulanmış ses maliyeti yetkisi yok; ücretsiz/onaylı mevcut yolu kullan.";
   return null;
 }
 module.exports={check,tokens,runner};

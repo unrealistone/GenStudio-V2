@@ -85,10 +85,10 @@ test("ordinary repo authority cannot become protected authority",()=>{
  const active={scopes:["read","web","work","delegate"],repoGrant:true,request:{text:"Görev",grantPrompt:"Görev -go"},ledger:{scope:"Görev",scopeSource:"user",discovery:true}};
  const state={pending:[],active};
  const call=(n,input,s=state)=>evaluateTool({hook_event_name:"PreToolUse",session_id:"T",tool_name:n,tool_input:input,cwd:root},s,policy,"claude",options);
- for(const file of ["RULES.md","control/new.md","knowledge/new.md","tools/cost_guard.py",".claude/settings.json"]){
+ for(const file of ["RULES.md","control/new.md","knowledge/new.md",".claude/settings.json"]){
   const v=call("Write",{file_path:root+"/"+file});assert(!v.allow&&v.grantable!==true,file);
  }
- for(const command of ["echo x > control/new.md","rm control/new.md","echo x > knowledge/new.md","echo x > tools/cost_guard.py"]){
+ for(const command of ["echo x > control/new.md","rm control/new.md","echo x > knowledge/new.md"]){
   const v=call("Bash",{command});assert(!v.allow&&v.grantable!==true,command);
  }
  assert(call("Write",{file_path:root+"/work/new.md"}).allow);

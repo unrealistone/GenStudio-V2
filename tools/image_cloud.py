@@ -19,7 +19,6 @@ from PIL import Image
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 from env_loader import load_genstudio_env
-from cost_guard import require_no_extra_cost
 
 
 def _smart_upscale(im: Image.Image) -> Image.Image:
@@ -44,7 +43,6 @@ def generate_gemini_image(
     upscale_1080p: bool = False,
 ) -> str:
     load_genstudio_env()
-    require_no_extra_cost("gemini-api", model)
     api_key = os.environ.get("GEMINI_API_KEY") or os.environ.get("GOOGLE_API_KEY")
     if not api_key:
         raise RuntimeError("GEMINI_API_KEY not found in env or Google Drive GenStudio/.env")
@@ -121,7 +119,6 @@ def generate_cloudflare_flux(
     upscale_1080p: bool = False,
 ) -> str:
     load_genstudio_env()
-    require_no_extra_cost("cloudflare-api", cf_model)
     acc_id = os.environ.get("CLOUDFLARE_ACCOUNT_ID", "").strip()
     token = os.environ.get("CLOUDFLARE_API_TOKEN", "").strip()
     if not token or not acc_id:

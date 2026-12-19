@@ -10,11 +10,6 @@ function onPrompt(previous,next,event){
   const active={...next.active};
   delete active.exception;
   if(active.goTurn)delete active.usedTaskEffects;
-  const paid=require("./paid-intent.cjs");
-  if(active.learningMode!=="review"){
-    if(active.goTurn||!previous?.active)active.paidProviders=paid.paidScope(active.request?.text);
-    else if(paid.paidScope(event.prompt).length)active.paidProviders=[...new Set([...(previous.active.paidProviders??[]),...paid.paidScope(event.prompt)])];
-  }
   active.longReply=markers(event.prompt).includes("-uzun");
   return {...next,active};
 }

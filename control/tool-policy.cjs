@@ -70,7 +70,7 @@ function toolCategory(name, policy) {
 
 // Kuralları, denetimi ve maliyet kilidini taşıyan dosyalar (repo içi serbestliğin istisnası).
 function controlSensitive(p,targets){
-  return targets.paths(p).some(v=>/(?:^|\/)(?:rules|claude|agents)\.md$/.test(v)||/(?:^|\/)\.claude\/settings(?:\.local)?\.json$/.test(v)||/(?:^|\/)tools\/cost_guard\.py$/.test(v))||targets.inControl(p);
+  return targets.paths(p).some(v=>/(?:^|\/)(?:rules|claude|agents)\.md$/.test(v)||/(?:^|\/)\.claude\/settings(?:\.local)?\.json$/.test(v))||targets.inControl(p);
 }
 
 function evaluateTool(event, state, policy, platform, options={}) {
@@ -119,13 +119,7 @@ function evaluateTool(event, state, policy, platform, options={}) {
   if(!category&&!native)return ask("Araç çağrısının platform kimliği eksik: "+name);
   const shell=["Bash","PowerShell","exec_command","shell_command","run_command","Shell"].includes(name);
   const browser=browserTool(name,policy);
-  const paid=require("./paid-intent.cjs");
-  const provider=paid.nativePaidProvider(name,input,platform);
-  const nativePaid=paid.paidFlag(input);
-  // A named, user-requested paid operation needs no duplicate approval. This
-  // is one native invocation per provider, not permission to buy credits.
-  const paidAllowed=options.runtime===true&&nativePaid&&!!provider&&paid.permitsPaid(state.active,provider)&&!(state.active.paidNativeUsed??[]).includes(provider)&&!event.delegated;
-  const effectChecks={protected:protectedTarget,persistent:p=>!scopes.includes("memory")&&persistentTarget(p),paidAllowed};
+  const effectChecks={protected:protectedTarget,persistent:p=>!scopes.includes("memory")&&persistentTarget(p)};
   if(browser!==null){
     const violation=browserViolation(browser,input,policy,false,effectChecks);
     if(violation)return ask(violation);
@@ -222,7 +216,7 @@ function evaluateTool(event, state, policy, platform, options={}) {
 
   const stageDeny = require("./stage-gate.cjs").check({ name, input, cwd, ledger:state.active.ledger, active:options.runtime?state.active:undefined });
   if (stageDeny) return deny(stageDeny);
-  const nextActive = noteAttempt(paidAllowed?{...state.active,paidNativeUsed:[...(state.active.paidNativeUsed??[]),provider]}:state.active, {...event,tool_name:name,tool_input:input,cwd});
+  const nextActive = noteAttempt(state.active, {...event,tool_name:name,tool_input:input,cwd});
   return nextActive === state.active ? allow() : { ...allow(), state: { ...state, active: nextActive } };
 }
 

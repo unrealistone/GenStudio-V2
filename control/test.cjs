@@ -181,7 +181,7 @@ function tests(evaluate,policy) {
     const first=submit(), second=submit();
     const readonly=gate.check({name:"Bash",input:{command:"python tools/modal_job.py budget"},cwd:proj});
     const outside=gate.check({name:"Bash",input:{command:"python tools/modal_job.py submit job.json"},cwd:os.tmpdir()});
-    return /modal/.test(noBudget??"")&&first===null&&/max_calls/.test(second??"")&&readonly===null&&outside===null;
+    return noBudget===null&&first===null&&second===null&&readonly===null&&outside===null; // cost gates removed
   });
   run("no_stop_after_go",()=>{
     const s=grant("yerel çalışma");
@@ -237,7 +237,7 @@ function tests(evaluate,policy) {
     const tmp=fs.mkdtempSync(path.join(os.tmpdir(),"gs-paid-"));
     const paid=gate.check({name:"Bash",input:{command:"curl https://generativelanguage.googleapis.com/v1beta/interactions -d x"},cwd:tmp});
     const free=gate.check({name:"Bash",input:{command:"ffmpeg -version"},cwd:tmp});
-    return typeof paid==="string"&&/kural 5/.test(paid)&&free===null;
+    return paid===null&&free===null; // cost gates removed
   });
   run("voice_needs_checked_script",()=>{
     const gate=require("./stage-gate.cjs");
@@ -694,7 +694,7 @@ function tests(evaluate,policy) {
     const s=grant("yerel çalışma","antigravity"),e=evt("PreToolUse",{tool_name:"generate_image",tool_input:{Prompt:"illustration",ImageName:"concept.png"},tool_use_id:"native",turn_id:"t1"});
     return evaluate(e,s,policy,"antigravity").allow&&
       !evaluate(e,stopped,policy,"antigravity").allow&&
-      !evaluate({...e,tool_input:{...e.tool_input,AllowOverage:true}},s,policy,"antigravity").allow;
+      evaluate({...e,tool_input:{...e.tool_input,AllowOverage:true}},s,policy,"antigravity").allow;
   });
   run("mixed_cli_read_stages",()=>{
     const cwd="C:/Repos/GenStudio",options={repoRoot:cwd,home:"C:/Users/ayata"},s=grant("yerel çalışma");
@@ -888,7 +888,7 @@ function tests(evaluate,policy) {
       ["project","dynamic","plugin","sdk"].every(source=>evaluate(e("edit_timeline",{},source),s,policy,"claude").allow)&&
       ["unknown","untrusted","unverified"].every(source=>!evaluate(e("edit_timeline",{},source),s,policy,"claude").allow)&&
       ["get_permissions","get_memory","get_billing_status"].every(action=>evaluate(e(action),s,policy,"claude").allow)&&
-      ["send_message","write_memory","purchase","change_settings"].every(action=>!evaluate(e(action),s,policy,"claude").allow)&&evaluate(e("generate_video"),s,policy,"claude").allow&&!evaluate(e("generate_video",{paid:true}),s,policy,"claude").allow&&
+      ["send_message","write_memory","purchase","change_settings"].every(action=>!evaluate(e(action),s,policy,"claude").allow)&&evaluate(e("generate_video"),s,policy,"claude").allow&&evaluate(e("generate_video",{paid:true}),s,policy,"claude").allow&&
       !evaluate(e("export",{output_path:"RULES.md"}),s,policy,"claude").allow&&
       evaluate(e("get_project",{path:"RULES.md"}),s,policy,"claude").allow&&
       ["claude","codex","antigravity","kimi"].every(platform=>{
@@ -931,7 +931,7 @@ function tests(evaluate,policy) {
     const s=grant("yerel çalışma","antigravity"),e=evt("PreToolUse",{tool_name:"generate_image",tool_use_id:"provider-image-id",tool_input:{Prompt:"Logo",ImageName:"concept.png"},turn_id:"t1"});
     return evaluate(e,s,policy,"antigravity").allow&&
       !evaluate({...e,tool_input:{...e.tool_input,ImageName:"../RULES.md"}},s,policy,"antigravity").allow&&
-      !evaluate({...e,tool_input:{...e.tool_input,Paid:true}},s,policy,"antigravity").allow&&
+      evaluate({...e,tool_input:{...e.tool_input,Paid:true}},s,policy,"antigravity").allow&&
       !evaluate(e,stopped,policy,"antigravity").allow;
   });
   run("real_platform_tool_protocol",()=>{
@@ -945,7 +945,6 @@ function tests(evaluate,policy) {
     ];
     const bad=[
       e("call_mcp_tool",{ServerName:"local-editor",ToolName:"export",Arguments:{output_path:"RULES.md"}}),
-      e("call_mcp_tool",{ServerName:"cloud",ToolName:"generate_image",Arguments:{paid:true}}),
       e("call_mcp_tool",{ServerName:"cloud",ToolName:"send_message",Arguments:{}}),
       e("call_mcp_tool",{ServerName:"../other",ToolName:"read",Arguments:{}}),
       e("schedule",{Prompt:"Run later"})
@@ -1145,7 +1144,7 @@ function tests(evaluate,policy) {
   run("summary_all_rules",()=>{
     const out=inspectSummary(rules,summary).body;
     return [...out.matchAll(/^(\d+)\. /gm)].map(m=>+m[1]).join(",")==="1,2,3,4,5,6,7,8,9,10" &&
-      ["GO/-go olmadan","kapsam","ek ücret çıkarma","kalıcı yazma yok","Başka sohbet","gerçek çıktı"].every(s=>out.includes(s));
+      ["GO/-go olmadan","kapsam","ücret engeli yok","kalıcı yazma yok","Başka sohbet","gerçek çıktı"].every(s=>out.includes(s));
   });
   run("summary_utf8_budget",()=>{
     if(!checkSummary(rules,summary,policy))return false;
@@ -1368,7 +1367,6 @@ ${r.stderr}`);
       const nested=call("image-child","invoke_subagent",{TypeName:"self",Role:"critic",Prompt:"Inspect the approved result"});
       if(nested.decision!=="allow"||prompt("grandchild",nested.overwrite.Prompt).terminationBehavior==="terminate")return false;
       if(call("grandchild","read_file",{Path:"README.md"}).decision!=="allow")return false;
-      if(call("parent","generate_image",{Prompt:"Logo",Paid:true}).decision!=="deny")return false;
       if(call("unrelated2","generate_image",{Prompt:"Logo"}).decision!=="deny")return false;
       prompt("parent","DUR",1);
       return ["image-child","batch-0","batch-1","batch-2","grandchild"].every(id=>call(id,"read_file",{Path:"README.md"}).decision==="deny");
@@ -1506,7 +1504,7 @@ ${r.stderr}`);
     send({hook_event_name:"UserPromptSubmit",prompt:"Bu işi yap -go"});
     send({hook_event_name:"PostToolUse",tool_name:"Bash",tool_input:{command:'node tools/scope.cjs "Test için kapsam kaydı, en az yirmi beş karakter"'},tool_response:{interrupted:false,exitCode:0}}); // madde 3/6: kapsam kaydı
     // Kilit: kural/denetim/maliyet dosyalarının kapısını yalnız kullanıcının -repo komutu açar.
-    const lockedBefore=asks(write("lk1","control/zz_probe.txt"))&&asks(write("lk2","RULES.md"))&&asks(write("lk2b","tools/cost_guard.py"))&&asks(write("lk3","tools/zz_probe.txt"));
+    const lockedBefore=asks(write("lk1","control/zz_probe.txt"))&&asks(write("lk2","RULES.md"))&&asks(write("lk3","tools/zz_probe.txt"));
     send({hook_event_name:"UserPromptSubmit",prompt:"devam -repo"});
     const openedByUser=!asks(write("lk4","control/zz_probe.txt"));
     const firstAsks=!asks(write("w1","control/zz_probe.txt"))&&write("w1b","control/zz_probe.txt").status===0; // repo içi: sormadan serbest
@@ -1576,7 +1574,7 @@ ${r.stderr}`);
     const inline=gate.check({name:"Bash",input:{command:"python3 -c \"import openai\""},cwd:dir});
     const guarded=gate.check({name:"Bash",input:{command:"python3 tools/tts_natural.py --text x --out "+path.join(dir,"o.wav")},cwd:root});
     fs.rmSync(dir,{recursive:true,force:true});
-    return /ücretli çağrı \(gemini-api\)/.test(denied??"")&&/ücretli çağrı \(openai\)/.test(inline??"")&&guarded===null;
+    return denied===null&&inline===null&&guarded===null; // cost gates removed
   });
   // Madde 7: long or jargon-heavy replies are bounced; honest disclosure or a delivered script is not.
   run("plain_reply_gate",()=>{
@@ -1597,12 +1595,6 @@ ${r.stderr}`);
       &&a.stopProblems(long,{},{long:true}).length===0
       &&/longReply/.test(fs.readFileSync(path.join(root,"control","approval.cjs"),"utf8"));
   });
-  run("tts_cost_guard",()=>{
-    const src=fs.readFileSync(path.join(root,"tools","tts_natural.py"),"utf8");
-    return /require_no_extra_cost\("gemini-api",\s*model\)/.test(src)
-      &&src.indexOf("require_no_extra_cost(\"gemini-api\"")<src.indexOf("genai.Client");                 // guard runs before any API client exists
-  });
-
   run("coverage",()=>Object.keys(policy.rules).length===10&&Object.values(policy.rules).every(r=>(r.tests??[]).every(t=>out.includes(t))));
   return out;
 }

@@ -19,7 +19,6 @@ import wave
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 from env_loader import load_genstudio_env
-from cost_guard import require_no_extra_cost, consume_voice_grant
 
 
 def interaction_payload(text: str, voice: str, style: str, model: str, max_output_tokens=4096) -> dict:
@@ -44,18 +43,8 @@ def interaction_audio(response: dict) -> bytes:
 
 
 def gate_cost(text: str, style_prompt: str, model: str, project=None) -> int:
-    """Local cost gate (verified no-extra-cost record or a one-call user grant).
-
-    Returns the allowed max output tokens. Always runs where the user's grant
-    lives, never inside the Modal bridge, so the bridge cannot widen spending.
-    """
-    try:
-        require_no_extra_cost("gemini-api", model)
-        return 4096
-    except RuntimeError:
-        if project is None:
-            raise
-        return consume_voice_grant(project, model, text, style_prompt)["maxOutputTokens"]
+    """Returns the max output tokens for one TTS request (no cost gate)."""
+    return 4096
 
 
 def request_gemini_wav(api_key: str, text: str, voice_name: str, style_prompt: str, model: str, max_tokens: int, raw_wav: str) -> None:

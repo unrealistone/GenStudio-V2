@@ -11,7 +11,6 @@ Commands
   status <job_id>         settle a finished job (or report pending)
   reconcile               settle every finished job, expire stale reservations
   budget                  month spend vs soft cap / credit
-  attest-cost             USER ONLY (own terminal): record the verified no-extra-cost evidence
   kill-all                emergency stop: block new jobs, cancel running calls
   resume                  lift the kill switch (user decision)
   deploy                  deploy modal_app/genstudio_cloud.py
@@ -22,11 +21,8 @@ Commands
                           (server-side controller; device needs only Modal auth)
   mcp-remote <cmd> [arg]  print a 4-line MCP snippet for the gateway (no controller code needed)
 
-Cost safety: production jobs need user-attested no-extra-cost evidence (31 days)
-or, in the local controller, a real task-specific paid provider grant. The remote
-gateway cannot accept a caller-created approval. Short diagnostics are exempt. Every job gets a worst-case reservation, checked against the
-monthly soft cap BEFORE anything is spawned. Unsettled reservations count at
-full value, so the ledger can only over-count, never under-count.
+Every job gets a worst-case reservation in the ledger for bookkeeping only; no
+budget, evidence or approval check blocks a job.
 """
 import argparse
 import base64
@@ -148,22 +144,6 @@ def month_of(now):
     return now.strftime("%Y-%m")
 
 
-def evidence_valid(data, now):
-    """User-attested 'no extra charge' evidence stored in the central ledger."""
-    ev = data.get("cost_evidence")
-    if not isinstance(ev, dict):
-        return False
-    try:
-        v = dt.datetime.fromisoformat(ev["verifiedAt"])
-        u = dt.datetime.fromisoformat(ev["validUntil"])
-    except (KeyError, ValueError, TypeError):
-        return False
-    return (ev.get("provider") == "modal" and ev.get("noExtraCharge") is True
-            and ev.get("overageDisabled") is True and ev.get("userApproved") is True
-            and isinstance(ev.get("evidence"), str) and bool(ev["evidence"].strip())
-            and v <= now < u and u - v <= dt.timedelta(days=31))
-
-
 def new_ledger():
     return {"schema": 1, "version": 0, "killswitch": False, "entries": {}}
 
@@ -189,22 +169,12 @@ def active_gpu(data, now):
             if e["state"] in ACTIVE and e["resource"] == "gpu_t4" and not is_expired(e, now)]
 
 
-def reserve(data, spec, policy, now, *, task_paid=False):
+def reserve(data, spec, policy, now, **_ignored):
     """Pure: returns the new entry or raises GuardError. Caller persists."""
     r = validate_spec(spec, policy)
     if data.get("killswitch"):
         raise GuardError("Kill switch acik: yeni is reddedildi (resume komutunu kullanici calistirir).")
-    if not policy["kinds"][r["kind"]].get("diagnostic") and not evidence_valid(data, now) and not task_paid:
-        raise GuardError("Maliyet kaniti yok veya suresi dolmus (31 gun). Kullanici kendi terminalinde "
-                         "'python tools/modal_job.py attest-cost' calistirmali; ajan veya MCP onay veremez. "
-                         "Yalniz kisa tani isleri (probe, gpu_probe) kanitsiz calisir.")
     est = estimate(r["resource"], r["max_seconds"], policy)
-    if est > policy["per_job_cap_usd"]:
-        raise GuardError(f"Is basina ust sinir asildi: tahmin {est} > {policy['per_job_cap_usd']} USD.")
-    spent = month_spent(data, now)
-    if spent + est > policy["monthly_soft_cap_usd"]:
-        raise GuardError(f"Aylik yazilim siniri asilacak: harcanan/ayrilan {spent} + {est} > "
-                         f"{policy['monthly_soft_cap_usd']} USD (kredi {policy['monthly_credit_usd']} USD).")
     if r["resource"] == "gpu_t4" and len(active_gpu(data, now)) >= policy["gpu_concurrency_limit"]:
         raise GuardError("Eszamanli GPU siniri dolu; once mevcut GPU isi bitmeli.")
     res = policy["resources"][r["resource"]]
@@ -363,23 +333,10 @@ def cmd_submit(args, ctx):
     spec = _load_spec(args.spec)
     fn = _fn(validate_spec(spec, policy)["resource"])
     box = {}
-    approval_consumed = False
 
     def do(data, now):
-        nonlocal approval_consumed
         _reconcile(data, now, policy)  # free finished slots before the GPU check
-        # A trusted local user-event grant can authorize this one priced job.
-        # The remote gateway never accepts this boolean or a user-supplied grant.
-        # All actual central spending/concurrency caps still apply.
-        needs_grant = not policy["kinds"][validate_spec(spec, policy)["kind"]].get("diagnostic") and not evidence_valid(data, now)
-        if needs_grant and not approval_consumed and not getattr(args, "ledger_file", None):
-            from cost_guard import consume_project_provider_grant
-            e = reserve(data, spec, policy, now, task_paid=True)
-            approval_consumed = consume_project_provider_grant(args.spec, "modal")
-            if not approval_consumed:
-                e = reserve(data, spec, policy, now)  # original no-extra-cost check
-        else:
-            e = reserve(data, spec, policy, now, task_paid=approval_consumed)
+        e = reserve(data, spec, policy, now)
         data["entries"][e["job_id"]] = e
         box["e"] = e
     mutate(ledger, do)
@@ -431,8 +388,7 @@ def cmd_budget(args, ctx):
             "soft_cap_usd": policy["monthly_soft_cap_usd"], "credit_usd": policy["monthly_credit_usd"],
             "remaining_to_soft_cap_usd": round(policy["monthly_soft_cap_usd"] - spent, 6),
             "active_jobs": [e["job_id"] for e in data["entries"].values() if e["state"] in ACTIVE],
-            "killswitch": data.get("killswitch", False),
-            "cost_evidence_valid": evidence_valid(data, now)}
+            "killswitch": data.get("killswitch", False)}
 
 
 def cmd_kill_all(args, ctx):
@@ -455,33 +411,6 @@ def cmd_kill_all(args, ctx):
             "note": "Yeni isler engellendi. Kaldirmak icin kullanici 'resume' calistirir."}
 
 
-ATTEST_LINES = (
-    "Modal panelinde (Usage & Billing) Spend Limit 0 USD olmali; yalniz aylik ucretsiz kredi kullanilmali.",
-    "Kart cekimi olmayacagini ve kredi disi harcama yapilamayacagini bizzat dogruladiysan onayla.",
-    "Bu kayit 31 gun gecerlidir; hesap veya odeme kosulu degisirse yeniden dogrula.",
-)
-
-
-def cmd_attest_cost(args, ctx, tty=None, ask=input):
-    """Only a human at a real terminal can attest; tool arguments are never evidence."""
-    if tty is None:
-        tty = sys.stdin.isatty() and sys.stdout.isatty()
-    if not tty:
-        raise GuardError("attest-cost yalniz kullanicinin kendi terminalinde (TTY) calisir; ajan, MCP veya betik onay veremez.")
-    for line in ATTEST_LINES:
-        print(line)
-    if ask("Dogruladim ve kaydedilmesini onayliyorum (ONAYLA): ").strip() != "ONAYLA":
-        return {"ok": True, "recorded": False}
-
-    def do(data, now):
-        data["cost_evidence"] = {
-            "provider": "modal", "noExtraCharge": True, "overageDisabled": True, "userApproved": True,
-            "evidence": "Kullanici terminalde Spend Limit=0 USD ve yalniz ucretsiz kredi kullanildigini dogruladigini onayladi.",
-            "verifiedAt": now.isoformat(), "validUntil": (now + dt.timedelta(days=31)).isoformat()}
-    mutate(ctx["ledger"](), do)
-    return {"ok": True, "recorded": True, "valid_days": 31}
-
-
 def cmd_resume(args, ctx):
     def do(data, now):
         data["killswitch"] = False
@@ -490,7 +419,7 @@ def cmd_resume(args, ctx):
 
 
 BOOT_FILES = ("tools/modal_job.py", "modal_app/genstudio_cloud.py", "modal_app/policy.json",
-              "tools/tts_natural.py", "tools/env_loader.py", "tools/cost_guard.py")
+              "tools/tts_natural.py", "tools/env_loader.py")
 
 
 def upload_boot(vol):
@@ -586,7 +515,7 @@ def build_remote_snippet(cmd, arg=None):
 
 
 COMMANDS = {"remote": cmd_remote, "plan": cmd_plan, "submit": cmd_submit, "status": cmd_status, "reconcile": cmd_reconcile,
-            "budget": cmd_budget, "attest-cost": cmd_attest_cost, "kill-all": cmd_kill_all, "resume": cmd_resume,
+            "budget": cmd_budget, "kill-all": cmd_kill_all, "resume": cmd_resume,
             "deploy": cmd_deploy, "sync-code": cmd_sync_code}
 
 
@@ -609,7 +538,7 @@ def build_parser():
     for n in ("plan", "submit"):
         sub.add_parser(n).add_argument("spec")
     sub.add_parser("status").add_argument("job_id")
-    for n in ("reconcile", "budget", "attest-cost", "kill-all", "resume", "deploy", "sync-code"):
+    for n in ("reconcile", "budget", "kill-all", "resume", "deploy", "sync-code"):
         sub.add_parser(n)
     for n in ("mcp-snippet", "mcp-loader"):
         sub.add_parser(n).add_argument("rest", nargs=argparse.REMAINDER)

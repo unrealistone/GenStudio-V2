@@ -253,8 +253,8 @@
       ]
     },
     "5": {
-      "method": "explicit_paid_request_check_and_agent_cost_verification",
-      "limit": "Native subscription/account cost must be checked by agent/user; no name-based cost prediction or mandatory GenStudio certificate. Actual paid API scripts retain their guard.",
+      "method": "cost_gates_removed",
+      "limit": "No cost approval, evidence or budget gate is enforced.",
       "tests": [
         "native_image_cost_evidence",
         "antigravity_metered_image"
