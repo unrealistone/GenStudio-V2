@@ -1608,7 +1608,9 @@ ${r.stderr}`);
       send({hook_event_name:"PostToolUse",tool_name:"Write",tool_input:{file_path:path.join(work,"a.txt")},tool_response:{}});
       const nag=r=>/"decision":"block"/.test(r.stdout)&&/Planında/.test(r.stdout);
       const first=nag(send({hook_event_name:"Stop",last_assistant_message:"Bitti."})),second=nag(send({hook_event_name:"Stop",last_assistant_message:"Bitti.",stop_hook_active:true}));
-      return closed&&planWritable&&freeRead&&rejected&&opened&&first&&!second;
+      send({hook_event_name:"PostToolUse",tool_name:"Bash",tool_input:{command:"python engine/subtitle-kit/make_ass.py w.json o.ass"},tool_response:{exitCode:0}});
+      const done=!nag(send({hook_event_name:"Stop",last_assistant_message:"Bitti.",stop_hook_active:true}));
+      return closed&&planWritable&&freeRead&&rejected&&opened&&first&&second&&done; // no 'second time passes': only running the tool (or amending the plan) ends the block
     }finally{fs.rmSync(home,{recursive:true,force:true});fs.rmSync(work,{recursive:true,force:true})}
   });
   run("coverage",()=>Object.keys(policy.rules).length===10&&Object.values(policy.rules).every(r=>(r.tests??[]).every(t=>out.includes(t))));

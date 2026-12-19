@@ -245,12 +245,12 @@ try {
     if(seen.lesson)lessons.append(root,seen.lesson);
   }
   // The plan is accepted by the system, never by the agent's say-so: re-run the same mechanical check on the file.
-  if(type==="PostToolUse"&&verdict.state?.active&&!verdict.state.active.planOk&&!event.delegated&&/plan_parts\.cjs["']?\s+check\b/.test(String(event.tool_input?.command??event.tool_input?.CommandLine??""))){
+  if(type==="PostToolUse"&&verdict.state?.active&&!event.delegated&&/plan_parts\.cjs["']?\s+check\b/.test(String(event.tool_input?.command??event.tool_input?.CommandLine??""))){
     try{
       const cmd=String(event.tool_input.command??event.tool_input.CommandLine),arg=/plan_parts\.cjs["']?\s+check\s+(?:"([^"]+)"|'([^']+)'|(\S+))/.exec(cmd);
       const base=event.cwd||root,file=path.resolve(base,arg?(arg[1]??arg[2]??arg[3]):"work-plan.json");
       const result=require("./plan-check.cjs").check(root,file);
-      if(result.ok)verdict.state={...verdict.state,active:{...verdict.state.active,planOk:true,expect:result.parts.filter(x=>x.runnable).map(x=>({name:x.part,tools:[x.choice]})),expectUsed:[]}};
+      if(result.ok)verdict.state={...verdict.state,active:{...verdict.state.active,planOk:true,expect:result.parts.filter(x=>x.runnable).map(x=>({name:x.part,tools:[x.choice]})),expectUsed:(verdict.state.active.expectUsed??[]).filter(n=>result.parts.some(x=>x.runnable&&x.part===n))}};
     }catch{}
   }
   // Measurable "applied": a planned tool counts as used only when it actually ran successfully
@@ -307,11 +307,10 @@ try {
     }
     return output;
   };
-  if(type==="Stop"&&verdict.allow&&verdict.state?.active?.turnMode==="work"&&!verdict.state.active.expectNagged&&event.stop_hook_active!==true&&(verdict.state.active.workCount??0)>0){
+  if(type==="Stop"&&verdict.allow&&verdict.state?.active?.turnMode==="work"&&(verdict.state.active.workCount??0)>0){
     const a=verdict.state.active,unused=(a.expect??[]).filter(e=>!(a.expectUsed??[]).includes(e.name));
     if(unused.length){
-      verdict.state={...verdict.state,active:{...a,expectNagged:true}};save(verdict.state);
-      const reason="Planında seçtiğin araçlar çalıştırılmadı: "+unused.map(e=>e.name+" ("+e.tools.slice(0,3).join(", ")+")").join("; ")+". Planladığın gibi çalıştır; plan değiştiyse nedenini tek cümleyle yaz ve bitir. Bu kontrol bir kez yapılır.";
+      const reason="Planında seçtiğin araçlar çalıştırılmadı: "+unused.map(e=>e.name+" ("+e.tools.slice(0,3).join(", ")+")").join("; ")+". Çalıştır. Plan gerçekten değiştiyse work-plan.json'u güncelle ve node tools/plan_parts.cjs check çalıştır; araç çalışmadan veya plan güncellenmeden iş bitmez.";
       console.log(JSON.stringify(nativeEvidence.stopOutput(platform,reason,true)));return;
     }
   }
