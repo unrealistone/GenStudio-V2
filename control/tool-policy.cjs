@@ -199,7 +199,9 @@ function evaluateTool(event, state, policy, platform, options={}) {
           const g=grantable(p)&&!targets.isRoot(p);
           return {...ask(g?GRANT_REASON+" Şu an: kural/denetim dosyası değişikliği.":"Kural ve denetim dosyası değişikliği için açık onay gerekli.","special"),grantable:g};
         }
-        if(persistentTarget(p)&&!scopes.includes("memory")){
+        const noteWrite=options.runtime===true&&require("./brain-authority.cjs").allows(state.active,event,targets,p)&&
+          (name!=="apply_patch"||patchPaths(input).every(e=>["Add File","Update File"].includes(e.operation)));
+        if(persistentTarget(p)&&!scopes.includes("memory")&&!noteWrite){
           const g=grantable(p);
           return {...ask(g?GRANT_REASON+" Şu an: kalıcı bilgi veya yetenek değişikliği.":"Kalıcı bilgi veya yetenek değişikliği için açık onay gerekli.","special"),grantable:g};
         }

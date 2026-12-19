@@ -196,7 +196,7 @@ try {
   }).status === 0;
   // Current branch, only to recognise the plain "git push origin <work branch>" inside the repo grant.
   const workBranch=event.hook_event_name==="PreToolUse"&&state?.active?(()=>{const r=spawnSync("git",["-C",root,"rev-parse","--abbrev-ref","HEAD"],{encoding:"utf8",timeout:2000,windowsHide:true});return r.status===0?r.stdout.trim():""})():"";
-  const verdict=evaluate(event,state,policy,platform,{runtime:true,relaxAfterGo:true,environment:process.env,repoRoot:root,workBranch,discoveryGate:true,home:os.homedir(),brain:process.env.GENSTUDIO_BRAIN_PATH,canonical,internalRecipient,verifyReadOnlyScript,repoEntryExists,repoEntryIgnored});
+  const verdict=evaluate(event,state,policy,platform,{runtime:true,relaxAfterGo:true,environment:process.env,repoRoot:root,workBranch,discoveryGate:true,home:os.homedir(),brain:state?.active?.brainRoot??process.env.GENSTUDIO_BRAIN_PATH,canonical,internalRecipient,verifyReadOnlyScript,repoEntryExists,repoEntryIgnored});
   if(platform==="antigravity"&&event.hook_event_name==="UserPromptSubmit"&&!delegation&&verdict.state?.active?.goTurn===true)grantId=randomId();
   const type=event.hook_event_name;
   if(promptId)verdict.state={...verdict.state,lastUserPromptId:promptId};
@@ -217,6 +217,21 @@ try {
         }
       }
     }catch{} // A failed scan is not evidence; existing discovery route remains available.
+  }
+  if(type==="UserPromptSubmit"&&verdict.state?.active?.request?.text&&!verdict.state.active.brainResolved){
+    const active={...verdict.state.active,brainResolved:true};
+    // One host-side, read-only resolution after authorization. An absent
+    // vault is not a reason to suspend independent production.
+    for(const python of process.platform==="win32"?["python","py"]:["python3","python"]){
+      const result=spawnSync(python,[path.join(root,"tools","brain_path.py")],{cwd:root,encoding:"utf8",timeout:3000,maxBuffer:65536,windowsHide:true});
+      if(result.error?.code==="ENOENT")continue;
+      if(result.status===0){
+        const candidate=String(result.stdout??"").trim();
+        if(path.isAbsolute(candidate)&&fs.existsSync(path.join(candidate,"wiki","Dizin.md")))active.brainRoot=fs.realpathSync(candidate);
+      }
+      break;
+    }
+    verdict.state={...verdict.state,active};
   }
   if(type==="UserPromptSubmit"&&verdict.state?.active?.production&&verdict.state.active.turnMode==="work"){
     const production=require("./production-task.cjs");

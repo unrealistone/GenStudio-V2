@@ -56,6 +56,18 @@ async function main(){
   assert.equal(observed.readSources["https://example.org/report"],"A genuine retrieved passage, with spaces.");
   const failed=audit.update(observed,{tool_name:"WebFetch",tool_input:{url:"https://example.com/report"},tool_response:{text:"Failed source"}},"PostToolUseFailure");
   assert(!Object.hasOwn(failed.readSources,"https://example.com/report"));
+  const brain=require("./brain-authority.cjs");
+  const {makeTargets}=require("./targets.cjs");
+  assert(brain.intent("Bu bilgiyi AI Brain'e kaydet -go"));
+  assert(!brain.intent("AI Brain'i sadece oku -go"));
+  assert(!brain.intent("AI Brain'e kaydetme -go"));
+  const vault=path.resolve(root,"../AI Brain");
+  const target=makeTargets({root,cwd:root,brain:vault});
+  const task={request:{text:"Bu bilgiyi AI Brain'e kaydet -go"},brainRoot:vault};
+  assert(brain.allows(task,{},target,path.join(vault,"wiki","Video","note.md")));
+  assert(!brain.allows(task,{},target,path.join(vault,"wiki","Dizin.md")));
+  assert(!brain.allows(task,{},target,path.join(vault,"tools","wiki.py")));
+  assert(!brain.allows(task,{delegated:true},target,path.join(vault,"wiki","Video","note.md")));
   console.log("system rule regression checks passed");
 }
 main().catch(e=>{console.error(e);process.exitCode=1});
