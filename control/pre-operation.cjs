@@ -58,7 +58,7 @@ function check(active,event,policy,platform,options={}){
   // Known raw paid speech/API commands must not substitute a project voice
   // executor. A string claiming to contain a cost guard is not authority.
   const paid=stage.paidProvider(cmd,cwd,p.workspace??cwd,{trustGuard:false});
-  if(paid&&!run&&paid!=="modal")return "Madde 5: doğrudan ücretli çağrı yerine mevcut tek-çağrılık maliyet denetimi olan üretim aracını kullan.";
+  if(paid&&!run&&paid!=="modal")return "Madde 5: doğrudan ücretli çağrının sistemce doğrulanmış bütçe denetimi yok; kayıtlı maliyet denetimli üretim yöntemini kullan.";
   if(!run)return null;
   if(["catalog","doctor"].includes(run.operation))return null;
   if(run.operation==="prepare")return "Madde 3: görev hazırlığını ana hook gerçek kullanıcı isteğinden oluşturur; ajan yeni görev kaydı oluşturamaz.";

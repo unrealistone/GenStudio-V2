@@ -93,6 +93,22 @@ function invariant(active){
     return null;
   }catch{return 'Yetkilendirilmiş görev kaydı okunamadı; aynı görevin özgün hazırlığını geri yükle.';}
 }
+// The producer owns these inputs and measured results. Apply this to
+// visible file destinations BEFORE both direct writes and shell effects.
+function protectedRelative(p,rel){
+  if(!p?.native_host||typeof rel!=="string")return false;
+  const key=rel.replace(/\\/g,"/").toLowerCase();
+  return key==="job.json"||key==="brief.md"||key==="cost_ledger.jsonl"||
+    key==="plan.json"&&p.workflow===2||
+    /^(?:parts\/\.(?:receipts|decisions))(?:\/|$)/.test(key)||
+    Object.values(p.phaseContexts??{}).some(c=>String(c.path).replace(/\\/g,"/").toLowerCase()===key)||
+    /^(?:audio\/(?:word_integrity|raw_words|voice_delivery|trim_record|tts_cache|voice_report|bridge_tts_request|bridge_tts_result)\.json|audio\/(?:raw|clean|trimmed|master_48k)\.wav|critic\/(?:script_pass|production_gate_pass|job_delivery)\.json)$/.test(key);
+}
+function protectedTarget(p,targets,filename,at){
+  if(!p?.native_host||!p.workspace||!targets)return false;
+  const roots=targets.paths(p.workspace,undefined,true);
+  return targets.paths(filename,at,true).some(file=>roots.some(root=>file.startsWith(root+"/")&&protectedRelative(p,file.slice(root.length+1))));
+}
 function phasesFor(active,event,policy){
   const p=active.production,i=event.tool_input??{},n=event.tool_name,phases=new Set(),cmd=String(i.command??i.CommandLine??'');
   const add=(...xs)=>xs.forEach(x=>phases.add(x));
@@ -102,8 +118,8 @@ function phasesFor(active,event,policy){
   const targets=write?[...new Set([...writePaths(n,i),target].map(relative).filter(Boolean))]:[];
   if((policy.tools?.web??[]).includes(n)||/^mcp_.*(?:search_web|web_search|fetch_url|navigate)$/.test(n))add('director');
   for(const rel of targets){
-    if(rel==='job.json'||rel==='BRIEF.md'||(rel.startsWith('parts/.receipts/')||rel.startsWith('parts/.decisions/'))||Object.values(p.phaseContexts??{}).some(c=>c.path===rel))return {protected:rel,phases:[]};
-    if(p.native_host&&/^(?:audio\/(?:word_integrity|raw_words|voice_delivery|trim_record|tts_cache|voice_report)\.json|audio\/(?:raw|clean|trimmed|master_48k)\.wav|critic\/(?:script_pass|production_gate_pass|job_delivery)\.json)$/.test(rel))return {protected:rel,phases:[]};
+    if(protectedRelative(p,rel))return {protected:rel,phases:[]};
+    if(!p.native_host&&(rel==='job.json'||rel==='BRIEF.md'||rel.startsWith('parts/.receipts/')||rel.startsWith('parts/.decisions/')||Object.values(p.phaseContexts??{}).some(c=>c.path===rel)))return {protected:rel,phases:[]};
     if(p.creativeProtocol&&rel==="01_story_radio.json")return {creative:rel,phases:[]};
     add('director');
     if(/(?:^|\/)(?:01_story[^/]*|script[^/]*|senaryo[^/]*|narration[^/]*)\.(?:md|txt|json)$/i.test(rel))add('script');
@@ -163,4 +179,4 @@ function workerPhases(active,text){
   const selected=groups.filter(([,r])=>r.test(s)).map(([k])=>k);
   return selected.length?['director',...selected]:undefined;
 }
-module.exports={bundle,workerPhases,readReceipt,readTarget,observe,current,missing,phasesFor,gate,finishIssues,invariant};
+module.exports={protectedRelative,protectedTarget,bundle,workerPhases,readReceipt,readTarget,observe,current,missing,phasesFor,gate,finishIssues,invariant};

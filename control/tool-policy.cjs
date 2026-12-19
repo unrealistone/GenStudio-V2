@@ -91,6 +91,11 @@ function evaluateTool(event, state, policy, platform, options={}) {
   const sensitiveRepoGranted=state.repoUnlocked===true&&state.active.learningMode!=="review"&&!event.delegated&&!(typeof event.agent_id==="string"&&Object.hasOwn(state.active.children??{},event.agent_id));
   const targetOptions={root:options.repoRoot,cwd,home:options.home,brain:options.brain,canonical:options.canonical,learningReview:state.active.learningMode==="review"};
   const targets=options.repoRoot?makeTargets({...targetOptions,repoGrant:sensitiveRepoGranted}):null;
+  if(options.runtime&&targets&&state.active.production?.native_host){
+    const baseProtected=targets.protected;
+    const productionProtected=require("./phase-contract.cjs").protectedTarget;
+    targets.protected=(p,at)=>baseProtected(p,at)||productionProtected(state.active.production,targets,p,at);
+  }
   // A protected/persistent path is grantable when it lies inside the repo (outside it, the grant does not apply).
   const grantable=p=>!!targets&&!repoGranted&&state.active.learningMode!=="review"&&targets.inRepo(p)&&!targets.isRoot(p)&&!targets.protected(p)&&!targets.persistent(p);
   const protectedTarget=p=>targets?targets.protected(p):matchesProtected(pathParts(p),policy.protected);

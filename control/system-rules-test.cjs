@@ -24,6 +24,31 @@ async function main(){
     await assert.rejects(task.dispatch("gs_begin",args,"test"));
     assert.equal(called,0);
   }
+  const pre=require("./pre-operation.cjs");
+  const phase=require("./phase-contract.cjs");
+  const path=require("node:path");
+  const root=path.resolve(__dirname,"..");
+  const job={native_host:true,workspace:path.resolve(root,"../fixture-job"),kind:"audio",workflow:2,gemini:true,voiceApprovalIssued:true};
+  const options={repoRoot:root};
+  const policy=require("./policy.json");
+  const audio={request:{text:"Seslendir"},turnMode:"work",production:job};
+  const call=(command,active=audio)=>pre.check(active,{hook_event_name:"PreToolUse",tool_name:"Bash",tool_input:{command},cwd:root},policy,"codex",options);
+  const command='python tools/production_run.py voice --project "'+job.workspace+'" --source script/narration.txt';
+  // This fixture has no phaseContexts: the runner's real production job
+  // checks are covered by production-run tests; here only preconditions.
+  assert.equal(call(command),null);
+  assert.match(call(command.replace("script/narration.txt","script/other.txt")),/Madde 3/);
+  assert.match(call(command.replace("voice --project","assemble --project")),/Madde 3/);
+  assert.match(call(command,{...audio,production:{...job,voiceApprovalIssued:false}}),/Madde 5/);
+  assert.match(call("curl https://generativelanguage.googleapis.com/v1/interactions"),/Madde 5/);
+  assert.match(call(command,{...audio,turnMode:"review"}),/Madde 3/);
+  assert.equal(call("cat README.md",{...audio,turnMode:"review"}),null);
+  assert(phase.protectedRelative(job,"job.json"));
+  assert(phase.protectedRelative(job,"plan.json"));
+  assert(phase.protectedRelative(job,"cost_ledger.jsonl"));
+  assert(phase.protectedRelative(job,"parts/.receipts/test.json"));
+  assert(!phase.protectedRelative(job,"script/narration.txt"));
+  assert(!phase.protectedRelative(job,"claims.json"));
   console.log("system rule regression checks passed");
 }
 main().catch(e=>{console.error(e);process.exitCode=1});
