@@ -101,6 +101,35 @@ class CreativeTests(TestCase):
         self.cw.execute(self.p,{'id':'scene','operation':'creative','fills':{'body':'<img>'}})
         self.assertEqual(self.calls,[(q['candidates'][0]['operator'],'<main style="color:red"><img></main>')])
 
+    def test_bound_values_are_the_producer_input(self):
+        q = self.story()
+        # Exercise the same compiler without a news material fixture gate.
+        self.j.update(workflow=2, news=False)
+        q["candidates"] = q["candidates"][:1]
+        q["selected"] = "a"
+        candidate = q["candidates"][0]
+        # A quoted specialist example without an actual bound value is rejected.
+        with self.assertRaises(JobError):
+            self.cw.prepare(self.p, q)
+        candidate["basis"][1]["value"] = "Gerçek olaydan türetilen giriş."
+        candidate["artifact"]["segments"][0] = {"id":"opening","from_basis":[1]}
+        result = self.cw.prepare(self.p, q)
+        self.assertEqual(result["producer_input"]["artifact"]["segments"][0]["literal"],
+                         "Gerçek olaydan türetilen giriş.")
+        self.cw.execute(self.p, {"id":"story","operation":"creative",
+                                 "fills":{"why":"Sebep.","end":"Sonuç."}})
+        self.assertTrue(read_json(self.p/"01_story_radio.json")["radio_cut_text"].startswith(
+            "Gerçek olaydan türetilen giriş."))
+
+    def test_conflicting_bound_values_are_not_compiled(self):
+        q=self.story()
+        c=q["candidates"][0]
+        c["basis"][0]["value"]="Bir"
+        c["basis"][1]["value"]="İki"
+        c["artifact"]["segments"][0]={"id":"opening","from_basis":[0,1]}
+        with self.assertRaises(JobError):
+            self.cw.prepare(self.p,q)
+
     def test_only_exact_user_fixed_opening_can_skip_alternatives(self):
         q=self.story();q['candidates']=q['candidates'][1:2];opening=q['candidates'][0]['artifact']['segments'][0]['literal'];q['fixed_opening']=opening
         with self.assertRaises(JobError): self.cw.prepare(self.p,q)

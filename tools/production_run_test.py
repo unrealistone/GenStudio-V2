@@ -65,7 +65,7 @@ class ProductionTests(unittest.TestCase):
             context=wu.prepare(p,{"id":"story","operation":"creative","phase":"script","context_only":True})
             quote=context["sources"]["script/style_context.md"]["text"].splitlines()[0]
             basis=[{"source":"script/material.md","quote":"Somut olay"},{"source":"script/style_context.md","quote":quote}]
-            options=[{"id":key,"direction":"Gerçek olaydan nedene geç.","basis":basis,"artifact":{"format":"story","path":"01_story_radio.json","segments":[{"id":"opening","literal":hook},{"id":"body","direction":"Olayı açıkla."}]}} for key,hook in (("a","Açılış A."),("b","Açılış B."),("c","Açılış C."))]
+            options=[{"id":key,"direction":"Gerçek olaydan nedene geç.","basis":[{**item,"value":hook} for item in basis],"artifact":{"format":"story","path":"01_story_radio.json","segments":[{"id":"opening","from_basis":[0,1]},{"id":"body","direction":"Olayı açıkla."}]}} for key,hook in (("a","Açılış A."),("b","Açılış B."),("c","Açılış C."))]
             decision=wu.prepare(p,{"id":"story","operation":"creative","phase":"script","goal":"Doğal anlatım","candidates":options,"selected":"b"})
             self.assertEqual(decision["producer_input"]["id"],"b")
             with self.assertRaises(pr.JobError):

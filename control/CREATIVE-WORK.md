@@ -24,11 +24,11 @@
     {
       "id":"a",
       "direction":"Bu yaklaşımın işe özgü gerekçesi ve akışı",
-      "basis":[{"source":"script/material.md","quote":"Gerçek malzemedeki birebir ifade"},{"source":"script/style_context.md","quote":"İlgili onaylı örnekteki birebir ifade"}],
+      "basis":[{"source":"script/material.md","quote":"Gerçek malzemedeki birebir ifade","value":"Bu habere özel gerçek giriş cümlesi."},{"source":"script/style_context.md","quote":"İlgili onaylı örnekteki birebir ifade","value":"Bu habere özel gerçek giriş cümlesi."}],
       "artifact":{
         "format":"story","path":"01_story_radio.json",
         "metadata":{"genre":"shorts-kinetic","channel":"teknoloji","acts":["İşe özel yapı"]},
-        "segments":[{"id":"opening","literal":"Bu habere özel gerçek giriş cümlesi."},{"id":"next","direction":"Seçilen akışın sıradaki parçası"}]
+        "segments":[{"id":"opening","from_basis":[0,1]},{"id":"next","direction":"Seçilen akışın sıradaki parçası"}]
       }
     }
   ],
@@ -37,6 +37,8 @@
 ```
 
 Haber için mevcut skill'deki diğer gerçek giriş alternatiflerini ekle; kullanıcı açılışı aynen belirttiyse yalnız brief'teki birebir metni `fixed_opening` olarak kullan. Sahne veya başka yaratıcı dosya için `format:"text"`, gerçek proje içi çıktı yolu, gerektiğinde literal kod/parametre parçaları, serbest içerik parçaları ve seçilen mevcut teknik işlem için `operator` alanı (normal work-unit request) kullan. Yalnız araç tercihi gereken yaratıcı parçada artifact olmadan gerçek operator yeterlidir.
+
+Her seçenekte ilgili uzmanlık bağlamından gelen somut değer, gerçek parça için `from_basis` (dayanak dizisinin sıfır tabanlı indeksleri) ile bağlanır; haberde malzeme de gerçek girdiye bağlanır. Araçta desteklenen bir üretim parametresi de `{"from_basis":[0]}` biçiminde bağlanabilir. Bağlanan değer derlenir, ayrı beyan/rapor değildir. Kod bu değerin kullanıldığını sağlar; modelin çıkarımının anlamsal doğruluğunu tek başına kanıtlamaz.
 
 4. `part` dönüşündeki **producer_input** seçilmiş gerçek girdidir. Aynı model, yeni denetmen olmadan, yalnız seçilen değişken parçaları işin doğal akışı içinde yazar. `execute --project ... --request ...` çağrısına örneğin `{"id":"story","operation":"creative","fills":{"next":"İkinci bölümün gerçek içeriği."}}` ver. Sistem parçaları seçilen sırayla ve değiştirilemez literal açılışla birleştirir; seçilen operator varsa gerçek oluşturulan dosyayı ona aktarır. Seçim kimliği ve kaynaklar sonradan değiştirilemez. Sahne kodu/birleştirme parçaları ve araç seçenekleri işiyle birlikte değişir.
 5. Mevcut teknik ve kaynak doğrulamalarını yalnız kendi işlevleri için kullan. Okuma/doğruluk kontrolünün geçmesi üslup kanıtı değildir. Görsel/işitsel kaliteyi ancak gerçek ürünü değerlendirerek öğreniriz. Kullanıcıya üretim karar dosyası veya denetim raporu değil, istenen çıktı verilir.

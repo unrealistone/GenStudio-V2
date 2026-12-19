@@ -74,10 +74,34 @@ def packet_path(project, part):
     return inside(project, "parts/.decisions/" + ident(part) + ".json", must_exist=False)
 
 
-def recipe(project, option):
+# Values are real producer input, not a separate application receipt.
+# A model interprets the reference; the compiler owns what is actually used.
+BOUND_PARAMETERS = {"feature", "duration", "fps", "style", "query", "limit", "language",
+                    "font", "primary_hex", "highlight_hex", "outline_hex", "max_words",
+                    "mode", "sources", "genre", "technique", "domain"}
+
+
+def basis_value(refs, anchors, bound):
+    if (not isinstance(refs, list) or not refs or
+            any(type(i) is not int or not 0 <= i < len(anchors) for i in refs) or
+            len(set(refs)) != len(refs)):
+        fail("Üretim girdisinin dayanak bağlantısı geçersiz.")
+    values = [anchors[i].get("value") for i in refs]
+    first = values[0]
+    if (type(first) not in (str, int, float, bool) or
+            isinstance(first, str) and not first.strip() or
+            any(type(v) is not type(first) or v != first for v in values)):
+        fail("Aynı üretim girdisine bağlanan dayanaklar tek somut değer taşımalı.")
+    bound.update(refs)
+    return first
+
+
+def recipe(project, option, anchors=None, bound=None):
     from work_units import read_part, select
     if not isinstance(option, dict):
         fail("Üretim seçeneği nesne olmalı.")
+    anchors = anchors if anchors is not None else []
+    bound = bound if bound is not None else set()
     out = {"id": ident(option.get("id")), "direction": string(option.get("direction"))}
     artifact = option.get("artifact")
     operator = option.get("operator")
@@ -102,11 +126,15 @@ def recipe(project, option):
             if not isinstance(segment, dict):
                 fail("Çıktı parçası nesne olmalı.")
             key = ident(segment.get("id"))
-            if key in seen or ("literal" in segment) == ("direction" in segment):
+            fields = set(segment) & {"literal", "direction", "from_basis"}
+            if key in seen or len(fields) != 1:
                 fail("Her çıktı parçası tek bir içerik veya üretim kararı taşımalı.")
             seen.add(key)
-            field = "literal" if "literal" in segment else "direction"
-            units.append({"id": key, field: string(segment[field])})
+            field = next(iter(fields))
+            if field == "from_basis":
+                units.append({"id": key, "literal": string(basis_value(segment[field], anchors, bound))})
+            else:
+                units.append({"id": key, field: string(segment[field])})
         if operator is None and not any("literal" in u for u in units):
             fail("Yalnız açıklama değil, seçimin çıktıya taşınan somut içeriği gerekli.")
         if fmt == "story" and "literal" not in units[0]:
@@ -118,7 +146,15 @@ def recipe(project, option):
                 fail("Metin ve giriş üretim kararından oluşturulur.")
             out["artifact"]["metadata"] = copy.deepcopy(meta)
     if operator is not None:
-        q = read_part(project, operator)
+        if not isinstance(operator, dict):
+            fail("Araç girdisi nesne olmalı.")
+        concrete = copy.deepcopy(operator)
+        for field, value in concrete.items():
+            if isinstance(value, dict) and "from_basis" in value:
+                if field not in BOUND_PARAMETERS or set(value) != {"from_basis"}:
+                    fail("Bu araç alanı dayanakla değiştirilemez: " + field)
+                concrete[field] = basis_value(value["from_basis"], anchors, bound)
+        q = read_part(project, concrete)
         if q.get("operation") == "creative":
             fail("İç içe yaratıcı yürütme yok.")
         selected, _ = select(q)
@@ -139,7 +175,8 @@ def prepare(project, request):
         fail("İşe uygun gerçek üretim seçenekleri gerekli.")
     compiled = []
     for option in options:
-        selected = recipe(p, option)
+        if not isinstance(option, dict):
+            fail("Üretim seçeneği nesne olmalı.")
         anchors = option.get("basis")
         if not isinstance(anchors, list) or not anchors:
             fail("Seçenek mevcut malzeme veya onaylı örnekle ilişkilendirilmeli.")
@@ -150,6 +187,19 @@ def prepare(project, request):
             quote = string(anchor.get("quote"))
             if source is None or quote not in source["text"]:
                 fail("Karar dayanağı gerçek görev bağlamında bulunamadı.")
+        bound = set()
+        selected = recipe(p, option, anchors, bound)
+        # In current workflows, an attached quote alone cannot satisfy the
+        # specialist/factual input requirement. The compiled value must be
+        # an actual output segment or supported parameter.
+        if j.get("workflow") == 2:
+            required = j.get("phase_contexts", {}).get(phase) or j.get("phase_contexts", {}).get("director")
+            required_sources = {required["path"]} if required else {"BRIEF.md"}
+            if phase == "script" and j.get("news"):
+                required_sources.add("script/material.md")
+            used = {anchors[i]["source"] for i in bound}
+            if not required_sources <= used:
+                fail("İlgili dayanak gerçek üretim girdisine bağlanmalı: " + ", ".join(sorted(required_sources - used)))
         selected["basis"] = anchors
         compiled.append(selected)
     if len({o["id"] for o in compiled}) != len(compiled):
