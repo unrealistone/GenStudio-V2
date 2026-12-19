@@ -1,0 +1,12 @@
+"use strict";
+const assert=require('node:assert/strict'),i=require('./creative-intent.cjs');
+const first='Sahi Teknoloji için bir gündem videosu yapalım. Test olacak bu seni sınayacağım. Gündem araştırması yap ve bana konular öner. -go';
+const next='tamam şimdi repodaki skillerimize ve dilimize göre bir metin yaz, repo ve ai braini iyi oku. dikey video olacak. -go';
+assert(i.topicsOnly(first));assert(i.scriptOnly(next));
+assert.deepEqual(i.carry(i.profile(first),next),{brand:'sahi',channel:'teknoloji',news:true});
+assert(!i.scriptOnly('Sahi Futbol için bir video yapacağız. Önce metin yaz. -go'));
+assert(!i.scriptOnly('Bu metni oku ve eleştir. -go'));
+assert(!i.topicsOnly('Konu öner ve sonra videoyu üret. -go'));
+assert(!i.carry(i.profile(first),'başka kanal için yeni metin yaz. -go').brand);
+assert.equal(i.carry(i.profile(first),'Sahi Futbol için senaryo yaz. -go').channel,'futbol');
+console.log('PASS: explicit script/topic scope and confirmed brand continuity');

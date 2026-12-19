@@ -5,8 +5,10 @@ const fs=require("node:fs"),path=require("node:path"),crypto=require("node:crypt
 const {spawnSync}=require("node:child_process");
 const evidence=require("./native-evidence.cjs");
 const phaseContract=require("./phase-contract.cjs");
+const intent=require("./creative-intent.cjs");
 const tr=s=>String(s??"").toLocaleLowerCase("tr").replace(/ı/g,"i").normalize("NFKD").replace(/\p{M}/gu,"");
 const isVideoRequest=text=>{
+  if(intent.scriptOnly(text)||intent.topicsOnly(text))return false;
   const s=tr(text);
   if(/\b(?:nasil|mumkun mu|yapabilir misin|yapabilir miyim|ne demek|nasil yapilir)\b/.test(s)&&!/(?:\b(?:yapacagiz|uretecegiz|hazirlayacagiz|olusturacagiz)\b)/.test(s))return false;
   return /\b(?:video(?:yu|su|sunu|nun|muz)?|reels|shorts)\b[^.!?\n]{0,90}\b(?:yap(?:acagiz|alim|acaksin|ilacak)?|uret\w*|hazirla\w*|olustur\w*|cikar\w*|olacak)\b/.test(s)||/\b(?:yap|uret|hazirla|olustur)\s+(?:bir\s+)?(?:video|shorts|reels)\b/.test(s);
@@ -20,19 +22,20 @@ function refinement(text){
   if(isVideoRequest(text)||/\b(?:yeni gorev|baska gorev|baska konu|baska video)\b/.test(s))return false;
   return voiceApproval(text)||reviewOnly(text)||/\b(?:metn\w*|seslendirme\w*|ses maliyeti|gorsel\w*|goruntu\w*|klip\w*|anlatim\w*|taslag\w*|senaryo\w*|kurgu\w*|sahne\w*|onceki|devam|bu video|bu is|repoda|ai brain)\b/.test(s);
 }
-function describe(text){
-  if(!isVideoRequest(text)||reviewOnly(text))return null;
+function describe(text,profile=intent.profile(text)){
+  const script=intent.scriptOnly(text);
+  if((!script&&!isVideoRequest(text))||reviewOnly(text))return null;
   const s=tr(text);
   const m=/(\d+(?:[.,]\d+)?)\s*(saniye|sn\b|dakika|dk\b)/.exec(s);
   const duration=m?Number(m[1].replace(",","."))*(/^(?:dakika|dk)/.test(m[2])?60:1):null;
   const aspect=/\b(?:dikey|9\s*:\s*16)\b/.test(s)?"9:16":/\b(?:yatay|16\s*:\s*9)\b/.test(s)?"16:9":/\b1\s*:\s*1\b/.test(s)?"1:1":/\b4\s*:\s*5\b/.test(s)?"4:5":null;
-  const brand=/\bsahi\b/.test(s)?"sahi":/\bunrealistone\b/.test(s)?"unrealistone":null;
-  const channel=/\bsahi\s+futbol\b/.test(s)?"futbol":/\bsahi\s+(?:teknoloji|tech)\b/.test(s)?"teknoloji":/\bsahi\s+belgesel\b/.test(s)?"belgesel":null;
+  const brand=profile.brand??null;
+  const channel=profile.channel??null;
   const genre=/\b(?:tutorial|ekran kaydi|egitim videosu)\b/.test(s)?"tutorial-screen":/\bbelgesel\b/.test(s)?"documentary-history":/\b(?:roportaj|talking head)\b/.test(s)?"talking-head-broll":/\bshowreel\b/.test(s)?"motion-showreel":aspect==="9:16"?"shorts-kinetic":"hybrid";
   const voice=/\b(?:seslendirme|ses klon\w*|tts)\b/.test(s),clone=/\b(?:ses klon\w*|kendi sesim\w*)\b/.test(s),gemini=/\bgemini\b/.test(s);
-  return {schema:1,id:crypto.randomUUID(),kind:"video",durationSeconds:duration,aspect,brand,channel,genre,voice,clone,gemini,
+  return {schema:1,id:crypto.randomUUID(),kind:script?"script":"video",creative_protocol:true,durationSeconds:duration,aspect,brand,channel,genre,voice:script?false:voice,clone:script?false:clone,gemini:script?false:gemini,
     requiresPhoto:/\bgercek\s+(?:gorsel\w*|fotograf\w*)/.test(s),requiresFootage:/\bgercek\s+(?:video\w*|klip\w*|gorsel\w*\s+ve\s+video\w*)/.test(s),
-    news:/\b(?:gundem|haber)\b/.test(s),realMedia:/\bgercek\s+(?:gorsel\w*|goruntu\w*|video\w*|klip\w*)/.test(s),
+    news:profile.news===true||/\b(?:gundem|haber)\b/.test(s),realMedia:/\bgercek\s+(?:gorsel\w*|goruntu\w*|video\w*|klip\w*)/.test(s),
     freshProject:/\b(?:yeni klasor|yeni proje|sifirdan)\b/.test(s),drive:/\bdrive\b|\bdrivede\b|\bdrive[’']?da\b/.test(s),
     noOtherProjects:/\b(?:diger|baska|eski)\s+proje\w*[^.!?\n]{0,45}\b(?:bakma|inceleme|okuma)\b/.test(s)};
 }
@@ -102,10 +105,11 @@ function issueVoiceApproval(active,event,home=os.homedir(),sessionFile){
 function prompt(active){
   const p=active?.production;if(!p)return "";
   if(active.turnMode!=="work")return "Mevcut video görevi beklemede. Kullanıcının yalnız istediği incelemeyi/eleştiriyi ver; yeni metin, yeni dosya, araştırma veya üretim başlatma.";
+  if(p.kind==="script")return p.workspace?`Yalnız metin/senaryo teslimi; ses, görsel veya video üretme. Çalışma: ${p.workspace}. Mevcut örnek ve uzmanlık bağlamı otomatik yüklendi. Gerçek malzeme ve onaylı örnekleri karşılaştır, seçilen giriş/akışı doğrudan creative part/execute ile 01_story_radio.json olarak oluştur. Araştırılmış malzemeyi yeniden üretme. Yalnız istenen metni teslim et. Ayrı üslup denetmeni yok.`:"Yalnız metin görevi; hazırlık erişimini düzelt, video başlatma.";
   if(!p.workspace)return "Hedef bitmiş video; metin teslimi değildir. Hazırlık çalışmadıysa tools/production_run.py ve gerçek ortam erişimini kontrol et; görevi metne indirgeme.";
   const approval=p.voiceApprovalIssued?" Bu işin tek ses çağrısı için kullanıcı onayı kaydedildi; yeni onay isteme.":"";
   const constraints=[p.aspect,p.durationSeconds?`${p.durationSeconds} sn`:null,p.clone?"kullanıcının ses klonu":null,p.realMedia?"gerçek medya":null].filter(Boolean).join(", ");
-  return `Bitmiş video görevi (${constraints||"brief"}). Çalışma: ${p.workspace}. ${p.workflow===2?"Mevcut uzmanlık bağlamı sistem tarafından yüklenir. Her yaratıcı iş parçasının hedefini, girdi/çıktısını ve gerekiyorsa özelliklerini belirle; araç seçimi ve yürütme için production_run.py part/execute kullan. catalog gerçek kayıtlı işlem türlerini verir. Hazır işlevi yeniden yazma. ":"İlgili aşama bağlamını işlemden önce oku. "}Metin alt aşamadır. Araştırma, medya ve sahneler ses erişiminden bağımsız ilerler. Gemini için production_run.py voice, sahneler için assemble, teslim için finish --project "${p.workspace}" --video exports/final.mp4. Aynı yetkiyi kullan; teknik kontrol için kullanıcıdan izin isteme.${approval}`;
+  return `Bitmiş video görevi (${constraints||"brief"}). Çalışma: ${p.workspace}. ${p.workflow===2?"Mevcut uzmanlık bağlamı sistem tarafından yüklenir. Her yaratıcı iş parçasının hedefini, girdi/çıktısını ve gerekiyorsa özelliklerini belirle; araç seçimi ve yürütme için production_run.py part/execute kullan. catalog gerçek kayıtlı işlem türlerini verir. Yaratıcı karar gereken parçayı creative part/execute ile oluştur: seçilen somut akış ve araç doğrudan yürütme girdisidir. Hazır işlevi yeniden yazma. ":"İlgili aşama bağlamını işlemden önce oku. "}Metin alt aşamadır. Araştırma, medya ve sahneler ses erişiminden bağımsız ilerler. Gemini için production_run.py voice, sahneler için assemble, teslim için finish --project "${p.workspace}" --video exports/final.mp4. Aynı yetkiyi kullan; teknik kontrol için kullanıcıdan izin isteme.${approval}`;
 }
 function observe(active,event,success){
   if(!active?.production||!success)return active;
@@ -152,8 +156,16 @@ function preTool(active,event,policy){
 }
 function finishIssues(active){
   const p=active?.production;if(!p)return [];
-  if(!p.workspace)return ["Bitmiş video için gerçek çalışma klasörü ve çıktı yok."];
+  if(!p.workspace)return [p.kind==="script"?"Metin görevinin çalışma klasörü yok.":"Bitmiş video için gerçek çalışma klasörü ve çıktı yok."];
   const phaseIssues=phaseContract.finishIssues(active);if(phaseIssues.length)return phaseIssues;
+  if(p.kind==="script"){
+    for(const python of process.platform==="win32"?["python","py"]:["python3","python"]){
+      const r=spawnSync(python,[path.join(__dirname,"../tools/production_run.py"),"status","--project",p.workspace],{encoding:"utf8",timeout:5000,maxBuffer:512*1024,windowsHide:true});
+      if(r.error?.code==="ENOENT")continue;
+      try{if(r.status!==0||JSON.parse(r.stdout).storyCurrent!==true)return ["Seçilen yaratıcı karardan üretilmiş güncel metin yok."];return p.news?require("./stage-gate.cjs").scriptProblems(p.workspace):[];}catch{return ["Metin çıktısı doğrulanamadı."];}
+    }
+    return ["Metin çıktı doğrulama aracı erişilemiyor."];
+  }
   if(!p.finishObserved)return ["Gerçek bitmiş video üretim/teslim komutu başarıyla tamamlanmadı."];
   try{
     const receipt=JSON.parse(fs.readFileSync(path.join(p.workspace,"critic","job_delivery.json"),"utf8"));

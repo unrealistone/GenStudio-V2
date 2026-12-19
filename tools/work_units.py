@@ -171,17 +171,35 @@ def context(project, job, request, chosen):
 
 
 def prepare(project, request):
-    from production_run import job_at
+    from production_run import job_at, inside, read_json
     p,j = job_at(project)
-    q = read_part(p,request)
+    raw = request if isinstance(request, dict) else read_json(inside(p, request))
+    if isinstance(raw, dict) and raw.get("operation") == "creative":
+        import creative_work
+        if j.get("kind") == "script" and raw.get("phase") != "script":
+            error("Bu görev yalnız metin üretimidir.")
+        return creative_work.context(p, raw) if raw.get("context_only") is True else creative_work.prepare(p, raw)
+    if j.get("kind") == "script":
+        error("Bu görev yalnız metin üretimidir.")
+    q = read_part(p,raw)
     chosen, compatible = select(q)
     return {'ok':True,'part':q['id'],'selected':chosen,'compatible':compatible,'context':context(p,j,q,chosen)}
 
 
-def execute(project, request):
+def execute(project, request, *, _compiled=False):
     import production_run as pr
     p,j = pr.job_at(project)
-    q=read_part(p,request); chosen,_=select(q)
+    raw = request if isinstance(request, dict) else pr.read_json(pr.inside(p, request))
+    if isinstance(raw, dict) and raw.get("operation") == "creative":
+        import creative_work
+        return creative_work.execute(p, raw)
+    if j.get("kind") == "script":
+        error("Bu görev yalnız metin üretimidir.")
+    q=read_part(p,raw); chosen,_=select(q)
+    if j.get("creative_protocol") and not _compiled and q.get("operation") == "render" and chosen["id"] in ("web-canvas","web-page"):
+        source = pr.inside(p,q["source"])
+        if source.relative_to(p).parts[0] in ("scenes","build"):
+            error("Yazılan sahne, seçilen yaratıcı kararın artifact/operator girdisiyle yürütülür.")
     ctx=context(p,j,q,chosen)
     op=q['operation']; tool=chosen['tool']
     w,h=pr.ASPECTS[j.get('aspect') or '16:9']

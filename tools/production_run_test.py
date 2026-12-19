@@ -50,6 +50,30 @@ class ProductionTests(unittest.TestCase):
             with self.assertRaises(pr.JobError): pr.finish(p,'exports/final.mp4')
             self.assertFalse((p/'critic'/'job_delivery.json').exists())
 
+    def test_creative_script_project(self):
+        import work_units as wu
+        from creative_work import story_current
+        with tempfile.TemporaryDirectory() as temp, patch.dict(os.environ, {"GENSTUDIO_JOB_HOME": temp, "GENSTUDIO_PROJECTS_DIR": "", "GENSTUDIO_PROJECTS_REMOTE": ""}):
+            job=pr.prepare({"kind":"script","id":str(uuid.uuid4()),"brief":"Sahi Teknoloji için metin yaz.","genre":"shorts-kinetic","aspect":"9:16","brand":"sahi","channel":"teknoloji","news":True,"creative_protocol":True})
+            p=Path(job["workspace"])
+            self.assertEqual(set(job["phaseContexts"]), {"director","script"})
+            self.assertFalse((p/"audio").exists())
+            self.assertIn("anlatim-ornekleri.md",(p/"script/style_context.md").read_text(encoding="utf-8"))
+            (p/"script/material.md").write_text("Somut olay",encoding="utf-8")
+            pr.write_json(p/"claims.json",[{"text":"fixture"}])
+            context=wu.prepare(p,{"id":"story","operation":"creative","phase":"script","context_only":True})
+            quote=context["sources"]["script/style_context.md"]["text"].splitlines()[0]
+            basis=[{"source":"script/material.md","quote":"Somut olay"},{"source":"script/style_context.md","quote":quote}]
+            options=[{"id":key,"direction":"Gerçek olaydan nedene geç.","basis":basis,"artifact":{"format":"story","path":"01_story_radio.json","segments":[{"id":"opening","literal":hook},{"id":"body","direction":"Olayı açıkla."}]}} for key,hook in (("a","Açılış A."),("b","Açılış B."),("c","Açılış C."))]
+            decision=wu.prepare(p,{"id":"story","operation":"creative","phase":"script","goal":"Doğal anlatım","candidates":options,"selected":"b"})
+            self.assertEqual(decision["producer_input"]["id"],"b")
+            result=wu.execute(p,{"id":"story","operation":"creative","fills":{"body":"Olayın açıklaması."}})
+            self.assertEqual(result["text"],"Açılış B.\n\nOlayın açıklaması.")
+            self.assertTrue(story_current(p))
+            self.assertTrue(pr.status(p)["storyCurrent"])
+            with self.assertRaises(pr.JobError):
+                wu.execute(p,{"id":"video","operation":"render","source":"x.html","output":"exports/x.mp4"})
+
     def test_managed_parts(self):
         import work_units as wu
         with tempfile.TemporaryDirectory(prefix='gs-part-test-') as tmp, patch.dict(os.environ, {'GENSTUDIO_JOB_HOME':tmp,'GENSTUDIO_PROJECTS_DIR':'','GENSTUDIO_PROJECTS_REMOTE':'','GENSTUDIO_ENV_REMOTE':''}):

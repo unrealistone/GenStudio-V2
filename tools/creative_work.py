@@ -1,0 +1,252 @@
+"""Creative choices are executable project inputs, not approval receipts.
+No model/API call, fixed editorial template, rating or review loop lives here.
+"""
+from __future__ import annotations
+import copy
+import json
+from pathlib import Path
+import re
+
+ID = re.compile(r"[a-zA-Z0-9_-]{1,80}\Z")
+PHASES = {"script", "visual", "audio", "subtitles", "director", "quality"}
+
+
+def fail(message):
+    from production_run import JobError
+    raise JobError(message)
+
+
+def ident(value):
+    if not isinstance(value, str) or not ID.fullmatch(value):
+        fail("Yaratıcı iş parçası/karar kimliği geçersiz.")
+    return value
+
+
+def string(value):
+    if not isinstance(value, str) or not value.strip():
+        fail("Somut üretim içeriği gerekli.")
+    return value
+
+
+def source_files(project, job, phase):
+    from production_run import inside, sha
+    if phase not in PHASES:
+        fail("Uzmanlık alanı geçersiz.")
+    rels = ["BRIEF.md", "script/material.md", "claims.json"]
+    for key in dict.fromkeys((phase, "director")):
+        entry = job.get("phase_contexts", {}).get(key)
+        if entry:
+            rels.append(entry["path"])
+    sources = {}
+    for rel in dict.fromkeys(rels):
+        f = inside(project, rel, must_exist=False)
+        if f.is_file():
+            if f.stat().st_size > 2 * 1024 * 1024:
+                fail("Yaratıcı karar girdisi çok büyük: " + rel)
+            sources[rel] = {"text": f.read_text(encoding="utf-8"), "sha256": sha(f)}
+    return sources
+
+
+def context(project, request):
+    from production_run import job_at
+    p, j = job_at(project)
+    phase = request.get("phase")
+    return {"ok": True, "phase": phase, "sources": source_files(p, j, phase),
+            "brain": j.get("brain", {}), "brief": j["brief"]}
+
+
+def target(project, rel, fmt):
+    from production_run import inside
+    f = inside(project, string(rel), must_exist=False)
+    parts = f.relative_to(project).parts
+    if not parts or any(x.startswith(".") for x in parts):
+        fail("Korunan yaratıcı çıktı yolu.")
+    if fmt == "story":
+        if parts != ("01_story_radio.json",):
+            fail("Seslendirme metni mevcut story kaydına yazılır.")
+    elif parts[0] not in ("script", "scenes", "assets", "audio", "build", "exports") or f.name in ("job.json", "BRIEF.md", "plan.json", "claims.json", "PROJECT.md") or f.name.endswith("_context.md") or f.name == "01_story_radio.json":
+        fail("Korunan yaratıcı çıktı yolu.")
+    return f
+
+
+def packet_path(project, part):
+    from production_run import inside
+    return inside(project, "parts/.decisions/" + ident(part) + ".json", must_exist=False)
+
+
+def recipe(project, option):
+    from work_units import read_part, select
+    if not isinstance(option, dict):
+        fail("Üretim seçeneği nesne olmalı.")
+    out = {"id": ident(option.get("id")), "direction": string(option.get("direction"))}
+    artifact = option.get("artifact")
+    operator = option.get("operator")
+    if artifact is None and operator is None:
+        fail("Seçenek gerçek çıktı veya çalıştırılacak işlem içermeli.")
+    if artifact is not None:
+        if not isinstance(artifact, dict):
+            fail("Çıktı tarifi geçersiz.")
+        fmt = artifact.get("format", "text")
+        if fmt not in ("text", "story"):
+            fail("Yaratıcı çıktı biçimi geçersiz.")
+        dest = target(project, artifact.get("path"), fmt)
+        sep = artifact.get("separator", "\n\n")
+        if sep not in ("", " ", "\n", "\n\n"):
+            fail("Parçalar arası birleştirme biçimi geçersiz.")
+        segments = artifact.get("segments")
+        if not isinstance(segments, list) or not segments:
+            fail("Çıktının gerçek parçaları gerekli.")
+        seen = set()
+        units = []
+        for segment in segments:
+            if not isinstance(segment, dict):
+                fail("Çıktı parçası nesne olmalı.")
+            key = ident(segment.get("id"))
+            if key in seen or ("literal" in segment) == ("direction" in segment):
+                fail("Her çıktı parçası tek bir içerik veya üretim kararı taşımalı.")
+            seen.add(key)
+            field = "literal" if "literal" in segment else "direction"
+            units.append({"id": key, field: string(segment[field])})
+        if operator is None and not any("literal" in u for u in units):
+            fail("Yalnız açıklama değil, seçimin çıktıya taşınan somut içeriği gerekli.")
+        if fmt == "story" and "literal" not in units[0]:
+            fail("Seçilen gerçek açılış metnin ilk parçası olmalı.")
+        out["artifact"] = {"format": fmt, "path": dest.relative_to(project).as_posix(), "separator": sep, "segments": units}
+        if fmt == "story":
+            meta = artifact.get("metadata", {})
+            if not isinstance(meta, dict) or "radio_cut_text" in meta or "hook" in meta:
+                fail("Metin ve giriş üretim kararından oluşturulur.")
+            out["artifact"]["metadata"] = copy.deepcopy(meta)
+    if operator is not None:
+        q = read_part(project, operator)
+        if q.get("operation") == "creative":
+            fail("İç içe yaratıcı yürütme yok.")
+        selected, _ = select(q)
+        if artifact is not None and q.get("source") != out["artifact"]["path"]:
+            fail("Seçilen araç, oluşturulan gerçek çıktıyı girdi almalı.")
+        out["operator"] = {"request": q, "selected": selected["id"]}
+    return out
+
+
+def prepare(project, request):
+    from production_run import job_at, write_json
+    p, j = job_at(project)
+    part = ident(request.get("id"))
+    phase = request.get("phase")
+    sources = source_files(p, j, phase)
+    options = request.get("candidates")
+    if not isinstance(options, list) or not options:
+        fail("İşe uygun gerçek üretim seçenekleri gerekli.")
+    compiled = []
+    for option in options:
+        selected = recipe(p, option)
+        anchors = option.get("basis")
+        if not isinstance(anchors, list) or not anchors:
+            fail("Seçenek mevcut malzeme veya onaylı örnekle ilişkilendirilmeli.")
+        for anchor in anchors:
+            if not isinstance(anchor, dict):
+                fail("Karar dayanağı geçersiz.")
+            source = sources.get(anchor.get("source"))
+            quote = string(anchor.get("quote"))
+            if source is None or quote not in source["text"]:
+                fail("Karar dayanağı gerçek görev bağlamında bulunamadı.")
+        selected["basis"] = anchors
+        compiled.append(selected)
+    if len({o["id"] for o in compiled}) != len(compiled):
+        fail("Tekrarlanan seçenek kimliği.")
+    chosen = next((o for o in compiled if o["id"] == request.get("selected")), None)
+    if chosen is None:
+        fail("Gerçek bir üretim seçeneği seçilmeli.")
+    # For the existing news-writing skill the comparison is real openings,
+    # not three arbitrary labels. An explicit user-supplied opening is fixed.
+    if phase == "script" and chosen.get("artifact", {}).get("format") == "story":
+        openings = {o["artifact"]["segments"][0]["literal"].strip() for o in compiled
+                    if o.get("artifact", {}).get("format") == "story"}
+        fixed = request.get("fixed_opening")
+        if j.get("news") and len(openings) < 3 and not (
+                isinstance(fixed, str) and fixed in j["brief"] and fixed == chosen["artifact"]["segments"][0]["literal"]):
+            fail("Mevcut haber skill'indeki üç farklı gerçek giriş açısını seçime kat.")
+        style = j.get("phase_contexts", {}).get("script", {}).get("path")
+        if style and not any(a["source"] == style for a in chosen["basis"]):
+            fail("Seçilen açılış mevcut onaylı anlatım bağlamına dayanmalı.")
+        if j.get("news") and not ("script/material.md" in sources and "claims.json" in sources and any(a["source"] == "script/material.md" for a in chosen["basis"])):
+            fail("Haberin gerçek malzemesi ve iddiaları seçilen anlatımın girdisi olmalı.")
+    packet = {"schema": 1, "job": j["id"], "part": part, "phase": phase,
+              "goal": string(request.get("goal")), "selected": chosen,
+              "sources": {k: v["sha256"] for k, v in sources.items()}}
+    # The alternatives and choice are useful context for the producer, not a
+    # quality score. Only the selected concrete recipe can be executed.
+    packet["alternatives"] = compiled
+    path = packet_path(p, part)
+    path.parent.mkdir(parents=True, exist_ok=True)
+    write_json(path, packet)
+    return {"ok": True, "decision": packet, "producer_input": {"goal": packet["goal"], **chosen},
+            "context_sources": packet["sources"]}
+
+
+def execute(project, request):
+    from production_run import job_at, read_json, write_json, sha
+    from work_units import execute as run, select
+    p, j = job_at(project)
+    part = ident(request.get("id"))
+    packet = read_json(packet_path(p, part))
+    if packet.get("job") != j["id"] or packet.get("part") != part:
+        fail("Yaratıcı karar başka işe ait.")
+    if j.get("kind") == "script" and (packet["phase"] != "script" or "operator" in packet["selected"] or packet["selected"].get("artifact", {}).get("format") != "story"):
+        fail("Bu görev yalnız metin üretimine yetkilendirildi.")
+    current = source_files(p, j, packet["phase"])
+    if packet["sources"] != {k: v["sha256"] for k, v in current.items()}:
+        fail("Karar girdisi değişti; yalnız etkilenen parçanın seçimini güncelle.")
+    if set(request) - {"id", "operation", "fills"}:
+        fail("Üretim sırasında seçilen yöntem ayrı bir istekle değiştirilemez.")
+    chosen = packet["selected"]
+    artifact = chosen.get("artifact")
+    fills = request.get("fills", {})
+    if not isinstance(fills, dict):
+        fail("Üretilecek parça içerikleri geçersiz.")
+    result = {"ok": True, "part": part, "operation": "creative", "selected": chosen["id"], "phase": packet["phase"]}
+    if artifact is not None:
+        segments = artifact["segments"]
+        if set(fills) != {s["id"] for s in segments if "direction" in s}:
+            fail("Seçilen akışın değişken parçaları birebir doldurulmalı.")
+        text = artifact["separator"].join(s["literal"] if "literal" in s else string(fills[s["id"]]) for s in segments)
+        dest = target(p, artifact["path"], artifact["format"])
+        dest.parent.mkdir(parents=True, exist_ok=True)
+        if artifact["format"] == "story":
+            write_json(dest, {**artifact["metadata"], "hook": segments[0]["literal"], "radio_cut_text": text})
+        else:
+            dest.write_text(text, encoding="utf-8", newline="\n")
+        result.update(output=artifact["path"], sha256=sha(dest), text=text if packet["phase"] == "script" else None)
+    elif fills:
+        fail("Bu karar yalnız seçilen aracı çalıştırır.")
+    if "operator" in chosen:
+        op = chosen["operator"]
+        actual, _ = select(op["request"])
+        if actual["id"] != op["selected"]:
+            fail("Seçilen aracın erişimi değişti; yalnız bu iş parçasını yeniden seç.")
+        execution = run(p, op["request"], _compiled=True)
+        result["execution"] = execution
+        if execution.get("ok") is not True or execution.get("pending"):
+            return {**result, "ok": False, "pending": True}
+    result["decision_sha256"] = sha(packet_path(p, part))
+    from production_run import inside
+    receipt = inside(p, "parts/.receipts/creative-" + part + ".json", must_exist=False)
+    receipt.parent.mkdir(parents=True, exist_ok=True)
+    write_json(receipt, result)
+    return result
+
+
+def story_current(project):
+    from production_run import read_json, sha
+    p = Path(project)
+    story = p / "01_story_radio.json"
+    if not story.is_file():
+        return False
+    for file in (p / "parts" / ".receipts").glob("creative-*.json"):
+        try:
+            receipt = read_json(file)
+            if receipt.get("ok") is True and receipt.get("phase") == "script" and receipt.get("output") == "01_story_radio.json" and receipt.get("sha256") == sha(story) and receipt.get("decision_sha256") == sha(packet_path(p, receipt["part"])):
+                return True
+        except (OSError, ValueError, KeyError, RuntimeError):
+            continue
+    return False

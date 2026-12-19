@@ -36,7 +36,7 @@ try{
   assert.equal(pre('Write',{file_path:story,content:'{}'}).status,2);
   post('WebSearch',{query:'Arda Guler'},{text:'https://example.com/source https://example.org/source'});
   fs.writeFileSync(path.join(job.workspace,'claims.json'),JSON.stringify([{text:'test fixture',sources:[{url:'https://example.com/source'},{url:'https://example.org/source'}]}]));
-  for(const file of [story,path.join(job.workspace,'02_storyboard_engines.json'),path.join(job.workspace,'audio','voice_report.json'),path.join(job.workspace,'captions.ass')]){
+  for(const file of [path.join(job.workspace,'02_storyboard_engines.json'),path.join(job.workspace,'audio','voice_report.json'),path.join(job.workspace,'captions.ass')]){
     const r=pre('Write',{file_path:file,content:'{}'});assert.equal(r.status,0,r.stderr+' '+r.stdout);
   }
   assert.equal(pre('Write',{file_path:path.join(job.workspace,'parts','.receipts','fake.json'),content:'{}'}).status,2);
@@ -48,7 +48,9 @@ try{
   fs.writeFileSync(director,original+'tampered');
   assert.equal(pre('Write',{file_path:story,content:'{}'}).status,2);
   fs.writeFileSync(director,original);
-  {const r=pre('Write',{file_path:story,content:'{}'});assert.equal(r.status,0,r.stderr+' '+r.stdout);}
+  {const r=pre('Write',{file_path:story,content:'{}'});assert.equal(r.status,2,r.stderr+' '+r.stdout);assert(r.stderr.includes('creative'),r.stderr);}
+  assert.equal(pre('Write',{file_path:path.join(job.workspace,'parts','.decisions','fake.json'),content:'{}'}).status,2);
+  assert.equal(pre('Write',{file_path:path.join(job.workspace,'scenes','unplanned.html'),content:'<main/>'}).status,2);
   console.log('PASS: actual automatic specialist context, no manual reads, source and protected record checks');
   const priorNative=state();
   assert.equal(call('UserPromptSubmit',{prompt:'FAIL: İlk ödeme açık değil. -go -repo',source:'system',prompt_id:'sys-1'}).stdout.trim(),'{}');assert.deepEqual(state(),priorNative);

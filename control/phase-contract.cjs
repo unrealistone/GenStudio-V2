@@ -85,7 +85,7 @@ function invariant(active){
   try{
     const j=JSON.parse(fs.readFileSync(path.join(p.workspace,'job.json'),'utf8'));
     if(Array.isArray(p.missingContext)&&p.missingContext.length)return 'Gerekli mevcut uzmanlık dosyaları eksik: '+p.missingContext.join(', ')+'.';
-    if((j.workflow??1)!==(p.workflow??1)||j.id!==p.id||j.workspace!==p.workspace||j.brief!==active.request.text||JSON.stringify(j.phase_contexts)!==JSON.stringify(p.phaseContexts))return 'Yetkilendirilmiş görev/bağlam kaydı değiştirildi; özgün job.json kaydını geri yükle.';
+    if((j.workflow??1)!==(p.workflow??1)||(p.kind&&j.kind!==p.kind)||Boolean(j.creative_protocol)!==Boolean(p.creativeProtocol)||j.id!==p.id||j.workspace!==p.workspace||j.brief!==active.request.text||JSON.stringify(j.phase_contexts)!==JSON.stringify(p.phaseContexts))return 'Yetkilendirilmiş görev/bağlam kaydı değiştirildi; özgün job.json kaydını geri yükle.';
     for(const k of ['genre','aspect','brand','channel','durationSeconds','voice','clone','gemini','news','realMedia','requiresPhoto','requiresFootage','drive','noOtherProjects']){
       if(j[k]!==p[k])return 'Yetkilendirilmiş görev alanı değiştirildi: '+k+'.';
     }
@@ -102,7 +102,8 @@ function phasesFor(active,event,policy){
   const targets=write?[...new Set([...writePaths(n,i),target].map(relative).filter(Boolean))]:[];
   if((policy.tools?.web??[]).includes(n)||/^mcp_.*(?:search_web|web_search|fetch_url|navigate)$/.test(n))add('director');
   for(const rel of targets){
-    if(rel==='job.json'||rel==='BRIEF.md'||rel.startsWith('parts/.receipts/')||Object.values(p.phaseContexts??{}).some(c=>c.path===rel))return {protected:rel,phases:[]};
+    if(rel==='job.json'||rel==='BRIEF.md'||(rel.startsWith('parts/.receipts/')||rel.startsWith('parts/.decisions/'))||Object.values(p.phaseContexts??{}).some(c=>c.path===rel))return {protected:rel,phases:[]};
+    if(p.creativeProtocol&&(rel==="01_story_radio.json"||/^(?:scenes|build)\/.*\.html$/i.test(rel)))return {creative:rel,phases:[]};
     add('director');
     if(/(?:^|\/)(?:01_story[^/]*|script[^/]*|senaryo[^/]*|narration[^/]*)\.(?:md|txt|json)$/i.test(rel))add('script');
     if(/^(?:02_storyboard|scenes\/|assets\/|build\/)/i.test(rel))add('visual');
@@ -126,7 +127,8 @@ function phasesFor(active,event,policy){
 }
 function gate(active,event,policy){
   const p=active?.production;if(!p?.phaseContexts||!p.workspace)return null;
-  const {phases,protected:fixed}=phasesFor(active,event,policy);
+  const {phases,protected:fixed,creative}=phasesFor(active,event,policy);
+  if(creative)return "Bu yaratıcı çıktı seçilen üretim girdisinden ortak yürütücü ile oluşturulur: "+creative+". production_run.py part/execute (operation: creative) kullan; yeni onay gerekmez.";
   if(fixed)return 'GenStudio görev kaydı sistem tarafından oluşturulur; değiştirilemez: '+fixed+'.';
   if(!phases.length)return null;
   const invalid=invariant(active);if(invalid)return invalid;

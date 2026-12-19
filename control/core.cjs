@@ -14,7 +14,8 @@ function evaluate(event, state, policy, platform, options={}) {
     const msg=String(event.last_assistant_message??event.response_text??"").trim();
     const incomplete=/(?:^|\n)Görev durumu:\s*tamamlanmadı(?:\s|:|$)/iu.test(msg);
     const completed=isTaskCompleted(msg);
-    const full=state.active.production&&state.active.turnMode==="work";
+    const full=state.active.production&&state.active.production.kind!=="script"&&state.active.turnMode==="work";
+    const script=state.active.production?.kind==="script"&&state.active.turnMode==="work";
     const delivery=!!msg&&state.active.evidence?.videoProduced&&!incomplete;
     // A full production job has its own output contract. A chat status label,
     // old search failure, or draft does not replace the actual delivery proof.
@@ -23,6 +24,7 @@ function evaluate(event, state, policy, platform, options={}) {
       const missing=production.finishIssues(state.active);
       event={...event,delivery_attempt:missing.length===0,completion_issues:missing};
     }else{
+      if(script&&completed&&!incomplete)issues.push(...production.finishIssues(state.active));
       if(delivery)issues.push(...nativeEvidence.completionIssues(state.active,msg,event.cwd??options.repoRoot));
       if(msg&&["claude","codex"].includes(platform)&&!event.stop_hook_active&&!/(?:^|\n)Görev durumu:[^\n]*\s*$/i.test(msg))issues.push("Görev durumunu açıkça belirt; tamamlanmamış işi bitmiş gösterme.");
       event={...event,delivery_attempt:event.delivery_attempt===true||delivery||completed,completion_issues:issues};

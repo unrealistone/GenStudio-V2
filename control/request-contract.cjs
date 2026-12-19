@@ -3,6 +3,7 @@
 // a session's maintenance permission are separate, immutable grants.
 const COMMANDS="go|repo|onay|uzun|learn";
 const production=require("./production-task.cjs");
+const intent=require("./creative-intent.cjs");
 const token=new RegExp(`-(?:${COMMANDS})\\b`,"giu");
 function markers(prompt){
   if(typeof prompt!=="string")return [];
@@ -31,6 +32,7 @@ function capture(previous,next,event,context){
   const out={...next};
   if(type==="SessionStart"&&event.source!=="compact"&&event.source!=="resume"&&!next.active)return out;
   if(prev.repoUnlocked===true)out.repoUnlocked=true;
+  if(prev.creativeProfile)out.creativeProfile=prev.creativeProfile;
   const pending=typeof prev.pendingUserText==="string"?prev.pendingUserText:"";
   const pendingFiles=Array.isArray(prev.pendingUploads)?prev.pendingUploads:[];
   if(type!=="UserPromptSubmit"){
@@ -56,7 +58,7 @@ function capture(previous,next,event,context){
     const request=active.learningMode==="review"?"Kullanıcının -learn komutuyla yetkilendirdiği öğrenme incelemesi (kalıcı değişiklik yok).":append(prev.active?"":pending,substantive);
     if(!request){out.active=null;delete out.pendingUserText;return out;}
     active.request={text:request,grantPrompt:prompt};
-    if(active.learningMode!=="review"){const spec=production.describe(request);if(spec)active.production=spec;}
+    if(active.learningMode!=="review"){const profile=intent.carry(prev.creativeProfile,request);out.creativeProfile=profile;const spec=production.describe(request,profile);if(spec)active.production=spec;}
     active.turnMode="work";
     active.ledger={scope:request,scopeSource:"user",web:false,replyUrls:[],sourceUrls:[],failedTools:[],discovery:false};
     const files=[...new Set([...pendingFiles,...(active.evidence?.uploaded??[])].filter(x=>typeof x==="string").map(x=>x.trim().replace(/\\/g,"/").toLowerCase()))];

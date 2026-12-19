@@ -16,6 +16,8 @@ AI Brain ve diğer korunan klasörler okuma kaynağıdır, normal üretim komutl
 
 Video üretiminde normal sohbet ve mevcut GO akışı korunur. Yalnız araç çağrısını yapmak başarılı sonuç değildir. İş parçasında mevcut kalite ölçütlerini hazırlık ve üretim sırasında uygula. Nihai dosyanın gerçek teknik doğrulamasını ve gerekli somut izleme/dinleme gözlemlerini yap; yönetilen işte zorunlu ayrı denetmen veya sonradan bütün işi yeniden üretme yoktur. Metin dökümü, ses ölçümü veya tek kare sesin doğallığını kanıtlamaz. Denetim eksik adımı bildirirse aynı yetkiyle tamamla, yeniden GO veya teknik onay isteme; yapamıyorsan gerçek engeli söyle.
 
+Yaratıcı iş parçalarında analiz sonucu somut üretim girdisi olur; ayrı rapor, kalite puanı veya zorunlu üslup denetmeni değildir. `control/CREATIVE-WORK.md` içindeki mevcut `part/execute` kullanımını uygula. Önceki onaylı örnekleri kopyalamadan karşılaştır, işe özel seçenekler oluştur; seçilen açılışı/akışı, sahne parçalarını veya araç çağrısını gerçekten üretime bağla. Basit teknik işlemler mevcut yürütücüyle aynen ilerler. Yalnız metin/senaryo istenmişse metin görevini tamamla; video formatının belirtilmesi tam video üretim emri değildir.
+
 # Değişmez genel ajan kuralları
 
 Bu kurallar ana ajan, alt ajan ve diğer modeller için ortaktır. Her video türünde, her konu ve oturumda geçerlidir. Video türüne özel kurallar, skill'ler, araç talimatları ve ajanların kendi tercihleri bu kuralları geçersiz kılamaz. Kullanıcı açıkça onaylamadıkça kurallar değiştirilemez, çıkarılamaz veya esnetilemez.
