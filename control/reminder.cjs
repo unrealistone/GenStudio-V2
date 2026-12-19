@@ -3,7 +3,7 @@ const crypto = require("node:crypto");
 const MAX_PROMPT_BYTES = 2000;
 const normalize = s => String(s).replace(/\r\n/g, "\n");
 const rulesDigest = rules => crypto.createHash("sha256").update(normalize(rules), "utf8").digest("hex");
-const header = "[GenStudio zorunlu kural kontrolü] Her yanıt/işlem öncesi tam RULES.md ve sonradan eklenen kuralların tümünü kontrol et; özet yerine geçmez.";
+const header = "[GenStudio zorunlu kural kontrolü] tam RULES.md bağlayıcıdır; okuma veya beyan uygulama kanıtı değildir.";
 const warning = "Özet güncel değil/eksik. Kullanıcıya bildir; güncel tam kurallar esas, özeti onaysız değiştirme.";
 const invalidWarning = "Kural özeti okunamadı, eksik, geçersiz veya 2000 bayt sınırını aşıyor. Kullanıcıya bildir; güncel tam RULES.md bağlayıcıdır. Özeti onaysız değiştirme.";
 function inspectSummary(rules, summaryText) {
@@ -24,16 +24,16 @@ function buildRuleReminder(rules, summaryText) {
 }
 function buildContextText(policy) {
   const request = "İşi doğal dilde netleştir; GO veya -go bekle. Teknik kapsam etiketi isteme.";
-  const active = "Onaylı görevde normal araçlar serbest. Uygun aracı kullan, maliyeti ve çıktıyı doğrula; gerekirse node tools/capabilities.cjs. Engeli gizleme. Özel işlem ayrı onay. Gerçek çıktı tamamlandıysa bunu bildir, yoksa tamamlandı deme. Yeni işte yeni GO/-go. Görev kapsamı sistemce kullanıcı mesajından kaydedilir. Normal işte kapsam komutu veya tekrar onay isteme. Yanıt kısa ve sade (en çok 130 kelime).";
+  const active = "Onaylı görevde normal araçlar serbest. Uygun aracı kullan, maliyeti ve çıktıyı doğrula; gerekirse node tools/capabilities.cjs. Engeli gizleme. Yalnız görevde açıkça yetkilendirilmiş kayıtlı etkileri yürüt. Gerçek çıktı tamamlandıysa bunu bildir, yoksa tamamlandı deme. Yeni işte yeni GO/-go. Görev kapsamı sistemce kullanıcı mesajından kaydedilir. Normal işte kapsam komutu veya tekrar onay isteme. Yanıt kısa ve sade (en çok 130 kelime).";
   return {
     learn_wait: "Öğrenme incelemesi istendi; -go bekle. Kalıcı kayıt veya araştırma yetkisi yok.",
-    learn_granted: "Öğrenme incelemesi yetkili. knowledge/LEARNING.md akışını oku; kanıt ve taslak hazırla, kalıcı değişiklik yapma. Bilgi/yetenek için ayrı açık onay ve -go gerekir.",
+    learn_granted: "Öğrenme incelemesi yetkili. knowledge/LEARNING.md akışını oku; kanıt ve taslak hazırla, kalıcı değişiklik yapma. Kalıcı bilgi/yetenek değişikliği ayrı açık görev ve -go gerektirir.",
     learn_active: "Öğrenme incelemesi aktif; yalnız kanıt ve taslak. Kalıcı değişiklik yok. Son satır: Görev durumu: tamamlandı.",
     locked: "GO bekleniyor; yalnız konuş. " + request,
     no_scope: "İşi netleştir; " + request,
     revoked: "Yetki kapatıldı; yalnız konuş. " + request,
     granted: "Görev yetkili. " + active,
-    active: "Görev yetkisi aktif. Kurulu uygun aracı kullan, gerçek çıktıyı doğrula. Yeni araç kurulduysa envanteri tazele. Özel işlem ayrı onay. Gerçek çıktı tamamlandıysa bunu bildir, yoksa tamamlandı deme. Yeni işte yeni GO/-go."
+    active: "Görev yetkisi aktif. Kurulu uygun aracı kullan, gerçek çıktıyı doğrula. Yeni araç kurulduysa envanteri tazele. Yalnız görevde açıkça yetkilendirilmiş kayıtlı etkileri yürüt. Gerçek çıktı tamamlandıysa bunu bildir, yoksa tamamlandı deme. Yeni işte yeni GO/-go."
   };
 }
 function wrapPrompt(platform, message) {

@@ -1,7 +1,7 @@
 "use strict";
 // Only provider user events can create user authority. A task's scope and
 // a session's maintenance permission are separate, immutable grants.
-const COMMANDS="go|repo|onay|uzun|learn";
+const COMMANDS="go|repo|uzun|learn";
 const production=require("./production-task.cjs");
 const intent=require("./creative-intent.cjs");
 const token=new RegExp(`-(?:${COMMANDS})\\b`,"giu");
@@ -20,7 +20,7 @@ function markers(prompt){
 function controlOnly(prompt){
   const s=String(prompt??"").trim();
   if(!s||/^go[.!]?$/iu.test(s))return true;
-  return markers(s).length>0&&/^(?:\s*(?:tamam|devam|evet|peki|olur|başla|dene|yap|yine|et|-(?:go|repo|onay|uzun|learn))\b[\s,.!]*)+$/iu.test(s);
+  return markers(s).length>0&&/^(?:\s*(?:tamam|devam|evet|peki|olur|başla|dene|yap|yine|et|-(?:go|repo|uzun|learn))\b[\s,.!]*)+$/iu.test(s);
 }
 const append=(a,b)=>[a,b].filter(Boolean).join("\n");
 function capture(previous,next,event,context){
