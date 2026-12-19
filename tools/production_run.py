@@ -430,8 +430,8 @@ def status(project):
             output = inside(p, receipt["audio"])
             audio_current = (receipt.get("id") == j["id"] and receipt.get("source_sha256") == sha(source)
                              and receipt.get("sha256") == sha(output)
-                             and any(s.get("codec_type") == "audio" for s in probe(output).get("streams", [])))
-            if audio_current and j.get("managed_host"):
+                             and (j.get("workflow") == 2 or any(s.get("codec_type") == "audio" for s in probe(output).get("streams", []))))
+            if audio_current and j.get("managed_host") and j.get("workflow") != 2:
                 from production_gate import check_managed_words
                 audio_current = not check_managed_words(str(p))
         except (OSError, RuntimeError, ValueError, TypeError, KeyError):

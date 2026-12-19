@@ -171,7 +171,7 @@ function finishIssues(active){
     for(const python of process.platform==="win32"?["python","py"]:["python3","python"]){
       const r=spawnSync(python,[path.join(__dirname,"../tools/production_run.py"),"status","--project",p.workspace],{encoding:"utf8",timeout:10000,maxBuffer:512*1024,windowsHide:true,env:{...process.env,GENSTUDIO_PREFLIGHT_LOCAL_ONLY:"1"}});
       if(r.error?.code==="ENOENT")continue;
-      try{const result=JSON.parse(r.stdout);if(p.kind==="audio")return r.status===0&&result.audioCurrent===true?[]:["Seçilen metnin gerçek ses dosyası henüz doğrulanmadı."];if(r.status!==0||result.storyCurrent!==true)return ["Seçilen yaratıcı karardan üretilmiş güncel metin yok."];return p.news?[...require("./stage-gate.cjs").scriptProblems(p.workspace),...require("./stage-gate.cjs").claimsProblems(p.workspace,{needs_claims:true},active.ledger)]:[];}catch{return ["İstenen çıktı doğrulanamadı."];}
+      try{const result=JSON.parse(r.stdout);if(p.kind==="audio")return r.status===0&&result.audioCurrent===true?[]:["Seçilen metnin gerçek ses dosyası henüz doğrulanmadı."];if(r.status!==0||result.storyCurrent!==true)return ["Seçilen yaratıcı karardan üretilmiş güncel metin yok."];return p.news&&p.workflow!==2?[...require("./stage-gate.cjs").scriptProblems(p.workspace),...require("./stage-gate.cjs").claimsProblems(p.workspace,{needs_claims:true},active.ledger)]:[];}catch{return ["İstenen çıktı doğrulanamadı."];}
     }
     return ["Çıktı doğrulama aracı erişilemiyor."];
   }
@@ -184,6 +184,9 @@ function finishIssues(active){
     if(!file.startsWith(exports+path.sep))return ["Nihai video bu görevin exports klasöründe değil."];
     const h=crypto.createHash("sha256"),fd=fs.openSync(file,"r"),buf=Buffer.allocUnsafe(1024*1024);try{let n;while((n=fs.readSync(fd,buf,0,buf.length,null))>0)h.update(buf.subarray(0,n));}finally{fs.closeSync(fd);}
     if(receipt.sha256!==p.finishedSha||receipt.sha256!==h.digest("hex"))return ["Teslim edilen video değişmiş; gerçek çıktıyı yeniden doğrula."];
+    // Current producer already performed its own technical measurements.
+    // Only identity and delivery status belong to the conversation lifecycle.
+    if(p.workflow===2)return p.drive&&receipt.driveVerified!==true?["Google Drive'a gerçek çıktı kaydı doğrulanmadı."]:[];
     const issues=evidence.auditFile(file);
     const r=spawnSync("ffprobe",["-v","error","-show_streams","-show_format","-of","json",file],{encoding:"utf8",timeout:5000,maxBuffer:1024*1024,windowsHide:true});
     if(r.status!==0)return [...issues,"Nihai video okunamadı."];

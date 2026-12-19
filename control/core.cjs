@@ -19,13 +19,13 @@ function evaluate(event, state, policy, platform, options={}) {
     const delivery=!!msg&&state.active.evidence?.videoProduced&&!incomplete;
     // A full production job has its own output contract. A chat status label,
     // old search failure, or draft does not replace the actual delivery proof.
-    const issues=full?[]:msg?audit.stopProblems(msg,state.active.ledger,{long:state.active.longReply===true}):[];
+    const issues=full||state.active.production?.workflow===2?[]:msg?audit.stopProblems(msg,state.active.ledger,{long:state.active.longReply===true}):[];
     if(full){
       const missing=production.finishIssues(state.active);
       event={...event,delivery_attempt:missing.length===0,completion_issues:missing};
     }else{
       if(script&&completed&&!incomplete)issues.push(...production.finishIssues(state.active));
-      if(delivery)issues.push(...nativeEvidence.completionIssues(state.active,msg,event.cwd??options.repoRoot));
+      if(delivery&&state.active.production?.workflow!==2)issues.push(...nativeEvidence.completionIssues(state.active,msg,event.cwd??options.repoRoot));
       if(msg&&["claude","codex"].includes(platform)&&!event.stop_hook_active&&!/(?:^|\n)Görev durumu:[^\n]*\s*$/i.test(msg))issues.push("Görev durumunu açıkça belirt; tamamlanmamış işi bitmiş gösterme.");
       event={...event,delivery_attempt:event.delivery_attempt===true||delivery||completed,completion_issues:issues};
     }

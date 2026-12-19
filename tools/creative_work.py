@@ -307,7 +307,23 @@ def story_current(project):
         try:
             receipt = read_json(file)
             if receipt.get("ok") is True and receipt.get("phase") == "script" and receipt.get("output") == "01_story_radio.json" and receipt.get("sha256") == sha(story) and receipt.get("decision_sha256") == sha(packet_path(p, receipt["part"])):
+                packet = read_json(packet_path(p, receipt["part"]))
+                job_path = p / "job.json"
+                if job_path.is_file():
+                    job = read_json(job_path)
+                    if packet.get("job") != job.get("id"):
+                        continue
+                    if job.get("workflow") == 2:
+                        if packet.get("sources") != {k: v["sha256"] for k, v in source_files(p, job, "script").items()}:
+                            continue
+                        if job.get("news"):
+                            from script_check import text_sha
+                            accepted = read_json(p / "critic/script_pass.json")
+                            if accepted.get("passed") is not True or accepted.get("text_sha256") != text_sha(read_json(story)["radio_cut_text"]):
+                                continue
+                            if accepted.get("input_sha256") != {rel: sha(p / rel) for rel in ("script/material.md", "claims.json")}:
+                                continue
                 return True
-        except (OSError, ValueError, KeyError, RuntimeError):
+        except (OSError, ValueError, KeyError, TypeError, RuntimeError):
             continue
     return False
