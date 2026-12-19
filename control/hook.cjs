@@ -238,6 +238,15 @@ try {
     const active=production.issueVoiceApproval(production.prepare(verdict.state.active,root,os.homedir()),event,os.homedir(),statePath);
     verdict.state={...verdict.state,active};
   }
+  // Task playbook: the system itself loads the real skill/tool/playbook content for this task once,
+  // so the agent applies it instead of only seeing names. Local, read-only, no provider call.
+  let playbookNew="";
+  if(type==="UserPromptSubmit"&&verdict.allow&&verdict.state?.active?.request?.text&&verdict.state.active.turnMode==="work"&&!verdict.state.active.production&&!verdict.state.active.playbookBuilt){
+    let text="";
+    try{text=require("./playbook.cjs").build({root,request:verdict.state.active.request.text,brainRoot:verdict.state.active.brainRoot});}catch{}
+    verdict.state={...verdict.state,active:{...verdict.state.active,playbookBuilt:true,playbook:text,ledger:{...verdict.state.active.ledger,...(text?{discovery:true}:{})}}};
+    playbookNew=text;
+  }
   // Keep lastSeen fresh during long tool-only stretches (at most one write a minute).
   const stale=["PreToolUse","PreSkillShellCommand"].includes(type)&&verdict.allow&&verdict.state?.active&&Date.now()-(Number(verdict.state.active.lastSeen)||0)>60000;
   if(["SessionStart","UserPromptSubmit","Stop","Interrupt","StopFailure","SessionEnd","SubagentStart","SubagentStop"].includes(type)||verdict.state!==state||stale){
@@ -256,6 +265,10 @@ try {
     if(taskContext){
       if(platform==="antigravity")output.injectSteps[0].systemMessage.systemMessage+=(output.injectSteps[0].systemMessage.systemMessage.includes(inventory)?"":"\n"+inventory)+taskContext;
       else output.hookSpecificOutput.additionalContext+=(output.hookSpecificOutput.additionalContext.includes(inventory)?"":"\n"+inventory)+taskContext;
+    }
+    if(playbookNew){
+      if(platform==="antigravity")output.injectSteps[0].systemMessage.systemMessage+="\n\n"+playbookNew;
+      else output.hookSpecificOutput.additionalContext+="\n\n"+playbookNew;
     }
     return output;
   };
@@ -307,7 +320,7 @@ try {
   // Normal PreToolUse has no positive native permission override.
   if(!verdict.allow){process.stderr.write("GenStudio: bu çağrı yapılmadı. "+verdict.reason);process.exitCode=2;}
   else if(verdict.context==="rules"){
-    console.log(JSON.stringify({hookSpecificOutput:{hookEventName:"SessionStart",additionalContext:buildSessionContext(platform,event.source,rules,protocol)+((event.source==="compact"||event.source==="resume")?phaseContext.bundle(verdict.state?.active):"")}}));
+    console.log(JSON.stringify({hookSpecificOutput:{hookEventName:"SessionStart",additionalContext:buildSessionContext(platform,event.source,rules,protocol)+((event.source==="compact"||event.source==="resume")?phaseContext.bundle(verdict.state?.active)+(verdict.state?.active?.playbook?"\n\n"+verdict.state.active.playbook:""):"")}}));
   } else if(type==="Stop"){
     console.log("{}");
   } else if(verdict.context) {

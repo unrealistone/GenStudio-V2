@@ -85,7 +85,7 @@ function evaluateTool(event, state, policy, platform, options={}) {
   const input = event.tool_input ?? {};
   const cwd=[input.cwd,input.workdir,input.WorkingDirectory,event.cwd,options.repoRoot].find(p=>typeof p==="string"&&p.trim());
   // Task-scoped repo grant: asked once (first grantable special call), then valid until the task ends.
-  const repoGranted=(state.repoUnlocked===true||(!options.runtime&&state.active.repoGrant===true))&&state.active.learningMode!=="review"&&!event.delegated&&!(typeof event.agent_id==="string"&&Object.hasOwn(state.active.children??{},event.agent_id));
+  const repoGranted=(state.repoUnlocked===true||(!options.runtime&&state.active.repoGrant===true)||(options.runtime===true&&state.active.turnMode==="work"))&&state.active.learningMode!=="review"&&!event.delegated&&!(typeof event.agent_id==="string"&&Object.hasOwn(state.active.children??{},event.agent_id));
   // Implicit permission for ordinary repo topology/push is not permission
   // to edit rules, shared learning, or the enforcement mechanisms.
   const sensitiveRepoGranted=state.repoUnlocked===true&&state.active.learningMode!=="review"&&!event.delegated&&!(typeof event.agent_id==="string"&&Object.hasOwn(state.active.children??{},event.agent_id));

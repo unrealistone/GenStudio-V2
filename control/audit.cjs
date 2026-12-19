@@ -158,18 +158,6 @@ function stopProblems(message, ledger, options = {}) {
   const claimsDone = /(?:^|\n)Görev durumu:\s*tamamlandı/iu.test(text);
   if (claimsDone && !disclosed(7) && Array.isArray(ledger?.failedTools) && ledger.failedTools.length)
     out.push("çözülmemiş araç hatası var (" + ledger.failedTools.join(", ") + ") ama 'tamamlandı' yazıyorsun (madde 7): hatayı gider ve aynı aracı başarıyla çalıştır ya da 'Görev durumu: tamamlanmadı: neden' yaz");
-  if (!disclosed(7)) {
-    const plain = plainText(text);
-    const words = (plain.match(/[\p{L}\p{N}'’-]+/gu) ?? []).length;
-    const limit = /(?:^|\n)Teslim:/u.test(text) ? MAX_WORDS * 4 : MAX_WORDS;
-    // "-uzun" in the user's message lifts the length limit for that reply (like -go it is the user's own command).
-    if (words > limit && options.long !== true)
-      out.push("yanıt çok uzun (" + words + " kelime, en fazla " + limit + ") (madde 7: basit ve gerektiği kadar kısa anlat). Kısalt; teslim edilen metin/senaryo ise yanıtı 'Teslim:' satırıyla başlat");
-    const lower = plain.toLowerCase();
-    const found = JARGON.filter(t => lower.includes(t));
-    if (found.length >= 2)
-      out.push("teknik terim fazla (" + found.slice(0, 4).join(", ") + ") (madde 7): sade Türkçe karşılığını yaz");
-  }
   return out;
 }
 

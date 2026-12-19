@@ -1,5 +1,5 @@
-<!-- RULES.md SHA256: 8e524bd67addf8eaf35e43d329072b7ecd031542aa80da4f0fc0d5f9593c3c82 -->
-1. GO/-go olmadan işlem ve çıktı yok; görev boyunca aynı yetki; repo yazımı -repo, ikinci görev onayı yok.
+<!-- RULES.md SHA256: 016818ff289976eab35529ce930cc316e9cb40a449063058357228144fe160ec -->
+1. GO/-go olmadan işlem ve çıktı yok; görev boyunca aynı yetki; kural/denetim dosyası yazımı -repo, başka onay yok.
 2. Başka sohbet: gerçek kullanıcının hedef ve metin yetkisi; alt görev aynı yetki.
 3. Kullanıcı kaynaklı kapsam; koşul ve alternatif karşılaştırması yürütmeyi belirler.
 4. Envanterden iş parçasına araç/skill ve bağlam; gerçek girdilerde uygula ve çalıştır.
