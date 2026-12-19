@@ -206,19 +206,9 @@ def write_json(path: str, data: dict) -> None:
         json.dump(data, f, indent=2, ensure_ascii=False)
 
 
-def final(project: str) -> int:
+def evaluate_story(project: str, text: str, job: dict) -> dict:
+    """Apply the existing objective writing/source rules before materializing text."""
     problems = []
-    job = {}
-    try:
-        job = json.loads(read(os.path.join(project, "job.json")))
-    except (OSError, ValueError):
-        pass
-    try:
-        story = json.loads(read(os.path.join(project, "01_story_radio.json")))
-        text = story.get("radio_cut_text") or ""
-    except Exception as e:
-        print(json.dumps({"passed": False, "problems": [f"01_story_radio.json okunamadı: {e}"]}, ensure_ascii=False))
-        return 1
     if not text.strip():
         problems.append("01_story_radio.json içinde radio_cut_text boş")
     mat_path = os.path.join(project, "script", "material.md")
@@ -266,6 +256,19 @@ def final(project: str) -> int:
             problems.append("okuma kontrolü: okuyucunun anladığı haber, haber cümlesi değil (adım 7)")
     out = {"project": project, "passed": not problems, "text_sha256": result["text_sha256"],
            "problems": problems, "mechanical": result}
+    # Bind the actual sources, not a model assertion or a list of filenames.
+    out["input_sha256"] = {}
+    for rel in ("script/material.md", "claims.json"):
+        try:
+            with open(os.path.join(project, rel), "rb") as source:
+                out["input_sha256"][rel] = hashlib.sha256(source.read()).hexdigest()
+        except OSError:
+            pass
+    return out
+
+
+def record_result(project: str, out: dict) -> None:
+    problems = out["problems"]
     write_json(os.path.join(project, "critic", "script_pass.json" if not problems else "script_fail.json"), out)
     if not problems:
         stale = os.path.join(project, "critic", "script_fail.json")
@@ -275,8 +278,21 @@ def final(project: str) -> int:
         stale = os.path.join(project, "critic", "script_pass.json")
         if os.path.isfile(stale):
             os.remove(stale)
+def final(project: str) -> int:
+    try:
+        job = json.loads(read(os.path.join(project, "job.json")))
+    except (OSError, ValueError):
+        job = {}
+    try:
+        story = json.loads(read(os.path.join(project, "01_story_radio.json")))
+        text = story.get("radio_cut_text") or ""
+    except Exception as e:
+        print(json.dumps({"passed": False, "problems": [f"01_story_radio.json okunamadı: {e}"]}, ensure_ascii=False))
+        return 1
+    out = evaluate_story(project, text, job)
+    record_result(project, out)
     print(json.dumps(out, indent=2, ensure_ascii=False))
-    return 0 if not problems else 1
+    return 0 if out["passed"] else 1
 
 
 def main() -> int:

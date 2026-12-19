@@ -215,7 +215,7 @@ function createBackend(){
    const result=callPart("part",decision);check(result.ok===true,"Creative decision not prepared");
    // The actual selected recipe is the production input, not a receipt.
    const done=callPart("execute",{id:decision.id,operation:"creative",fills});
-   if(done.ok&&done.output==="01_story_radio.json"&&jobRecord.news)invoke(["--final",project],{script:path.join(ROOT,"tools/script_check.py"),workspace:project,timeout:30000});
+   if(jobRecord.workflow!==2&&done.ok&&done.output==="01_story_radio.json"&&jobRecord.news)invoke(["--final",project],{script:path.join(ROOT,"tools/script_check.py"),workspace:project,timeout:30000});
    return done;
   },
   async operate(request){

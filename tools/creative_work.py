@@ -213,7 +213,18 @@ def execute(project, request):
         dest = target(p, artifact["path"], artifact["format"])
         dest.parent.mkdir(parents=True, exist_ok=True)
         if artifact["format"] == "story":
+            # The existing script skill's measurable requirements are part
+            # of the writer itself. A rejected candidate never becomes the
+            # current story, and cannot reach narration or rendering.
+            accepted = None
+            if j.get("workflow") == 2 and j.get("news"):
+                from script_check import evaluate_story, record_result
+                accepted = evaluate_story(str(p), text, j)
+                if not accepted["passed"]:
+                    fail("Metin üretim girdisi geçersiz: " + " | ".join(accepted["problems"]))
             write_json(dest, {**artifact["metadata"], "hook": segments[0]["literal"], "radio_cut_text": text})
+            if accepted is not None:
+                record_result(str(p), accepted)
         else:
             dest.write_text(text, encoding="utf-8", newline="\n")
         result.update(output=artifact["path"], sha256=sha(dest), text=text if packet["phase"] == "script" else None)

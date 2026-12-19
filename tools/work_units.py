@@ -201,7 +201,7 @@ def execute(project, request, *, _compiled=False):
         if j.get("kind") == "audio":
             error("Bu görev yalnız mevcut metnin seslendirilmesidir.")
         result = creative_work.execute(p, raw)
-        if j.get("native_host") and j.get("news") and result.get("ok") and result.get("output") == "01_story_radio.json":
+        if j.get("workflow") != 2 and j.get("native_host") and j.get("news") and result.get("ok") and result.get("output") == "01_story_radio.json":
             pr.run([sys.executable, ROOT / "tools" / "script_check.py", p, "--final"])
         return result
     if j.get("kind") == "script":

@@ -54,20 +54,25 @@ class ProductionTests(unittest.TestCase):
         import work_units as wu
         from creative_work import story_current
         with tempfile.TemporaryDirectory() as temp, patch.dict(os.environ, {"GENSTUDIO_JOB_HOME": temp, "GENSTUDIO_PROJECTS_DIR": "", "GENSTUDIO_PROJECTS_REMOTE": ""}):
-            job=pr.prepare({"kind":"script","id":str(uuid.uuid4()),"brief":"Sahi Teknoloji için metin yaz.","genre":"shorts-kinetic","aspect":"9:16","brand":"sahi","channel":"teknoloji","news":True,"creative_protocol":True})
+            job=pr.prepare({"kind":"script","id":str(uuid.uuid4()),"brief":"Sahi Teknoloji için metin yaz.","genre":"shorts-kinetic","aspect":"9:16","brand":"sahi","channel":"teknoloji","news":True,"creative_protocol":True,"managed_host":True,"durationSeconds":30})
             p=Path(job["workspace"])
             self.assertEqual(set(job["phaseContexts"]), {"director","script"})
             self.assertFalse((p/"audio").exists())
             self.assertIn("anlatim-ornekleri.md",(p/"script/style_context.md").read_text(encoding="utf-8"))
-            (p/"script/material.md").write_text("Somut olay",encoding="utf-8")
-            pr.write_json(p/"claims.json",[{"text":"fixture"}])
+            material = "## Olay\nSomut olay: bir uygulamanın erişim koşulları ülkelere göre değişiyor.\n## Ayrıntılar\n" + ("Erişim koşulları ve ilgili açıklama metni. " * 6) + "\n## Kalp\nKullanıcıların gördüğü özellikler aynı değil.\n## Haber\n" + ("Uygulamaya ilişkin açıklamanın koşulları ve kapsamı. " * 6)
+            (p/"script/material.md").write_text(material,encoding="utf-8")
+            pr.write_json(p/"claims.json",[{"text":"Synthetic fixture only","sources":[{"url":"https://example.org/a"},{"url":"https://example.com/b"}]}])
             context=wu.prepare(p,{"id":"story","operation":"creative","phase":"script","context_only":True})
             quote=context["sources"]["script/style_context.md"]["text"].splitlines()[0]
             basis=[{"source":"script/material.md","quote":"Somut olay"},{"source":"script/style_context.md","quote":quote}]
             options=[{"id":key,"direction":"Gerçek olaydan nedene geç.","basis":basis,"artifact":{"format":"story","path":"01_story_radio.json","segments":[{"id":"opening","literal":hook},{"id":"body","direction":"Olayı açıkla."}]}} for key,hook in (("a","Açılış A."),("b","Açılış B."),("c","Açılış C."))]
             decision=wu.prepare(p,{"id":"story","operation":"creative","phase":"script","goal":"Doğal anlatım","candidates":options,"selected":"b"})
             self.assertEqual(decision["producer_input"]["id"],"b")
+            with self.assertRaises(pr.JobError):
+                wu.execute(p,{"id":"story","operation":"creative","fills":{"body":"Bu videoda dönüm noktası."}})
+            self.assertFalse((p/"01_story_radio.json").exists())
             result=wu.execute(p,{"id":"story","operation":"creative","fills":{"body":"Olayın açıklaması."}})
+            self.assertTrue(pr.read_json(p/"critic/script_pass.json")["passed"])
             self.assertEqual(result["text"],"Açılış B.\n\nOlayın açıklaması.")
             self.assertTrue(story_current(p))
             self.assertTrue(pr.status(p)["storyCurrent"])
