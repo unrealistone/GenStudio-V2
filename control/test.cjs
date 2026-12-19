@@ -1587,6 +1587,23 @@ ${r.stderr}`);
       &&a.stopProblems("Hook ve ledger ile json yazdım.",{}).length===0
       &&a.stopProblems("Bitti.\nGörev durumu: tamamlandı",{failedTools:["Bash"]}).length===1;
   });
+  run("skill_use_is_measured",()=>{
+    // A matched skill counts as applied only when one of its repo tools actually ran; one check at Stop, never a loop.
+    const os=require("node:os"),{spawnSync}=require("node:child_process");
+    const home=fs.mkdtempSync(path.join(os.tmpdir(),"gs-skilluse-")),hook=path.join(__dirname,"hook.cjs");
+    const send=e=>spawnSync(process.execPath,[hook,"claude"],{input:JSON.stringify({cwd:root,session_id:"U"+e.sid,...e}),env:{...process.env,HOME:home,USERPROFILE:home},encoding:"utf8"});
+    const blocked=r=>/"decision":"block"/.test(r.stdout)&&/skill/.test(r.stdout);
+    try{
+      const run=(sid,usesTool)=>{
+        send({sid,hook_event_name:"UserPromptSubmit",prompt:"Altyazı hazırla -go"});
+        send({sid,hook_event_name:"PostToolUse",tool_name:"Write",tool_input:{file_path:path.join(home,"a.txt")},tool_response:{}});
+        if(usesTool)send({sid,hook_event_name:"PostToolUse",tool_name:"Bash",tool_input:{command:"python engine/subtitle-kit/make_ass.py w.json o.ass"},tool_response:{exitCode:0}});
+        return [blocked(send({sid,hook_event_name:"Stop",last_assistant_message:"Bitti."})),blocked(send({sid,hook_event_name:"Stop",last_assistant_message:"Bitti.",stop_hook_active:true}))];
+      };
+      const skipped=run("a",false),applied=run("b",true);
+      return skipped[0]&&!skipped[1]&&!applied[0];
+    }finally{fs.rmSync(home,{recursive:true,force:true})}
+  });
   run("coverage",()=>Object.keys(policy.rules).length===10&&Object.values(policy.rules).every(r=>(r.tests??[]).every(t=>out.includes(t))));
   return out;
 }

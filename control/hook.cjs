@@ -244,13 +244,23 @@ try {
     if(seen.active!==verdict.state.active)verdict.state={...verdict.state,active:seen.active};
     if(seen.lesson)lessons.append(root,seen.lesson);
   }
+  // Measurable "applied": a matched skill counts as used only when one of the repo tools its text names
+  // actually ran successfully; real work (file writes / shell) is counted to know when to check.
+  if(type==="PostToolUse"&&verdict.state?.active?.expect&&!event.delegated){
+    const a=verdict.state.active,name=String(event.tool_name??""),cmd=String(event.tool_input?.command??event.tool_input?.CommandLine??"");
+    const shell=["Bash","PowerShell","exec_command","shell_command","run_command","Shell"].includes(name);
+    const write=["Write","Edit","MultiEdit","NotebookEdit","apply_patch","write_file","edit_file"].includes(name);
+    const used=new Set(a.expectUsed??[]);
+    if(shell)for(const e of a.expect)if(e.tools.some(t=>cmd.includes(t)||cmd.includes(t.split("/").pop())))used.add(e.name);
+    if(shell||write)verdict.state={...verdict.state,active:{...a,expectUsed:[...used],workCount:(a.workCount??0)+1}};
+  }
   // Task playbook: the system itself loads the real skill/tool/playbook content for this task once,
   // so the agent applies it instead of only seeing names. Local, read-only, no provider call.
   let playbookNew="";
   if(type==="UserPromptSubmit"&&verdict.allow&&verdict.state?.active?.request?.text&&verdict.state.active.turnMode==="work"&&!verdict.state.active.production&&!verdict.state.active.playbookBuilt){
-    let text="";
-    try{text=require("./playbook.cjs").build({root,request:verdict.state.active.request.text,brainRoot:verdict.state.active.brainRoot});}catch{}
-    verdict.state={...verdict.state,active:{...verdict.state.active,playbookBuilt:true,playbook:text,ledger:{...verdict.state.active.ledger,...(text?{discovery:true}:{})}}};
+    let text="",expect=[];
+    try{const built=require("./playbook.cjs").buildWithMeta({root,request:verdict.state.active.request.text,brainRoot:verdict.state.active.brainRoot});text=built.text;expect=built.expect;}catch{}
+    verdict.state={...verdict.state,active:{...verdict.state.active,playbookBuilt:true,playbook:text,expect,expectUsed:[],workCount:0,ledger:{...verdict.state.active.ledger,...(text?{discovery:true}:{})}}};
     playbookNew=text;
   }
   // Keep lastSeen fresh during long tool-only stretches (at most one write a minute).
@@ -288,6 +298,14 @@ try {
     }
     return output;
   };
+  if(type==="Stop"&&verdict.allow&&verdict.state?.active?.turnMode==="work"&&!verdict.state.active.expectNagged&&event.stop_hook_active!==true&&(verdict.state.active.workCount??0)>0){
+    const a=verdict.state.active,unused=(a.expectUsed??[]).length?[]:(a.expect??[]);
+    if(unused.length){
+      verdict.state={...verdict.state,active:{...a,expectNagged:true}};save(verdict.state);
+      const reason="Bu işe eşleşen skill'lerden hiçbirinin aracı çalıştırılmadı: "+unused.map(e=>e.name+" ("+e.tools.slice(0,3).join(", ")+")").join("; ")+". İşin ilgili parçasında bunları kullan; kullanmamak daha mantıklıysa nedenini tek cümleyle yaz ve bitir. Bu kontrol bir kez yapılır.";
+      console.log(JSON.stringify(nativeEvidence.stopOutput(platform,reason,true)));return;
+    }
+  }
   if(type==="Stop"&&["unverified","verification_failed"].includes(verdict.context)){
     const retry=verdict.context==="unverified";
     const reason=retry?"GenStudio: teslim henüz doğrulanmadı. Kullanıcıdan tekrar izin istemeden mevcut görevde şu eksikleri gerçekten gider veya gerçek engeli belirt: "+(verdict.state.active?.unmet??[]).join(" | "):"GenStudio: iş tamamlanmış kabul edilmedi. Doğrulama başarısız: "+verdict.reason;

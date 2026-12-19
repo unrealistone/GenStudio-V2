@@ -45,9 +45,20 @@ function catalog(root, request) {
   try { const c = JSON.parse(run.stdout); return Array.isArray(c.items) ? c.items : []; } catch { return []; }
 }
 
-function build({ root, request, brainRoot }) {
+// Repo tools a skill's own text tells the agent to run (the measurable proof of "applied").
+const TOOL_REF = /(?:tools|engine)\/[A-Za-z0-9_\-.\/]*[A-Za-z0-9_](?:\.(?:py|cjs|mjs|js|sh))?/g;
+function expectedTools(root, file) {
+  const refs = new Set();
+  for (const m of readBody(file).matchAll(TOOL_REF)) {
+    const rel = m[0].replace(/[.\/]+$/, "");
+    if (/\.(?:py|cjs|mjs|js|sh)$/.test(rel) || (fs.existsSync(path.join(root, rel)) && fs.statSync(path.join(root, rel)).isDirectory())) refs.add(rel);
+  }
+  return [...refs].filter(r => fs.existsSync(path.join(root, r))).slice(0, 12);
+}
+function build(opts) { return buildWithMeta(opts).text; }
+function buildWithMeta({ root, request, brainRoot }) {
   const all = skillIndex(root);
-  if (!all.length) return "";
+  if (!all.length) return { text: "", expect: [] };
   const items = catalog(root, request);
   const byFile = new Map(all.map(s => [path.resolve(s.file), s]));
   const picked = [];
@@ -74,7 +85,8 @@ function build({ root, request, brainRoot }) {
   if (brainRoot) out.push("\n## AI Brain\n" + path.join(brainRoot, "wiki", "Dizin.md") + " dosyasından konuya uygun notu bul ve oku; üretim kararlarına uygula.");
   let text = out.join("\n");
   if (text.length > MAX_TOTAL) text = text.slice(0, MAX_TOTAL - 40) + "\n[… kısaltıldı]";
-  return text;
+  const expect = picked.map(sk => ({ name: sk.name, tools: expectedTools(root, sk.file) })).filter(e => e.tools.length);
+  return { text, expect };
 }
 
-module.exports = { build, queryWords, skillIndex };
+module.exports = { build, buildWithMeta, queryWords, skillIndex, expectedTools };
