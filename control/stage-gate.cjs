@@ -245,6 +245,26 @@ function check({ name, input = {}, cwd, ledger, active }) {
       }
       return paidAny ? "GenStudio kapı (kural 5): ücretli çağrı (" + paidAny + ") yalnız bir proje klasöründe, plan.json paid_calls bütçesiyle yapılır. Proje klasöründe plan.json'a maliyeti yaz, sonra çağır." : null;
     }
+    // In the conversational route the actual native web/connector result
+    // ledger is still the source authority. The common writer no longer
+    // relies on agent-authored reviewer PASS files.
+    if(active?.production?.native_host&&active.production.news&&path.resolve(root)===path.resolve(active.production.workspace)&&scriptPaths(command,cwd,root).some(p=>path.resolve(p)===path.resolve(__dirname,"../tools/production_run.py"))){
+      const operation=/production_run\.py["']?\s+(part|execute|voice|finish)\b/.exec(command)?.[1];
+      let needs=operation==="voice"||operation==="finish";
+      if(operation==="part"||operation==="execute"){
+        const request=/--request\s+(?:"([^"]+)"|'([^']+)'|([^\s;&|]+))/.exec(command);
+        if(request){
+          const rel=request[1]??request[2]??request[3];const file=path.resolve(root,rel);
+          if(file.startsWith(path.resolve(root)+path.sep)){
+            const q=readJson(file);
+            if(q?.operation==="creative"&&!q.context_only&&q.phase==="script")needs=true;
+            if(q?.operation==="creative"&&operation==="execute")needs=true;
+            if(["voice","finish"].includes(q?.operation))needs=true;
+          }
+        }
+      }
+      if(needs){const problems=claimsProblems(root,{needs_claims:true},ledger);if(problems.length)return fmt("kaynak",root,problems);}
+    }
     const paid = paidProvider(command, cwd, root);
     const render = (RENDER.test(command) && !/\bstills\b/.test(command)) || FFMPEG_EXPORT.test(command)||renderCall;
     if (!paid && !render) return null;

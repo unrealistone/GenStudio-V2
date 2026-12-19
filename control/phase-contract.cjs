@@ -86,7 +86,7 @@ function invariant(active){
     const j=JSON.parse(fs.readFileSync(path.join(p.workspace,'job.json'),'utf8'));
     if(Array.isArray(p.missingContext)&&p.missingContext.length)return 'Gerekli mevcut uzmanlık dosyaları eksik: '+p.missingContext.join(', ')+'.';
     if((j.workflow??1)!==(p.workflow??1)||(p.kind&&j.kind!==p.kind)||Boolean(j.creative_protocol)!==Boolean(p.creativeProtocol)||j.id!==p.id||j.workspace!==p.workspace||j.brief!==active.request.text||JSON.stringify(j.phase_contexts)!==JSON.stringify(p.phaseContexts))return 'Yetkilendirilmiş görev/bağlam kaydı değiştirildi; özgün job.json kaydını geri yükle.';
-    for(const k of ['genre','aspect','brand','channel','durationSeconds','voice','clone','gemini','news','realMedia','requiresPhoto','requiresFootage','drive','noOtherProjects']){
+    for(const k of ['genre','aspect','brand','channel','durationSeconds','voice','clone','gemini','news','realMedia','requiresPhoto','requiresFootage','drive','noOtherProjects','managed_host','native_host']){
       if(j[k]!==p[k])return 'Yetkilendirilmiş görev alanı değiştirildi: '+k+'.';
     }
     for(const phase of Object.keys(p.phaseContexts))if(digest(fs.readFileSync(contextPath(p,phase)))!==p.phaseContexts[phase].sha256)return 'Özgün uzmanlık bağlamı değiştirildi: '+p.phaseContexts[phase].path+'.';
@@ -103,6 +103,7 @@ function phasesFor(active,event,policy){
   if((policy.tools?.web??[]).includes(n)||/^mcp_.*(?:search_web|web_search|fetch_url|navigate)$/.test(n))add('director');
   for(const rel of targets){
     if(rel==='job.json'||rel==='BRIEF.md'||(rel.startsWith('parts/.receipts/')||rel.startsWith('parts/.decisions/'))||Object.values(p.phaseContexts??{}).some(c=>c.path===rel))return {protected:rel,phases:[]};
+    if(p.native_host&&/^(?:audio\/(?:word_integrity|raw_words|voice_delivery|trim_record|tts_cache|voice_report)\.json|audio\/(?:raw|clean|trimmed|master_48k)\.wav|critic\/(?:script_pass|production_gate_pass|job_delivery)\.json)$/.test(rel))return {protected:rel,phases:[]};
     if(p.creativeProtocol&&rel==="01_story_radio.json")return {creative:rel,phases:[]};
     add('director');
     if(/(?:^|\/)(?:01_story[^/]*|script[^/]*|senaryo[^/]*|narration[^/]*)\.(?:md|txt|json)$/i.test(rel))add('script');

@@ -424,6 +424,9 @@ def status(project):
             audio_current = (receipt.get("id") == j["id"] and receipt.get("source_sha256") == sha(source)
                              and receipt.get("sha256") == sha(output)
                              and any(s.get("codec_type") == "audio" for s in probe(output).get("streams", [])))
+            if audio_current and j.get("managed_host"):
+                from production_gate import check_managed_words
+                audio_current = not check_managed_words(str(p))
         except (OSError, RuntimeError, ValueError, TypeError, KeyError):
             pass
     return {"ok": True, "workspace": str(p), "preflight": readiness(j), "transport": j["transport"], "files_present": files, "storyCurrent": story_current(p) if j.get("creative_protocol") else files["story"], "audioCurrent": audio_current}

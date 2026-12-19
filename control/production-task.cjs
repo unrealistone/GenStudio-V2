@@ -33,8 +33,8 @@ function describe(text,profile=intent.profile(text)){
   const brand=profile.brand??null;
   const channel=profile.channel??null;
   const genre=/\b(?:tutorial|ekran kaydi|egitim videosu)\b/.test(s)?"tutorial-screen":/\bbelgesel\b/.test(s)?"documentary-history":/\b(?:roportaj|talking head)\b/.test(s)?"talking-head-broll":/\bshowreel\b/.test(s)?"motion-showreel":aspect==="9:16"?"shorts-kinetic":"hybrid";
-  const voice=/\b(?:seslendirme|ses klon\w*|tts)\b/.test(s),clone=/\b(?:ses klon\w*|kendi sesim\w*)\b/.test(s),gemini=/\bgemini\b/.test(s);
-  return {schema:1,id:crypto.randomUUID(),kind:audio?"audio":script?"script":"video",creative_protocol:!audio,durationSeconds:duration,aspect,brand,channel,genre,voice:audio||(!script&&voice),clone:!script&&clone,gemini:audio||(!script&&gemini),
+  const voice=/\b(?:seslendirme|ses klon\w*|tts)\b/.test(s),clone=/\b(?:ses klon\w*|kendi sesim\w*)\b/.test(s),gemini=/\bgemini\b/.test(s)||(audio&&profile.voiceProvider==="gemini")||(audio&&profile.brand==="sahi"&&!/\belevenlabs\b/.test(s));
+  return {schema:1,id:crypto.randomUUID(),kind:audio?"audio":script?"script":"video",creative_protocol:!audio,managed_host:true,native_host:true,durationSeconds:duration,aspect,brand,channel,genre,voice:audio||(!script&&voice),clone:!script&&(clone||(audio&&profile.clone===true)),gemini:!script&&gemini,
     requiresPhoto:/\bgercek\s+(?:gorsel\w*|fotograf\w*)/.test(s),requiresFootage:/\bgercek\s+(?:video\w*|klip\w*|gorsel\w*\s+ve\s+video\w*)/.test(s),
     news:!audio&&(profile.news===true||/\b(?:gundem|haber)\b/.test(s)),realMedia:/\bgercek\s+(?:gorsel\w*|goruntu\w*|video\w*|klip\w*)/.test(s),
     freshProject:/\b(?:yeni klasor|yeni proje|sifirdan)\b/.test(s),drive:/\bdrive\b|\bdrivede\b|\bdrive[’']?da\b/.test(s),
@@ -63,7 +63,7 @@ function voiceApproval(text){
 // Accept an explicit affirmative answer to a recorded, operation-specific
 // question from the same session/job. Generic acknowledgements grant nothing.
 function affirmativeReply(text){
-  return /^(?:evet[, ]+)?(?:onayliyorum|onay veriyorum|izin veriyorum)(?:[.! ]*|[ ]+-go[.! ]*)$/.test(tr(text).trim());
+  return /^(?:evet[, ]+)?(?:onayliyorum|onay veriyorum|izin veriyorum|veriyorum)(?:[.! ]*|[ ]+-go[.! ]*)$/.test(tr(text).trim());
 }
 function voiceApprovalReply(active,text){
   return !!active?.production?.pendingVoiceApproval&&!active.production.voiceApprovalIssued&&affirmativeReply(text);
@@ -73,7 +73,7 @@ function recordVoiceQuestion(active,message){
   const s=tr(message).replace(/```[\s\S]*?(?:```|$)|`[^`\n]*`/g," ");
   // A request is only pending when the actual assistant output asks about
   // the specific Gemini speech cost. No new authority until the user answers.
-  const asked=/gemini[^?\n]{0,45}\b(?:ses(?:lendirme)?\s+)?(?:maliyeti(?:ni)?|ucreti(?:ni)?)[^?\n]{0,60}\b(?:onayliyor musun|onayliyor musunuz|onay veriyor musun|onay veriyor musunuz)\b[^?\n]{0,80}\?/.test(s);
+  const asked=s.split(/(?<=\?)|\n/).some(q=>q.includes("?")&&/\bgemini\b/.test(q)&&/\b(?:tts|ses|seslendirm\w*)\b/.test(q)&&/\b(?:maliyet\w*|ucret\w*|harcama\w*)\b/.test(q)&&/\b(?:onayliyor musun|onayliyor musunuz|onay veriyor musun|onay veriyor musunuz)\b/.test(q));
   return asked?{...active,production:{...p,pendingVoiceApproval:true}}:active;
 }
 function explicitGeminiUse(text){
@@ -106,7 +106,8 @@ function issueVoiceApproval(active,event,home=os.homedir(),sessionFile){
 function prompt(active){
   const p=active?.production;if(!p)return "";
   if(active.turnMode!=="work")return "Mevcut video görevi beklemede. Kullanıcının yalnız istediği incelemeyi/eleştiriyi ver; yeni metin, yeni dosya, araştırma veya üretim başlatma.";
-  if(p.kind==="audio")return p.workspace?`Yalnız seslendirme görevi. Çalışma: ${p.workspace}. ${p.voiceApprovalIssued?"Bu görevin tek ücretli Gemini çağrısı önceden onaylandı; yeniden onay veya ücretsiz kullanım kanıtı isteme.":""} Kullanıcının seçtiği son metni aynen mevcut Drive/yerel kaynaktan al ve bu göreve script/narration.txt olarak koy; yeni metin, haber araştırması, video veya denetmen üretme. python tools/production_run.py voice --project "${p.workspace}" --source script/narration.txt mevcut Gemini klonu ve Modal köprüsünü kullanır. Gerçek ses dosyasını teslim et. Modal SDK yoksa komutun mevcut köprü adımlarını uygula; yeni API anahtarı/izin istemeden mevcut Modal erişimini dene.`:"Yalnız seslendirme görevi; mevcut hazırlığı kullan, video başlatma.";
+  if(p.kind==="audio"&&!p.gemini)return "Yalnız seslendirme görevi. Kullanıcının mevcut seçilmiş ses aracını kullan; başka sağlayıcıya geçme veya yeni ücret onayı uydurma. Gemini seçilmemişse ilgili mevcut araç yolunu değerlendir."; 
+  if(p.kind==="audio")return p.workspace?`Yalnız seslendirme görevi. Çalışma: ${p.workspace}. ${p.voiceApprovalIssued?"Bu görevin tek ücretli Gemini çağrısı önceden onaylandı; yeniden onay veya ücretsiz kullanım kanıtı isteme.":""} Kullanıcının seçtiği son metni aynen mevcut Drive/yerel kaynaktan al ve bu göreve script/narration.txt olarak koy; yeni metin, haber araştırması, video veya denetmen üretme. python tools/production_run.py voice --project "${p.workspace}" --source script/narration.txt mevcut Gemini klonu ve Modal köprüsünü kullanır. Kelime sınırları ve işlenmiş ses kontrolü aynı yürütücüde otomatik çalışır; ham kaydı veya ses seviyesine göre kesilmiş başka çıktıyı teslim etme. Gerçek ses dosyasını teslim et. Modal SDK yoksa komutun mevcut köprü adımlarını uygula; yeni API anahtarı/izin istemeden mevcut Modal erişimini dene.`:"Yalnız seslendirme görevi; mevcut hazırlığı kullan, video başlatma.";
   if(p.kind==="script")return p.workspace?`Yalnız metin/senaryo teslimi; ses, görsel veya video üretme. Çalışma: ${p.workspace}. Mevcut örnek ve uzmanlık bağlamı otomatik yüklendi. Gerçek malzeme ve onaylı örnekleri karşılaştır, seçilen giriş/akışı doğrudan creative part/execute ile 01_story_radio.json olarak oluştur. Araştırılmış malzemeyi yeniden üretme. Yalnız istenen metni teslim et. Ayrı üslup denetmeni yok.`:"Yalnız metin görevi; hazırlık erişimini düzelt, video başlatma.";
   if(!p.workspace)return "Hedef bitmiş video; metin teslimi değildir. Hazırlık çalışmadıysa tools/production_run.py ve gerçek ortam erişimini kontrol et; görevi metne indirgeme.";
   const approval=p.voiceApprovalIssued?" Bu işin tek ses çağrısı için kullanıcı onayı kaydedildi; yeni onay isteme.":"";
@@ -140,6 +141,12 @@ function preTool(active,event,policy){
   const p=active.production,n=event.tool_name,input=event.tool_input??{};
   if(active.turnMode!=="work")return "Bu tur yalnız kullanıcının yeni mesajını yanıtlamak için. Yeni üretim, araştırma veya dosya değişikliği yapma; önceki video görevi korunuyor.";
   const stageProblem=phaseContract.gate(active,event,policy);if(stageProblem)return stageProblem;
+  if(p.native_host&&p.gemini&&(p.kind==="audio"||p.voice)){
+    const cmd=String(input.command??input.CommandLine??"");
+    // Known direct speech helpers are subprocesses of the common runner,
+    // not alternative entrypoints for the native conversational agent.
+    if(/\b(?:tts_natural|voice_pipeline|voice_integrity)\.py\b/i.test(cmd)&&!/\b(?:production_run\.py|test\.py)\b/.test(cmd))return "Mevcut ücret ve kelime bütünlüğü denetimini koruyan production_run.py voice yolunu kullan. Yeni onay gerekmez.";
+  }
   // Read context BEFORE the first authored script, not a retrospective tick.
   if(!p.phaseContexts&&p.workspace&&!p.styleRead&&(p.voice||p.news)){
     const target=input.file_path??input.path??input.Path??input.AbsolutePath;
@@ -164,7 +171,7 @@ function finishIssues(active){
     for(const python of process.platform==="win32"?["python","py"]:["python3","python"]){
       const r=spawnSync(python,[path.join(__dirname,"../tools/production_run.py"),"status","--project",p.workspace],{encoding:"utf8",timeout:10000,maxBuffer:512*1024,windowsHide:true,env:{...process.env,GENSTUDIO_PREFLIGHT_LOCAL_ONLY:"1"}});
       if(r.error?.code==="ENOENT")continue;
-      try{const result=JSON.parse(r.stdout);if(p.kind==="audio")return r.status===0&&result.audioCurrent===true?[]:["Seçilen metnin gerçek ses dosyası henüz doğrulanmadı."];if(r.status!==0||result.storyCurrent!==true)return ["Seçilen yaratıcı karardan üretilmiş güncel metin yok."];return p.news?require("./stage-gate.cjs").scriptProblems(p.workspace):[];}catch{return ["İstenen çıktı doğrulanamadı."];}
+      try{const result=JSON.parse(r.stdout);if(p.kind==="audio")return r.status===0&&result.audioCurrent===true?[]:["Seçilen metnin gerçek ses dosyası henüz doğrulanmadı."];if(r.status!==0||result.storyCurrent!==true)return ["Seçilen yaratıcı karardan üretilmiş güncel metin yok."];return p.news?[...require("./stage-gate.cjs").scriptProblems(p.workspace),...require("./stage-gate.cjs").claimsProblems(p.workspace,{needs_claims:true},active.ledger)]:[];}catch{return ["İstenen çıktı doğrulanamadı."];}
     }
     return ["Çıktı doğrulama aracı erişilemiyor."];
   }

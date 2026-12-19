@@ -24,7 +24,7 @@ try{
   const a=state().active,job=a.production;assert(job.workspace,JSON.stringify(job));assert.equal(job.durationSeconds,30);assert.equal(job.aspect,'9:16');assert(job.clone&&job.gemini&&job.requiresPhoto&&job.requiresFootage&&job.drive&&job.noOtherProjects);
   assert(first.stdout.includes(job.workspace),first.stdout);assert.equal(job.missingContext.length,0,JSON.stringify(job.missingContext));
   const story=path.join(job.workspace,'01_story_radio.json'),context=path.join(job.workspace,'script','style_context.md');
-  assert.equal(job.workflow,2);
+  assert.equal(job.workflow,2);assert(job.native_host&&job.managed_host);
   const initial=JSON.parse(first.stdout).hookSpecificOutput.additionalContext;
   for(const phase of Object.keys(job.phaseContexts)){
     const file=path.join(job.workspace,job.phaseContexts[phase].path);
@@ -70,11 +70,11 @@ try{
   prompt('onaylıyorum -go');assert.equal(state().active.production.id,job.id);assert(!state().active.production.voiceApprovalIssued);
   prompt('Devam');
   // Exact real-world regression: a contextual yes must not replace the video job.
-  stop('Gemini TTS ses maliyetini onaylıyor musun ve anahtara nasıl erişeyim?');
+  stop('Bu yeni okuma için ücret doğurabilecek tek bir Gemini TTS çağrısına onay veriyor musun?');
   assert(state().active.production.pendingVoiceApproval);
   const waiting=state();assert.equal(prompt(injected).stdout.trim(),'{}');assert.deepEqual(state(),waiting);
   assert(!state().active.production.voiceApprovalIssued);
-  prompt('onaylıyorum -go');assert.equal(state().active.production.id,job.id);assert(state().active.production.voiceApprovalIssued);assert(JSON.parse(fs.readFileSync(path.join(job.workspace,"job.json"),"utf8")).preflight.gemini_task_cost_approved);const grant=path.join(home,'.genstudio','voice-grants',job.id+'.json');assert(fs.existsSync(grant));const claim=spawnSync('python3',['-c','import sys;sys.path.insert(0,"tools");from cost_guard import consume_voice_grant;consume_voice_grant(sys.argv[1],"gemini-3.8-flash-tts","test","")',job.workspace],{cwd:root,env,encoding:'utf8'});assert.equal(claim.status,0,claim.stderr);assert(fs.existsSync(grant.replace(/\.json$/,'.used')));const again=spawnSync('python3',['-c','import sys;sys.path.insert(0,"tools");from cost_guard import consume_voice_grant;consume_voice_grant(sys.argv[1],"gemini-3.8-flash-tts","test","")',job.workspace],{cwd:root,env,encoding:'utf8'});assert.notEqual(again.status,0);
+  prompt('veriyorum -go');assert.equal(state().active.production.id,job.id);assert(state().active.production.voiceApprovalIssued);assert(JSON.parse(fs.readFileSync(path.join(job.workspace,"job.json"),"utf8")).preflight.gemini_task_cost_approved);const grant=path.join(home,'.genstudio','voice-grants',job.id+'.json');assert(fs.existsSync(grant));const claim=spawnSync('python3',['-c','import sys;sys.path.insert(0,"tools");from cost_guard import consume_voice_grant;consume_voice_grant(sys.argv[1],"gemini-3.8-flash-tts","test","")',job.workspace],{cwd:root,env,encoding:'utf8'});assert.equal(claim.status,0,claim.stderr);assert(fs.existsSync(grant.replace(/\.json$/,'.used')));const again=spawnSync('python3',['-c','import sys;sys.path.insert(0,"tools");from cost_guard import consume_voice_grant;consume_voice_grant(sys.argv[1],"gemini-3.8-flash-tts","test","")',job.workspace],{cwd:root,env,encoding:'utf8'});assert.notEqual(again.status,0);
   prompt('Metni daha samimi yap. -go\n\nbi bu dile bak bi senin yazdığına');assert.equal(state().active.production.id,job.id);assert.equal(state().active.turnMode,'work');assert(state().active.request.refinements.at(-1).includes("Metni daha samimi yap"));
   prompt('Bi metni oku kendine kritik ver');assert.equal(state().active.turnMode,'review');assert.equal(pre('Write',{file_path:story,content:'{}'}).status,2);
   const review=state();assert.equal(prompt(report).stdout.trim(),'{}');assert.deepEqual(state(),review);

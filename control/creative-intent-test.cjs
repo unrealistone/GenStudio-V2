@@ -15,3 +15,9 @@ assert(i.voiceOnly("tamam neyse, seslendir bunu bakalım benim ses klonumla gemi
 assert(i.voiceOnly("Son Instinct v3 metnini benim ses klonumla Gemini Flash TTS kullanarak seslendir. -go"));
 assert(!i.voiceOnly("Sahi için video üret. Gemini ile seslendir. -go"));
 assert(!i.voiceOnly("Gemini ile seslendirme nasıl yapılır?"));
+
+assert(i.voiceOnly("tamam şimdi seslendiir bakalım -go"));
+assert(i.voiceOnly("bunu seslendir -go"));
+assert(!i.voiceOnly("seslendirme nasıl yapılır -go"));
+assert(!i.voiceOnly("seslendirirken kullanılan ifadeleri araştır -go"));
+assert.equal(i.carry(i.profile("Gemini Flash TTS ve benim ses klonum"),"tamam şimdi seslendiir bakalım -go").voiceProvider,"gemini");

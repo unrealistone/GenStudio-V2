@@ -173,6 +173,8 @@ def context(project, job, request, chosen):
 def prepare(project, request):
     from production_run import job_at, inside, read_json
     p,j = job_at(project)
+    if j.get("managed_host"):
+        os.environ["GENSTUDIO_MANAGED_WORKSPACE"] = str(p)
     raw = request if isinstance(request, dict) else read_json(inside(p, request))
     if isinstance(raw, dict) and raw.get("operation") == "creative":
         import creative_work
@@ -192,9 +194,16 @@ def execute(project, request, *, _compiled=False):
     import production_run as pr
     p,j = pr.job_at(project)
     raw = request if isinstance(request, dict) else pr.read_json(pr.inside(p, request))
+    if j.get("managed_host"):
+        os.environ["GENSTUDIO_MANAGED_WORKSPACE"] = str(p)
     if isinstance(raw, dict) and raw.get("operation") == "creative":
         import creative_work
-        return creative_work.execute(p, raw)
+        if j.get("kind") == "audio":
+            error("Bu görev yalnız mevcut metnin seslendirilmesidir.")
+        result = creative_work.execute(p, raw)
+        if j.get("native_host") and j.get("news") and result.get("ok") and result.get("output") == "01_story_radio.json":
+            pr.run([sys.executable, ROOT / "tools" / "script_check.py", p, "--final"])
+        return result
     if j.get("kind") == "script":
         error("Bu görev yalnız metin üretimidir.")
     q=read_part(p,raw)
