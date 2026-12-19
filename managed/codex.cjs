@@ -1,15 +1,16 @@
 "use strict";
 // Use the official Codex App Server transport; no key extraction or new API.
 const {spawn}=require("node:child_process");
+const path=require("node:path");
 const readline=require("node:readline");
-const {tools}=require("./controller.cjs");
+const {createCompletion,tools}=require("./controller.cjs");
 const err=m=>new Error(m);
 const own=(o,k)=>Object.prototype.hasOwnProperty.call(o,k);
 const asText=v=>({type:"inputText",text:JSON.stringify(v)});
 async function runCodex({task,prompt,instructions,cwd,transport,model,timeoutMs=1800000}){
- let serial=0,thread=null,turn=null,completed=false,closed=false;
- let resolveDone,rejectDone;
- const done=new Promise((r,j)=>{resolveDone=r;rejectDone=j});done.catch(()=>{});
+ let serial=0,thread=null,turn=null,closed=false;
+ let settledTurn=null;
+ const complete=createCompletion(task);
  const pending=new Map();
  const client=transport??spawnTransport(cwd);
  const send=m=>client.send(m);
@@ -18,7 +19,7 @@ async function runCodex({task,prompt,instructions,cwd,transport,model,timeoutMs=
   closed=true;
   const e=err(message);
   for(const p of pending.values())p.reject(e);
-  pending.clear();rejectDone(e);
+  pending.clear();settledTurn?.reject(e);
   client.close();
  }
  function request(method,params){
@@ -38,7 +39,7 @@ async function runCodex({task,prompt,instructions,cwd,transport,model,timeoutMs=
     abort("Unexpected provider request in isolated mode: "+m.method);return;
    }
    const p=m.params??{};
-   if(!thread||p.threadId!==thread||(turn&&p.turnId!==turn)){
+   if(!thread||!settledTurn||p.threadId!==thread||(turn&&p.turnId!==turn)){
     send({id:m.id,error:{code:-32602,message:"Wrong task or turn"}});abort("Unexpected task identity");return;
    }
    try{
@@ -58,9 +59,9 @@ async function runCodex({task,prompt,instructions,cwd,transport,model,timeoutMs=
   if(p.threadId&&thread&&p.threadId!==thread)return;
   if(m.method==="account/updated"&&p.authMode&&p.authMode!=="chatgpt")abort("Subscription login changed; no paid API fallback");
   if(m.method==="item/started"&&["commandExecution","fileChange","mcpToolCall","webSearch","collabAgentToolCall"].includes(p.item?.type))abort("Unexpected native tool in isolated mode");
-  if(m.method==="turn/completed"&&thread&&p.threadId===thread&&(!turn||p.turn?.id===turn)){
+  if(m.method==="turn/completed"&&settledTurn&&thread&&p.threadId===thread&&(!turn||p.turn?.id===turn)){
    if(p.turn?.status!=="completed")abort("Codex turn did not complete");
-   else {completed=true;resolveDone();}
+   else settledTurn.resolve(p.turn?.id);
   }
  });
  try{
@@ -79,18 +80,25 @@ async function runCodex({task,prompt,instructions,cwd,transport,model,timeoutMs=
   if(start?.isolatedDynamicTools!==true||start?.thread?.ephemeral!==true||!start.thread.id)throw err("Installed Codex did not confirm isolated dynamic tools");
   if(start.modelProvider!=="openai")throw err("Unexpected inference provider; no paid API fallback");
   thread=start.thread.id;
-  const started=await request("turn/start",{threadId:thread,input:[{type:"text",text:prompt}]});
-  turn=started?.turn?.id;
-  if(!turn)throw err("Missing provider turn identity");
-  await done;
-  if(!completed)throw err("Provider did not complete");
-  return await task.delivery();
+  let input=prompt;
+  for(;;){
+   turn=null;
+   const done=new Promise((resolve,reject)=>{settledTurn={resolve,reject};});done.catch(()=>{});
+   const started=await request("turn/start",{threadId:thread,environments:[],input:[{type:"text",text:input}]});
+   turn=started?.turn?.id;
+   if(!turn||await done!==turn)throw err("Missing or unexpected provider turn identity");
+   settledTurn=null;
+   const completion=await complete();
+   if(completion.result)return completion.result;
+   input=completion.resume;
+  }
  }finally{
   clearTimeout(timer);closed=true;client.close();
  }
 }
 function spawnTransport(cwd){
- const proc=spawn("codex",["app-server","--listen","stdio://"],{cwd,stdio:["pipe","pipe","pipe"],windowsHide:true});
+ const bin=process.env.GENSTUDIO_CODEX_BIN||"codex";
+ const proc=spawn(bin,["app-server","--listen","stdio://","-c","sqlite_home="+JSON.stringify(path.join(cwd,"state")),"-c","log_dir="+JSON.stringify(path.join(cwd,"logs"))],{cwd,stdio:["pipe","pipe","pipe"],windowsHide:true});
  const lines=readline.createInterface({input:proc.stdout,crlfDelay:Infinity});
  let onMessage=()=>{},onClose=()=>{};
  lines.on("line",line=>{try{onMessage(JSON.parse(line));}catch{onClose();}});

@@ -2,7 +2,7 @@
 // A provider may participate without a dynamic-tool API: it returns typed
 // decisions, never runs a tool itself. Each native session retains its own
 // context; the same host dispatcher is the only production authority.
-const {tools}=require("./controller.cjs");
+const {createCompletion,tools}=require("./controller.cjs");
 const {randomUUID}=require("node:crypto");
 function parseDecision(text){
  const s=String(text??"").trim().replace(/^•\s*/u,"").replace(/^```(?:json)?\s*/i,"").replace(/\s*```$/,"");
@@ -14,12 +14,18 @@ function parseDecision(text){
 }
 async function runDecisionSession({task,prompt,instructions,session,maxTurns=120}){
  const protocol=instructions+"\nThe host alone executes tools. Return EXACTLY one JSON object: {\"tool\":\"gs_begin\",\"args\":{...}} or another declared operation; when the requested product is actually ready, {\"done\":true}. Never invent a host result. Do not emit shell commands or use a native tool. Tool schemas: "+JSON.stringify(tools);
+ const complete=createCompletion(task);
  let next=JSON.stringify({type:"user_request",text:prompt});
  try{
   for(let n=0;n<maxTurns;n++){
    const result=await session.turn(next,n===0?protocol:undefined);
    const d=parseDecision(result);
-   if(d.done)return await task.delivery();
+   if(d.done){
+    const completion=await complete();
+    if(completion.result)return completion.result;
+    next=completion.resume;
+    continue;
+   }
    let observed;
    try{observed=await task.dispatch(d.tool,d.args,randomUUID())}
    catch(e){observed={ok:false,error:String(e.message).slice(0,600)}}

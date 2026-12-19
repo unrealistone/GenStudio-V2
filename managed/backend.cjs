@@ -48,7 +48,7 @@ function safeArtifact(workspace,artifact,phase,job){
  inside(workspace,rel,false);
 }
 function createBackend(){
- let active=null,project=null,sessionFile=null,requestedSource=null,jobRecord=null,closed=false,researchOutput=null;
+ let active=null,project=null,sessionFile=null,requestedSource=null,jobRecord=null,closed=false,textOutput=null;
  const sources=new Map(),preparedParts=new Map();
  let materialReady=false;
  const invoke=(args,opts)=>invokePython(args,opts);
@@ -142,7 +142,11 @@ function createBackend(){
   },
   async researchResult({text,urls}){
    check(active?.production?.kind==="research"&&typeof text==="string"&&text.trim()&&Array.isArray(urls)&&urls.length>0&&urls.every(u=>sources.has(u)),"Actual sourced research is required");
-   researchOutput={ok:true,kind:"research",text,urls};return researchOutput;
+   textOutput={ok:true,kind:"research",text,urls};return textOutput;
+  },
+  async reviewResult(text){
+   check(active?.production?.kind==="review"&&!closed&&typeof text==="string"&&text.trim(),"No authorized critique");
+   textOutput={ok:true,kind:"review",text};return textOutput;
   },
   async preparePart(request){assertJob();validateOperation(request,false);const r=callPart("part",request);if(r.ok)preparedParts.set(request.id,r);return r;},
   async begin(brief,proposal,scope,source){
@@ -151,10 +155,25 @@ function createBackend(){
    // parameters only; it never changes user permission or selects a secret.
    const explicit=production.describe(brief);
    if(explicit)check(explicit.kind===proposal.kind,"Explicit user deliverable changed");
-   const researchOnly=proposal.kind==="research";
-   if(researchOnly){
-    active={request:{text:brief},turnMode:"work",production:{kind:"research"}};
-    return {kind:"research",context:{director:{path:"RULES.md",text:fs.readFileSync(path.join(ROOT,"RULES.md"),"utf8")}},operations:[],research:true};
+   let clip=null;
+   if(source?.clip){
+    check(proposal.kind==="video","The selected clip is only available to a video task");
+    check(path.isAbsolute(source.clip)&&fs.statSync(source.clip).isFile(),"Selected clip is not a local file");
+    const extension=path.extname(source.clip).toLowerCase();
+    check([".mp4",".mov",".mkv",".webm"].includes(extension),"Unsupported clip format");
+    const r=spawnSync("ffprobe",["-v","error","-show_streams","-show_format","-of","json",source.clip],
+     {encoding:"utf8",timeout:10000,windowsHide:true,maxBuffer:1024*1024});
+    check(!r.error&&r.status===0,"The selected clip could not be read by FFprobe");
+    const media=JSON.parse(r.stdout);
+    const video=media.streams?.find(stream=>stream.codec_type==="video");
+    check(video&&Number(media.format?.duration)>0,"Selected clip has no video stream");
+    clip={path:"assets/user-input"+extension,width:video.width,height:video.height,duration:Number(media.format.duration)};
+   }
+   if(proposal.kind==="research"||proposal.kind==="review"){
+    const review=proposal.kind==="review";
+    active={request:{text:brief},turnMode:review?"review":"work",production:{kind:proposal.kind}};
+    return {kind:proposal.kind,context:{director:{path:"RULES.md",text:fs.readFileSync(path.join(ROOT,"RULES.md"),"utf8")}},
+     operations:[],research:!review,...(review?{reviewSource:source?.text??null}:{})};
    }
    const profile=intent.profile(brief);
    const spec={
@@ -184,6 +203,7 @@ function createBackend(){
    check(!prepared.missingContext?.length,"Required approved repository context unavailable");
    jobRecord=readJson(path.join(project,"job.json"));
    check(jobRecord.id===spec.id&&jobRecord.workspace===project&&jobRecord.brief===brief,"Wrong prepared project");
+   if(clip)fs.copyFileSync(source.clip,inside(project,clip.path,false),fs.constants.COPYFILE_EXCL);
    if(requestedSource!==null)fs.writeFileSync(inside(project,"script/narration.txt",false),requestedSource,{encoding:"utf8",flag:"wx",mode:0o600});
    active={request:{text:brief},goTurn:true,turnMode:"work",paidProviders:paid.paidScope(brief),production:{...spec,...prepared}};
    const dir=path.join(os.homedir(),".genstudio","sessions");fs.mkdirSync(dir,{recursive:true,mode:0o700});
@@ -196,11 +216,17 @@ function createBackend(){
    const contexts={};
    for(const phase of Object.keys(active.production.phaseContexts??{}))contexts[phase]=contextFor(phase);
    const operations=invoke(["catalog"],{timeout:30000}).filter(o=>o.available&&(spec.kind==="video"||spec.kind==="audio"&&o.operation==="voice")).filter(o=>o.id!=="web-canvas");
-   return {kind:spec.kind,context:contexts,operations,brain:prepared.brain,
+   return {kind:spec.kind,context:contexts,operations,brain:prepared.brain,inputs:clip?[clip]:[],
     narration:requestedSource,voiceApproval:!!active.production.voiceApprovalIssued,
     research:spec.kind!=="audio",limits:{canvasFastEncoder:false,cloudBridgeNeedsExistingSDK:true}};
   },
-  async context(phase){if(active?.production?.kind==="research"){check(phase==="director","Research task");return {ok:true,phase,source:{text:fs.readFileSync(path.join(ROOT,"RULES.md"),"utf8")}}}assertJob();return {ok:true,phase,source:contextFor(phase)}},
+  async context(phase){
+   if(["research","review"].includes(active?.production?.kind)){
+    check(phase==="director","No production context for a text-only review or research task");
+    return {ok:true,phase,source:{text:fs.readFileSync(path.join(ROOT,"RULES.md"),"utf8")}};
+   }
+   assertJob();return {ok:true,phase,source:contextFor(phase)};
+  },
   async compose(decision,fills){
    assertJob();check(["script","video"].includes(active.production.kind),"Task does not authorize composition");
    if(jobRecord.news&&decision.phase==="script")check(materialReady,"Read and bind actual news sources before composition");
@@ -234,9 +260,13 @@ function createBackend(){
    if(result.ok&&!result.pending&&request.operation==="media")result.assets=registerMedia(request);
    return result;
   },
-  async status(){if(active?.production?.kind==="research")return {ok:true,sources:sources.size};assertJob();return invoke(["status","--project",project],{timeout:30000})},
+  async status(){
+   if(active?.production?.kind==="research")return {ok:true,sources:sources.size};
+   if(active?.production?.kind==="review")return {ok:true,completed:!!textOutput};
+   assertJob();return invoke(["status","--project",project],{timeout:30000});
+  },
   async delivery(kind){
-   if(kind==="research"){check(researchOutput,"No sourced research result");return researchOutput;}
+   if(kind==="research"||kind==="review"){check(textOutput?.kind===kind,"No actual text result");return textOutput;}
    assertJob();
    const status=invoke(["status","--project",project],{timeout:30000});
    if(kind==="script"){

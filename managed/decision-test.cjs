@@ -17,6 +17,24 @@ const {noTools,nativeEnv}=require("./native-sessions.cjs");
  assert.equal(JSON.parse(inputs[0].p).type,"user_request");
  assert.equal(JSON.parse(inputs[1].p).type,"host_tool_result");
  assert.equal(inputs[1].i,undefined);
+ let ready=false;
+ const recovery=[
+  '{"done":true}',
+  '{"tool":"gs_compose","args":{"decision":{},"fills":{}}}',
+  '{"done":true}'
+ ];
+ const result=await runDecisionSession({
+  prompt:"Metin yaz -go",instructions:"rules",
+  task:{
+   delivery:async()=>ready?{ok:true,kind:"script"}:{ok:false,reason:"Missing script"},
+   dispatch:async()=>{ready=true;return {ok:true};}
+  },
+  session:{turn:async(input)=>{
+   if(recovery.length===2)assert.equal(JSON.parse(input).type,"host_delivery_pending");
+   return recovery.shift();
+  }}
+ });
+ assert.equal(result.ok,true);
  const bad={turn:async()=>'{"tool":"shell","args":{}}',close:async()=>{closed++}};
  await assert.rejects(runDecisionSession({task,prompt:"Metin yaz -go",instructions:"rules",session:bad}));
  assert.equal(calls.length,2);assert.equal(closed,2);

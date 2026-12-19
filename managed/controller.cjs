@@ -1,12 +1,19 @@
 "use strict";
 // Provider-neutral host. Models propose decisions; the host owns the user
 // grant, task record, actual tools, source bytes and delivery.
+const contract=require("../control/request-contract.cjs");
 const clone=x=>JSON.parse(JSON.stringify(x));
 const object=x=>x!==null&&typeof x==="object"&&!Array.isArray(x);
 const assert=(x,m)=>{if(!x)throw Error(m)};
 const str=x=>typeof x==="string"&&x.trim().length>0;
 const exact=(x,keys)=>object(x)&&Object.keys(x).every(k=>keys.includes(k));
-const KINDS=["script","audio","video","research"];
+const KINDS=["script","audio","video","research","review"];
+const READS=new Set(["gs_context","gs_status","gs_prepare_part"]);
+function canonical(value){
+ if(Array.isArray(value))return value.map(canonical);
+ if(object(value))return Object.fromEntries(Object.keys(value).sort().map(k=>[k,canonical(value[k])]));
+ return value;
+}
 const jsonObject={type:"object"};
 const fn=(name,description,properties,required)=>({type:"function",name,description,inputSchema:{type:"object",properties,required,additionalProperties:false}});
 const tools=[
@@ -18,15 +25,19 @@ const tools=[
  fn("gs_material","Bind factual claims to exact quotes from sources actually read by the host. The host builds the material/claims files; no fabricated source URLs or pass records.",{claims:{type:"array",items:jsonObject},material:{type:"string"}},["claims","material"]),
  fn("gs_prepare_part","Get the actual selected compatible tool and its task-specific expertise before the creative or technical decision.",{request:jsonObject},["request"]),
  fn("gs_research_result","Return the requested research result with citations to sources actually read.",{text:{type:"string"},urls:{type:"array",items:{type:"string"}}},["text","urls"]),
+ fn("gs_review_result","Return a critique of the text supplied in the user request or the previous verified script. Available only for review tasks.",{text:{type:"string"}},["text"]),
  fn("gs_status","Read the actual current production status.",{},[])
 ];
 function createTask({brief,authorized,scope,source,backend}){
  assert(str(brief)&&typeof authorized==="boolean","Real user request required");
  const original=String(brief);
+ const authorizedRequest=authorized&&contract.markers(original).includes("-go")&&!contract.controlOnly(original);
  let job=null,finished=null,busy=false,beginAttempted=false;
+ let revision=0,lastProblem=null;
  const seen=new Map();
+ const effects=new Map();
  const contextPhases=new Set();
- const permitted=()=>assert(authorized,"This turn has no user work grant.");
+ const permitted=()=>assert(authorizedRequest,"This turn has no user work grant.");
  function checkProposal(p){
   assert(exact(p,["kind","brand","channel","genre","aspect","durationSeconds","news","voice","clone","provider"])&&KINDS.includes(p.kind),"Unsupported deliverable");
   if(scope?.kind)assert(scope.kind===p.kind,"Requested deliverable is "+scope.kind);
@@ -52,6 +63,7 @@ function createTask({brief,authorized,scope,source,backend}){
    return clone(job);
   }
   assert(job,"Begin the requested work first");
+  assert(finished?.kind!==job.kind||READS.has(name),"The requested deliverable has already been produced");
   if(name==="gs_context"){
    assert(exact(args,["phase"])&&str(args.phase),"Invalid phase");
    const result=await backend.context(args.phase);
@@ -59,12 +71,33 @@ function createTask({brief,authorized,scope,source,backend}){
    return result;
   }
   if(name==="gs_status"){assert(exact(args,[]),"Invalid status request");return backend.status();}
-  if(name==="gs_research"){assert(job.kind!=="audio","No research in narration-only task");return backend.research(clone(args));}
-  if(name==="gs_material"){assert(job.kind!=="audio","No research in narration-only task");return backend.material(clone(args));}
-  if(name==="gs_prepare_part"){assert(exact(args,["request"])&&object(args.request),"Invalid part request");return backend.preparePart(clone(args.request));}
+  if(name==="gs_research"){
+   assert(["script","video","research"].includes(job.kind),"Research is outside this task");
+   const valid=args.operation==="read"?exact(args,["operation","url"])&&str(args.url):
+    args.operation==="search"&&exact(args,["operation","query","days"])&&str(args.query);
+   assert(valid,"Invalid research operation");
+   return backend.research(clone(args));
+  }
+  if(name==="gs_material"){
+   assert(job.kind==="script"||job.kind==="video","No factual composition in this task");
+   assert(exact(args,["claims","material"])&&Array.isArray(args.claims)&&str(args.material),"Invalid factual material");
+   return backend.material(clone(args));
+  }
+  if(name==="gs_prepare_part"){
+   assert(job.kind==="video"||job.kind==="audio","No production operation is authorized for this task");
+   assert(exact(args,["request"])&&object(args.request),"Invalid part request");
+   return backend.preparePart(clone(args.request));
+  }
   if(name==="gs_research_result"){
    assert(job.kind==="research","Only a research task returns research as its product");
+   assert(exact(args,["text","urls"])&&str(args.text)&&Array.isArray(args.urls),"Invalid research result");
    const result=await backend.researchResult(clone(args));if(result.ok)finished={kind:"research"};return result;
+  }
+  if(name==="gs_review_result"){
+   assert(job.kind==="review"&&exact(args,["text"])&&str(args.text),"Only a review task returns a critique");
+   const result=await backend.reviewResult(args.text);
+   if(result.ok)finished={kind:"review"};
+   return result;
   }
   if(name==="gs_compose"){
    assert(exact(args,["decision","fills"])&&object(args.decision)&&object(args.fills),"Invalid decision");
@@ -102,7 +135,9 @@ function createTask({brief,authorized,scope,source,backend}){
  }
  async function dispatch(name,args,callId){
   assert(str(callId),"Provider call identifier missing");
-  const fingerprint=JSON.stringify([name,args]);
+  permitted();
+  assert(tools.some(tool=>tool.name===name),"Unknown tool");
+  const fingerprint=JSON.stringify([name,canonical(args)]);
   if(seen.has(callId)){
    const old=seen.get(callId);
    assert(old.fingerprint===fingerprint,"Call identifier reused with different arguments");
@@ -111,17 +146,48 @@ function createTask({brief,authorized,scope,source,backend}){
   // A duplicated call can reuse its result; different calls cannot overlap
   // or spend against a half-written decision record.
   assert(!busy,"A production operation is already running");
+  const reusable=name!=="gs_begin"&&!READS.has(name);
+  const previous=reusable?effects.get(fingerprint):null;
+  if(previous?.revision===revision){
+   seen.set(callId,{fingerprint,promise:previous.promise});
+   return clone(await previous.promise);
+  }
   busy=true;
-  const promise=Promise.resolve().then(()=>invoke(name,args)).finally(()=>{busy=false});
+  const promise=Promise.resolve().then(()=>invoke(name,args)).then(result=>{
+   if(result?.pending||result?.ok===false){
+    lastProblem=String(result.error??result.pending??"İşlem tamamlanmadı").slice(0,600);
+   }else if(!READS.has(name)){revision++;lastProblem=null;}
+   if(reusable&&!result?.pending)effects.set(fingerprint,{revision,promise});
+   return result;
+  },error=>{
+   lastProblem=String(error.message).slice(0,600);
+   if(reusable)effects.set(fingerprint,{revision,promise});
+   throw error;
+  }).finally(()=>{busy=false});
   seen.set(callId,{fingerprint,promise});
   return clone(await promise);
  }
  async function delivery(){
-  if(!job||!finished||finished.kind!==job.kind)return {ok:false,reason:"Requested product was not produced"};
+  if(!job||!finished||finished.kind!==job.kind)return {ok:false,reason:lastProblem??"İstenen çıktı henüz üretilmedi."};
   const result=await backend.delivery(job.kind);
   assert(result?.ok===true&&result.kind===job.kind,"Actual output not verified");
   return result;
  }
- return {dispatch,delivery};
+ return {dispatch,delivery,progress:()=>revision};
 }
-module.exports={createTask,tools};
+
+function createCompletion(task){
+ let attemptedProgress;
+ return async ()=>{
+  let result;
+  try{result=await task.delivery();}
+  catch(error){result={ok:false,reason:String(error.message).slice(0,600)};}
+  if(result.ok)return {result};
+  const progress=task.progress?.()??0;
+  if(attemptedProgress===progress)return {result};
+  attemptedProgress=progress;
+  return {resume:JSON.stringify({type:"host_delivery_pending",reason:result.reason,
+   instruction:"The user grant remains active. Complete unfinished work using registered operations and untried alternatives. Reuse existing results. Only stop if nothing authorized remains."})};
+ };
+}
+module.exports={createTask,createCompletion,tools};

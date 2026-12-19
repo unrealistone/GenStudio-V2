@@ -20,7 +20,7 @@ async function main(){
   assert(taskState.authorizeEvent({session_id:"T",hook_event_name:"StopFailure"},state,{},"claude").state.active);
   for(const args of [{kind:"script"},{kind:"video",voice:false},{kind:"video",clone:false},{kind:"video",provider:"other"}]){
     let called=0;
-    const task=createTask({brief:"video",authorized:true,scope:{kind:"video",voice:true,clone:true,gemini:true},backend:{begin:async()=>{called++;return {kind:"video"}}}});
+    const task=createTask({brief:"Video üret -go",authorized:true,scope:{kind:"video",voice:true,clone:true,gemini:true},backend:{begin:async()=>{called++;return {kind:"video"}}}});
     await assert.rejects(task.dispatch("gs_begin",args,"test"));
     assert.equal(called,0);
   }
