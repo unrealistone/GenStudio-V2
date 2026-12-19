@@ -224,7 +224,7 @@ def execute(project, request):
         actual, _ = select(op["request"])
         if actual["id"] != op["selected"]:
             fail("Seçilen aracın erişimi değişti; yalnız bu iş parçasını yeniden seç.")
-        execution = run(p, op["request"], _compiled=True)
+        execution = run(p, op["request"], _compiled=artifact is not None)
         result["execution"] = execution
         if execution.get("ok") is not True or execution.get("pending"):
             return {**result, "ok": False, "pending": True}

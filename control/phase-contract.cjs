@@ -103,7 +103,7 @@ function phasesFor(active,event,policy){
   if((policy.tools?.web??[]).includes(n)||/^mcp_.*(?:search_web|web_search|fetch_url|navigate)$/.test(n))add('director');
   for(const rel of targets){
     if(rel==='job.json'||rel==='BRIEF.md'||(rel.startsWith('parts/.receipts/')||rel.startsWith('parts/.decisions/'))||Object.values(p.phaseContexts??{}).some(c=>c.path===rel))return {protected:rel,phases:[]};
-    if(p.creativeProtocol&&(rel==="01_story_radio.json"||/^(?:scenes|build)\/.*\.html$/i.test(rel)))return {creative:rel,phases:[]};
+    if(p.creativeProtocol&&rel==="01_story_radio.json")return {creative:rel,phases:[]};
     add('director');
     if(/(?:^|\/)(?:01_story[^/]*|script[^/]*|senaryo[^/]*|narration[^/]*)\.(?:md|txt|json)$/i.test(rel))add('script');
     if(/^(?:02_storyboard|scenes\/|assets\/|build\/)/i.test(rel))add('visual');

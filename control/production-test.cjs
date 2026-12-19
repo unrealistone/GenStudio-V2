@@ -50,7 +50,7 @@ try{
   fs.writeFileSync(director,original);
   {const r=pre('Write',{file_path:story,content:'{}'});assert.equal(r.status,2,r.stderr+' '+r.stdout);assert(r.stderr.includes('creative'),r.stderr);}
   assert.equal(pre('Write',{file_path:path.join(job.workspace,'parts','.decisions','fake.json'),content:'{}'}).status,2);
-  assert.equal(pre('Write',{file_path:path.join(job.workspace,'scenes','unplanned.html'),content:'<main/>'}).status,2);
+  assert.equal(pre('Write',{file_path:path.join(job.workspace,'scenes','unplanned.html'),content:'<main/>'}).status,0);
   console.log('PASS: actual automatic specialist context, no manual reads, source and protected record checks');
   const priorNative=state();
   assert.equal(call('UserPromptSubmit',{prompt:'FAIL: İlk ödeme açık değil. -go -repo',source:'system',prompt_id:'sys-1'}).stdout.trim(),'{}');assert.deepEqual(state(),priorNative);
