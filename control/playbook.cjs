@@ -69,6 +69,8 @@ function build({ root, request, brainRoot }) {
   const books = items.filter(i => i.kind === "playbook").slice(0, MAX_PLAYBOOKS);
   if (books.length) out.push("\n## Playbook'lar (ilgili parçada oku)\n" + books.map(b => "- " + path.relative(root, b.entry)).join("\n"));
   out.push("\n## Tüm skill'ler\n" + all.map(s => "- " + s.name + ": " + s.description).join("\n"));
+  const lessons = require("./lessons.cjs").relevant(root, request);
+  if (lessons.length) out.push("\n## Geçmiş hatalardan dersler (aynı hatayı tekrarlama)\n" + lessons.map(l => "- " + l.tool + ": `" + l.failed + "` şu hatayı verdi: " + l.error.slice(0, 140) + " → şöyle düzeldi: `" + l.fixed + "`").join("\n"));
   if (brainRoot) out.push("\n## AI Brain\n" + path.join(brainRoot, "wiki", "Dizin.md") + " dosyasından konuya uygun notu bul ve oku; üretim kararlarına uygula.");
   let text = out.join("\n");
   if (text.length > MAX_TOTAL) text = text.slice(0, MAX_TOTAL - 40) + "\n[… kısaltıldı]";

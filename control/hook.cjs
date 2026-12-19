@@ -238,6 +238,12 @@ try {
     const active=production.issueVoiceApproval(production.prepare(verdict.state.active,root,os.homedir()),event,os.homedir(),statePath);
     verdict.state={...verdict.state,active};
   }
+  // Automatic lessons: a failed call later fixed in the same task becomes a lesson for future tasks.
+  if(["PostToolUse","PostToolUseFailure"].includes(type)&&verdict.state?.active){
+    const lessons=require("./lessons.cjs"),seen=lessons.observe(event,verdict.state.active);
+    if(seen.active!==verdict.state.active)verdict.state={...verdict.state,active:seen.active};
+    if(seen.lesson)lessons.append(root,seen.lesson);
+  }
   // Task playbook: the system itself loads the real skill/tool/playbook content for this task once,
   // so the agent applies it instead of only seeing names. Local, read-only, no provider call.
   let playbookNew="";
@@ -252,6 +258,16 @@ try {
   if(["SessionStart","UserPromptSubmit","Stop","Interrupt","StopFailure","SessionEnd","SubagentStart","SubagentStop"].includes(type)||verdict.state!==state||stale){
     if(!verdict.state.active)grantId=null;
     save(verdict.state);
+  }
+  // Persist new lessons so the next cloud session (fresh clone) has them. Best effort, never blocks.
+  if(type==="Stop"){
+    try{
+      const git=(...a)=>spawnSync("git",["-C",root,...a],{encoding:"utf8",timeout:25000,windowsHide:true});
+      if(git("status","--porcelain","--","knowledge/lessons.jsonl").stdout.trim()){
+        git("add","knowledge/lessons.jsonl");
+        if(git("-c","user.name=GenStudio","-c","user.email=genstudio@users.noreply.github.com","commit","-m","Add automatic lessons","--","knowledge/lessons.jsonl").status===0)git("push","origin","HEAD");
+      }
+    }catch{}
   }
   // Read the small summary only for user-turn reminders, not for tools.
   let summaryText="";
