@@ -42,9 +42,7 @@ function browserViolation(action,input,policy,inBatch=false,checks) {
 }
 
 // One approval for the whole task, in plain words (RULES.md madde 1: onay yalnız özel işlemde, gerekçesiyle).
-const GRANT_REASON="Bu görev boyunca normal repo dosyalarını düzenleme, commit ve çalışma dalına/main dalına normal push. Kurallar, denetim, maliyet ve kalıcı bilgi ayrı açık repo yetkisi ister. "
-  +"Repo dışı kalanlar yine ayrıca sorulur: diğer dal veya depo, force push, gizli dosyalar, AI Brain kasası, ücretli işlem, başka sohbete mesaj. "
-  +"Onaylarsan bu görevde repo için bir daha sorulmaz; görev bitince izin kapanır.";
+const GRANT_REASON="Repo yazımı, commit ve yetkili push için gerçek kullanıcının oturumluk -repo yetkisi gerekir. Görev kapsamındaki diğer işlemler mevcut -go ile yürütülür; ayrı görev onayı istenmez. Platform güvenlik sınırları korunur.";
 
 function toolCategory(name, policy) {
   if (typeof name !== "string") return null;
