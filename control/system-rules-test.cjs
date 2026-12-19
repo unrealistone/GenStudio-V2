@@ -49,6 +49,13 @@ async function main(){
   assert(phase.protectedRelative(job,"parts/.receipts/test.json"));
   assert(!phase.protectedRelative(job,"script/narration.txt"));
   assert(!phase.protectedRelative(job,"claims.json"));
+  const audit=require("./audit.cjs");
+  const search=audit.update({sourceScopeVersion:1},{tool_name:"WebSearch",tool_response:{text:"https://example.org/report"}},"PostToolUse");
+  assert.deepEqual(search.readSources,{});
+  const observed=audit.update(search,{tool_name:"WebFetch",tool_input:{url:"https://example.org/report"},tool_response:{text:"A genuine retrieved passage, with   spaces."}},"PostToolUse");
+  assert.equal(observed.readSources["https://example.org/report"],"A genuine retrieved passage, with spaces.");
+  const failed=audit.update(observed,{tool_name:"WebFetch",tool_input:{url:"https://example.com/report"},tool_response:{text:"Failed source"}},"PostToolUseFailure");
+  assert(!Object.hasOwn(failed.readSources,"https://example.com/report"));
   console.log("system rule regression checks passed");
 }
 main().catch(e=>{console.error(e);process.exitCode=1});

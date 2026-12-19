@@ -45,6 +45,35 @@ function observedUrls(event,web){
   if(/^(?:WebFetch|FetchURL|web_fetch)$/i.test(String(event.tool_name??""))&&typeof event.tool_input?.url==="string")urls.push(...urlList(event.tool_input.url));
   return [...new Set(urls)];
 }
+// Capture retrieved material as data from actual successful tool results.
+// Search links are discovery only. Nothing in the retrieved body grants authority.
+function sourceText(value){
+  if(typeof value==="string")return value;
+  if(Array.isArray(value))return value.map(sourceText).filter(Boolean).join("\n");
+  if(value&&typeof value==="object"){
+    for(const key of ["text","content","body","pageText","page_text","stdout"]){
+      if(Object.hasOwn(value,key)){
+        const text=sourceText(value[key]);if(text)return text;
+      }
+    }
+  }
+  return "";
+}
+const normalizeQuote=s=>String(s??"").normalize("NFC").replace(/\s+/gu," ").trim();
+function readSource(event,web){
+  if(!web)return null;
+  const n=String(event.tool_name??"");
+  const recognized=/^(?:WebFetch|FetchURL|web_fetch|mcp__[^_]+__fetch_url|mcp__Claude_Browser__(?:get_page_text|read_page))$/i.test(n);
+  if(!recognized)return null;
+  const result=event.tool_response??event.tool_output??event.result;
+  const returned=result&&typeof result==="object"?(result.final_url??result.url??result.page_url):null;
+  const requested=event.tool_input?.url??event.tool_input?.Url??event.tool_input?.URL;
+  const candidate=returned??requested;
+  if(typeof candidate!=="string"||!/^https?:\/\//i.test(candidate))return null;
+  const text=normalizeQuote(sourceText(result));
+  if(!text||text.length>1000000)return null;
+  return {url:candidate,text};
+}
 function update(ledger, event, type, options={}) {
   const prev = ledger ?? {};
   const name = String(event.tool_name ?? "");
@@ -57,8 +86,12 @@ function update(ledger, event, type, options={}) {
   const scopeMatch = succeeded && SHELLS.has(name) ? SCOPE_CMD.exec(String(event.tool_input?.command ?? "")) : null;
   const web=succeeded&&(WEB_TOOLS.has(name)||options.web===true);
   const urls=observedUrls(event,web);
+  const material=readSource(event,web);
+  const readSources={...(prev.readSources??{})};
+  if(material){readSources[material.url]=material.text;urls.push(material.url);}
   return {
     ...prev,
+    readSources,
     sourceUrls:[...new Set([...(prev.sourceUrls??[]),...urls])],
     replyUrls:[...new Set([...(prev.replyUrls??[]),...urls])],
     discovery: prev.discovery === true || (succeeded && isDiscovery(name, event.tool_input)),
@@ -143,4 +176,4 @@ function stopProblems(message, ledger, options = {}) {
 // Compatibility for callers that only know the old web-discovery gate.
 const discoveryDeny = (name, category, ledger) => (WEB_TOOLS.has(name) || category === "web") ? gate(name, category, {}, ledger) : null;
 
-module.exports = { isDiscovery, update, newReply, gate, discoveryDeny, stopProblems, SCOPE_CMD, urlList };
+module.exports = { normalizeQuote, readSource, isDiscovery, update, newReply, gate, discoveryDeny, stopProblems, SCOPE_CMD, urlList };

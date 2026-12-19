@@ -83,6 +83,10 @@ function check(active,event,policy,platform,options={}){
     if(source!=="script/narration.txt")return "Madde 3: seçilmiş mevcut metin dışında ses üretme.";
     if(request?.music||option(run.args,"--music"))return "Madde 3: yalnız seslendirme; ek müzik yetkisi yok.";
   }
+  if(p.news&&(op==="voice"||op==="finish"||op==="creative"&&run.operation==="part"&&request?.phase==="script"&&!request?.context_only)){
+    const issues=stage.claimsProblems(p.workspace,{needs_claims:true},active.ledger);
+    if(issues.length)return "Madde 6: "+issues.join(" | ");
+  }
   if(op==="voice"&&p.gemini&&!p.voiceApprovalIssued&&!p.preflight?.gemini_cost_approved)return "Madde 5: bu göreve ait doğrulanmış ses maliyeti yetkisi yok; ücretsiz/onaylı mevcut yolu kullan.";
   return null;
 }

@@ -125,11 +125,17 @@ function claimsProblems(root, plan, ledger) {
   claims.forEach((c, i) => {
     if (c && c.status === "excluded") return;
     const seen=ledger?.scopeSource==="user"?new Set(ledger.sourceUrls??[]):Array.isArray(ledger?.sourceUrls)&&ledger.sourceUrls.length?new Set(ledger.sourceUrls):null;
-    const sources=(c?.sources??[]).filter(s=>!seen||seen.has(require("./audit.cjs").urlList(s?.url??"")[0]));
+    const audit=require("./audit.cjs");
+    const sources=(Array.isArray(c?.sources)?c.sources:[]).filter(s=>{
+      if(!s||typeof s.url!=="string"||seen&&!seen.has(audit.urlList(s.url)[0]))return false;
+      if(ledger?.sourceScopeVersion!==1)return true; // historical diagnostic API
+      const quote=audit.normalizeQuote(s.quote);
+      return quote.length>=12&&typeof ledger.readSources?.[s.url]==="string"&&ledger.readSources[s.url].includes(quote);
+    });
     const hosts = new Set(sources.map(s => { try { return new URL(s.url).hostname.replace(/^www\./, ""); } catch { return null; } }).filter(Boolean));
     if (!c?.text || hosts.size < 2) bad.push(`claims[${i}]`);
   });
-  return bad.length ? ["claims.json: en az 2 bağımsız kaynak sitesi yok veya excluded değil: " + bad.join(", ")] : [];
+  return bad.length ? ["claims.json: iki bağımsız okunmuş kaynak ve her biri için gerçek içerikte bulunan quote gerekli (arama bağlantısı tek başına yeterli değil): " + bad.join(", ")] : [];
 }
 function ledgerCount(root, provider) {
   try {
