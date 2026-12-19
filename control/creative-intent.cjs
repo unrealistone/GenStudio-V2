@@ -11,4 +11,9 @@ function scriptOnly(text){const s=tr(text);return TEXT.test(s)&&!VIDEO.test(s);}
 function topicsOnly(text){const s=tr(text);return TOPICS.test(s)&&!/(?:\b(?:sonra|ardindan|secip)\b[^.!?\n]{0,50}\b(?:video(?:yu|su)?|reels|shorts)\b[^.!?\n]{0,40}\b(?:yap|uret|hazirla|olustur)\b|\b(?:videoyu|videosunu)\s+(?:yap|uret|hazirla|olustur)\b)/.test(s);}
 function profile(text){const s=tr(text);const brand=/\bsahi\b/.test(s)?"sahi":/\bunrealistone\b/.test(s)?"unrealistone":null;const channel=/\bsahi\s+futbol\b/.test(s)?"futbol":/\bsahi\s+(?:teknoloji|tech)\b/.test(s)?"teknoloji":/\bsahi\s+belgesel\b/.test(s)?"belgesel":null;return {brand,channel,news:/\b(?:gundem|haber)\b/.test(s)};}
 function carry(previous,text){const current=profile(text),s=tr(text);if(current.brand)return current;if(previous&&FOLLOW.test(s)&&!NEW.test(s))return {...previous,news:current.news||previous.news===true};return current;}
-module.exports={scriptOnly,topicsOnly,profile,carry};
+// Only a synthesis request, not a discussion of speech or a complete video.
+function voiceOnly(text){
+  const s=tr(text);
+  return !VIDEO.test(s)&&!TEXT.test(s)&&/\bgemini\b/.test(s)&&!/\b(?:nasil|neden|mumkun mu|yapabilir mi|elestir|istemiyorum|seslendirme yapma)\b/.test(s)&&/\b(?:seslendir(?:in|elim|ir misin|meni)?|seslendirme(?:sini)?\s+(?:yap|hazirla|uret)|ses\s+(?:uret|olustur))\b/.test(s);
+}
+module.exports={scriptOnly,topicsOnly,voiceOnly,profile,carry};

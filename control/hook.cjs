@@ -110,7 +110,7 @@ try {
     consumeTicket:key=>{const from=path.join(dir,"ticket-"+key+".json"),to=from+"."+process.pid+".claimed";try{fs.renameSync(from,to);fs.rmSync(to,{force:true});return true}catch{return false}}
   };
   const save=(next)=>{
-    if(!next.active&&!next.pending.length&&!next.pendingLearn&&!delegation&&!next.pendingUserText&&!next.repoUnlocked&&!next.lastUserPromptId){fs.rmSync(statePath,{force:true});return;}
+    if(!next.active&&!next.pending.length&&!next.pendingLearn&&!delegation&&!next.pendingUserText&&!next.repoUnlocked&&!next.lastUserPromptId&&!next.creativeProfile&&!next.lastScript){fs.rmSync(statePath,{force:true});return;}
     const temp=statePath+"."+process.pid+".tmp";
     // lastSeen lets a restarted worker resume the SAME open task for a short window (task-state.cjs).
     const stamped=next.active?{...next,active:{...next.active,lastSeen:Date.now()}}:next;

@@ -188,7 +188,7 @@ function fmt(stage, root, problems) {
 }
 
 // Returns null (allow) or a deny reason string.
-function check({ name, input = {}, cwd, ledger }) {
+function check({ name, input = {}, cwd, ledger, active }) {
   try {
     if (name === "SendUserFile") {
       for (const f of Array.isArray(input.files) ? input.files : []) {
@@ -255,7 +255,17 @@ function check({ name, input = {}, cwd, ledger }) {
     const paidStages=paid==="elevenlabs"||/\b(?:tts|voice|speech|seslendirme)\b/i.test(paidOperation)?["research","writing","voice"]:/\b(?:image|görsel|illustration)\b/i.test(paidOperation)?["visual-research","design"]:[];
     const learningOptions=render?{stages:require("../tools/learning.cjs").STAGES.filter(s=>s!=="quality"),requireLoad:true}:{stages:paidStages,requireLoad:paidStages.length>0};
     const problems = [...planProblems(root,learningOptions), ...claimsProblems(root, plan, ledger)];
-    if (paid) problems.push(...paidProblems(root, plan, paid));
+    if (paid) {
+      problems.push(...paidProblems(root, plan, paid));
+      // A model-written budget never establishes permission to spend.
+      // The Modal controller independently enforces the central credit/caps.
+      if(active&&paid!=="modal"&&!require("./paid-intent.cjs").permitsPaid(active,paid)){
+        const evidence=readJson(process.env.GENSTUDIO_COST_EVIDENCE_FILE||path.join(require("node:os").homedir(),".genstudio","verified-costs.json"));
+        const provider=require("./paid-intent.cjs").canonicalProvider(paid);
+        const operation=plan?.paid_calls?.find(c=>c?.provider===paid)?.operation;
+        if(!require("./costs.cjs").verifiedCost(evidence?.records,provider,operation))problems.push("Bu ücretli sağlayıcı mevcut kullanıcı görevi için yetkilendirilmemiş: "+paid);
+      }
+    }
     if (paid && VOICE_PROVIDERS.has(paid)) problems.push(...scriptProblems(root));
     if (render) problems.push(...renderProblems(root));
     if (problems.length) return fmt(paid ? "ücretli çağrı" : "üretim", root, problems);

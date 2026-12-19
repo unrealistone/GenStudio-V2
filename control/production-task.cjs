@@ -8,12 +8,13 @@ const phaseContract=require("./phase-contract.cjs");
 const intent=require("./creative-intent.cjs");
 const tr=s=>String(s??"").toLocaleLowerCase("tr").replace(/ı/g,"i").normalize("NFKD").replace(/\p{M}/gu,"");
 const isVideoRequest=text=>{
-  if(intent.scriptOnly(text)||intent.topicsOnly(text))return false;
+  if(intent.scriptOnly(text)||intent.topicsOnly(text)||intent.voiceOnly(text))return false;
   const s=tr(text);
   if(/\b(?:nasil|mumkun mu|yapabilir misin|yapabilir miyim|ne demek|nasil yapilir)\b/.test(s)&&!/(?:\b(?:yapacagiz|uretecegiz|hazirlayacagiz|olusturacagiz)\b)/.test(s))return false;
   return /\b(?:video(?:yu|su|sunu|nun|muz)?|reels|shorts)\b[^.!?\n]{0,90}\b(?:yap(?:acagiz|alim|acaksin|ilacak)?|uret\w*|hazirla\w*|olustur\w*|cikar\w*|olacak)\b/.test(s)||/\b(?:yap|uret|hazirla|olustur)\s+(?:bir\s+)?(?:video|shorts|reels)\b/.test(s);
 };
 function reviewOnly(text){
+  if(intent.scriptOnly(text)||intent.voiceOnly(text))return false;
   const s=tr(text);
   return !isVideoRequest(text)&&/\b(?:kritik|elestir\w*|degerlendir\w*|oku\w*|incele\w*)\b/.test(s)&&!/(?:\b(?:yeniden yaz|metni yaz|metni duzelt|duzeltip|yeniden yap|uret|olustur|degistir)\b)/.test(s)&&/\b(?:metn\w*|yazdig\w*|verdigin|kendine|taslag\w*|senaryo\w*)\b/.test(s);
 }
@@ -23,8 +24,8 @@ function refinement(text){
   return voiceApproval(text)||reviewOnly(text)||/\b(?:metn\w*|seslendirme\w*|ses maliyeti|gorsel\w*|goruntu\w*|klip\w*|anlatim\w*|taslag\w*|senaryo\w*|kurgu\w*|sahne\w*|onceki|devam|bu video|bu is|repoda|ai brain)\b/.test(s);
 }
 function describe(text,profile=intent.profile(text)){
-  const script=intent.scriptOnly(text);
-  if((!script&&!isVideoRequest(text))||reviewOnly(text))return null;
+  const audio=intent.voiceOnly(text),script=intent.scriptOnly(text);
+  if((!audio&&!script&&!isVideoRequest(text))||reviewOnly(text))return null;
   const s=tr(text);
   const m=/(\d+(?:[.,]\d+)?)\s*(saniye|sn\b|dakika|dk\b)/.exec(s);
   const duration=m?Number(m[1].replace(",","."))*(/^(?:dakika|dk)/.test(m[2])?60:1):null;
@@ -33,15 +34,15 @@ function describe(text,profile=intent.profile(text)){
   const channel=profile.channel??null;
   const genre=/\b(?:tutorial|ekran kaydi|egitim videosu)\b/.test(s)?"tutorial-screen":/\bbelgesel\b/.test(s)?"documentary-history":/\b(?:roportaj|talking head)\b/.test(s)?"talking-head-broll":/\bshowreel\b/.test(s)?"motion-showreel":aspect==="9:16"?"shorts-kinetic":"hybrid";
   const voice=/\b(?:seslendirme|ses klon\w*|tts)\b/.test(s),clone=/\b(?:ses klon\w*|kendi sesim\w*)\b/.test(s),gemini=/\bgemini\b/.test(s);
-  return {schema:1,id:crypto.randomUUID(),kind:script?"script":"video",creative_protocol:true,durationSeconds:duration,aspect,brand,channel,genre,voice:script?false:voice,clone:script?false:clone,gemini:script?false:gemini,
+  return {schema:1,id:crypto.randomUUID(),kind:audio?"audio":script?"script":"video",creative_protocol:!audio,durationSeconds:duration,aspect,brand,channel,genre,voice:audio||(!script&&voice),clone:!script&&clone,gemini:audio||(!script&&gemini),
     requiresPhoto:/\bgercek\s+(?:gorsel\w*|fotograf\w*)/.test(s),requiresFootage:/\bgercek\s+(?:video\w*|klip\w*|gorsel\w*\s+ve\s+video\w*)/.test(s),
-    news:profile.news===true||/\b(?:gundem|haber)\b/.test(s),realMedia:/\bgercek\s+(?:gorsel\w*|goruntu\w*|video\w*|klip\w*)/.test(s),
+    news:!audio&&(profile.news===true||/\b(?:gundem|haber)\b/.test(s)),realMedia:/\bgercek\s+(?:gorsel\w*|goruntu\w*|video\w*|klip\w*)/.test(s),
     freshProject:/\b(?:yeni klasor|yeni proje|sifirdan)\b/.test(s),drive:/\bdrive\b|\bdrivede\b|\bdrive[’']?da\b/.test(s),
     noOtherProjects:/\b(?:diger|baska|eski)\s+proje\w*[^.!?\n]{0,45}\b(?:bakma|inceleme|okuma)\b/.test(s)};
 }
 function prepare(active,root,home=os.homedir()){
   const p=active?.production;if(!p||p.workspace||p.prepareAttempted)return active;
-  const spec={...p,brief:active.request.text};
+  const spec={...p,brief:active.request.text,...(p.kind==="audio"&&active.sourceScript?{source_script:active.sourceScript}:{})};
   const tool=path.join(root,"tools","production_run.py");
   let failure="Üretim hazırlığı çalışmadı.";
   for(const python of process.platform==="win32"?["python","py"]:["python3","python"]){
@@ -81,10 +82,10 @@ function explicitGeminiUse(text){
   return s.split(/[.!?\n]+/).some(line=>/\bgemini\b/.test(line)&&/\b(?:tts|seslendirme|ses klon\w*)\b/.test(line)&&/\b(?:kullan|kullanin|kullanacagiz|kullanilacak|yapilacak|yapacaksin|yapacagiz|yap)\b/.test(line));
 }
 function issueVoiceApproval(active,event,home=os.homedir(),sessionFile){
-  const p=active?.production;if(!sessionFile||!p?.workspace||!p.gemini||!p.voice||active.turnMode!=="work"||p.voiceApprovalIssued||event.delegated||event.agent_id||!(voiceApproval(event.prompt)||voiceApprovalReply(active,event.prompt)||(active.goTurn&&explicitGeminiUse(active.request?.text))))return active;
+  const p=active?.production;if(!sessionFile||!p?.workspace||!p.gemini||!p.voice||active.turnMode!=="work"||p.voiceApprovalIssued||event.delegated||event.agent_id||!(voiceApproval(event.prompt)||voiceApprovalReply(active,event.prompt)||(active.goTurn&&(explicitGeminiUse(active.request?.text)||require("./paid-intent.cjs").permitsPaid(active,"gemini-api")))))return active;
   // Pricing reviewed 2026-12-18, using the announced higher 2027 standard
   // rates for the conservative estimate. Scope: one request, never auto-repeat.
-  const limit=Math.min(4096,Math.max(256,Math.ceil((p.durationSeconds||30)*50)));
+  const limit=p.kind==="audio"&&!p.durationSeconds?4096:Math.min(4096,Math.max(256,Math.ceil((p.durationSeconds||30)*50)));
   const dir=path.join(home,".genstudio","voice-grants");fs.mkdirSync(dir,{recursive:true,mode:0o700});
   const record={schema:1,id:p.id,workspace:p.workspace,sessionFile:path.basename(sessionFile),model:"gemini-3.8-flash-tts",maxOutputTokens:limit,maxInputBytes:8192,estimatedMaxUsd:Math.round((8192+limit*18)/1000000*1e6)/1e6,pricingSource:"https://ai.google.dev/gemini-api/docs/pricing#gemini-3.8-flash-tts",createdAt:Date.now(),expiresAt:Date.now()+86400000};
   try{fs.writeFileSync(path.join(dir,p.id+".json"),JSON.stringify(record),{mode:0o600,flag:"wx"});}catch(e){if(e.code!=="EEXIST")throw e;}
@@ -105,6 +106,7 @@ function issueVoiceApproval(active,event,home=os.homedir(),sessionFile){
 function prompt(active){
   const p=active?.production;if(!p)return "";
   if(active.turnMode!=="work")return "Mevcut video görevi beklemede. Kullanıcının yalnız istediği incelemeyi/eleştiriyi ver; yeni metin, yeni dosya, araştırma veya üretim başlatma.";
+  if(p.kind==="audio")return p.workspace?`Yalnız seslendirme görevi. Çalışma: ${p.workspace}. ${p.voiceApprovalIssued?"Bu görevin tek ücretli Gemini çağrısı önceden onaylandı; yeniden onay veya ücretsiz kullanım kanıtı isteme.":""} Kullanıcının seçtiği son metni aynen mevcut Drive/yerel kaynaktan al ve bu göreve script/narration.txt olarak koy; yeni metin, haber araştırması, video veya denetmen üretme. python tools/production_run.py voice --project "${p.workspace}" --source script/narration.txt mevcut Gemini klonu ve Modal köprüsünü kullanır. Gerçek ses dosyasını teslim et. Modal SDK yoksa komutun mevcut köprü adımlarını uygula; yeni API anahtarı/izin istemeden mevcut Modal erişimini dene.`:"Yalnız seslendirme görevi; mevcut hazırlığı kullan, video başlatma.";
   if(p.kind==="script")return p.workspace?`Yalnız metin/senaryo teslimi; ses, görsel veya video üretme. Çalışma: ${p.workspace}. Mevcut örnek ve uzmanlık bağlamı otomatik yüklendi. Gerçek malzeme ve onaylı örnekleri karşılaştır, seçilen giriş/akışı doğrudan creative part/execute ile 01_story_radio.json olarak oluştur. Araştırılmış malzemeyi yeniden üretme. Yalnız istenen metni teslim et. Ayrı üslup denetmeni yok.`:"Yalnız metin görevi; hazırlık erişimini düzelt, video başlatma.";
   if(!p.workspace)return "Hedef bitmiş video; metin teslimi değildir. Hazırlık çalışmadıysa tools/production_run.py ve gerçek ortam erişimini kontrol et; görevi metne indirgeme.";
   const approval=p.voiceApprovalIssued?" Bu işin tek ses çağrısı için kullanıcı onayı kaydedildi; yeni onay isteme.":"";
@@ -158,13 +160,13 @@ function finishIssues(active){
   const p=active?.production;if(!p)return [];
   if(!p.workspace)return [p.kind==="script"?"Metin görevinin çalışma klasörü yok.":"Bitmiş video için gerçek çalışma klasörü ve çıktı yok."];
   const phaseIssues=phaseContract.finishIssues(active);if(phaseIssues.length)return phaseIssues;
-  if(p.kind==="script"){
+  if(p.kind==="script"||p.kind==="audio"){
     for(const python of process.platform==="win32"?["python","py"]:["python3","python"]){
       const r=spawnSync(python,[path.join(__dirname,"../tools/production_run.py"),"status","--project",p.workspace],{encoding:"utf8",timeout:5000,maxBuffer:512*1024,windowsHide:true});
       if(r.error?.code==="ENOENT")continue;
-      try{if(r.status!==0||JSON.parse(r.stdout).storyCurrent!==true)return ["Seçilen yaratıcı karardan üretilmiş güncel metin yok."];return p.news?require("./stage-gate.cjs").scriptProblems(p.workspace):[];}catch{return ["Metin çıktısı doğrulanamadı."];}
+      try{const result=JSON.parse(r.stdout);if(p.kind==="audio")return r.status===0&&result.audioCurrent===true?[]:["Seçilen metnin gerçek ses dosyası henüz doğrulanmadı."];if(r.status!==0||result.storyCurrent!==true)return ["Seçilen yaratıcı karardan üretilmiş güncel metin yok."];return p.news?require("./stage-gate.cjs").scriptProblems(p.workspace):[];}catch{return ["İstenen çıktı doğrulanamadı."];}
     }
-    return ["Metin çıktı doğrulama aracı erişilemiyor."];
+    return ["Çıktı doğrulama aracı erişilemiyor."];
   }
   if(!p.finishObserved)return ["Gerçek bitmiş video üretim/teslim komutu başarıyla tamamlanmadı."];
   try{
@@ -190,4 +192,4 @@ function finishIssues(active){
     return issues;
   }catch{return ["Video teslim edilmedi. Metin/plan değil, gerçek video ve production_run.py finish çıktısı gerekli."];}
 }
-module.exports={explicitGeminiUse,describe,isVideoRequest,reviewOnly,refinement,prepare,prompt,observe,preTool,finishIssues,voiceApproval,affirmativeReply,voiceApprovalReply,recordVoiceQuestion,issueVoiceApproval};
+module.exports={explicitGeminiUse,isAudioRequest:intent.voiceOnly,describe,isVideoRequest,reviewOnly,refinement,prepare,prompt,observe,preTool,finishIssues,voiceApproval,affirmativeReply,voiceApprovalReply,recordVoiceQuestion,issueVoiceApproval};

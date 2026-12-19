@@ -74,6 +74,24 @@ class ProductionTests(unittest.TestCase):
             with self.assertRaises(pr.JobError):
                 wu.execute(p,{"id":"video","operation":"render","source":"x.html","output":"exports/x.mp4"})
 
+    def test_audio_only_managed_source(self):
+        import work_units as wu
+        with tempfile.TemporaryDirectory() as temp, patch.dict(os.environ, {"GENSTUDIO_JOB_HOME": temp, "GENSTUDIO_PROJECTS_DIR": "", "GENSTUDIO_PROJECTS_REMOTE": "", "GENSTUDIO_GEMINI_VOICE_ID":"voice_fixture"}):
+            job=pr.prepare({"kind":"audio","id":str(uuid.uuid4()),"brief":"Son metni Gemini ile seslendir.","genre":"hybrid","voice":True,"clone":True,"gemini":True})
+            p=Path(job["workspace"])
+            self.assertEqual(set(job["phaseContexts"]), {"director","audio"})
+            self.assertFalse((p/"scenes").exists())
+            (p/"script/narration.txt").write_text("Kullanıcının son metni.",encoding="utf-8")
+            self.assertFalse(pr.status(p)["audioCurrent"])
+            with patch.object(pr,"modal_voice_client",return_value=None), patch.object(pr,"direct_gemini_available",return_value=False), patch.object(pr,"bridge_voice",return_value={"ok":True,"pending":"modal_tts"}) as bridge, patch.object(pr,"run") as run:
+                with patch.dict(os.environ,{"GENSTUDIO_MODAL_BRIDGE":"1"}):
+                    result=wu.execute(p,{"id":"voice","operation":"voice","source":"script/narration.txt"})
+                self.assertEqual(result["pending"],"modal_tts")
+                self.assertEqual(bridge.call_args.args[1],"Kullanıcının son metni.")
+                run.assert_not_called()
+            with self.assertRaises(pr.JobError):
+                wu.execute(p,{"id":"video","operation":"render","source":"x.html","output":"exports/x.mp4"})
+
     def test_managed_parts(self):
         import work_units as wu
         with tempfile.TemporaryDirectory(prefix='gs-part-test-') as tmp, patch.dict(os.environ, {'GENSTUDIO_JOB_HOME':tmp,'GENSTUDIO_PROJECTS_DIR':'','GENSTUDIO_PROJECTS_REMOTE':'','GENSTUDIO_ENV_REMOTE':''}):

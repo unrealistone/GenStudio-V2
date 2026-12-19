@@ -1,0 +1,11 @@
+"use strict";
+const assert=require("node:assert/strict"),p=require("./paid-intent.cjs");
+const samples=[["tamam neyse, seslendir bunu bakalım benim ses klonumla gemini flash tts kullanarak. ücretli api kullanma onayını veriyorum. -onay -go",["gemini-api"]],["Higgsfield ile görsel üret -go",["higgsfield"]],["OpenAI ile video oluştur. Ücretli API onayını veriyorum. -go",["openai"]],["Gemini nedir? -go",[]],["Gemini kullanma -go",[]],["Gemini kullan ama ücret çıkarma -go",[]],['"Gemini kullan" -go',[]],["Modal kullanarak render yap -go",["modal"]],["-onay -go",[]],["ElevenLabs ile seslendir -go",["elevenlabs"]],["OpenAI ile görsel üret. Gemini nedir? Ücretli API onayını veriyorum. -go",["openai"]]];
+for(const [s,v] of samples)assert.deepEqual(p.paidScope(s),v,s);
+assert(p.permitsPaid({request:{text:"foo"},paidProviders:["gemini-api"]},"gemini-interactions"));
+assert(!p.permitsPaid({request:{text:"foo"},paidProviders:["gemini-api"]},"elevenlabs"));
+assert(!p.permitsPaid({request:{text:"foo"},paidProviders:["gemini-api"],turnMode:"review"},"gemini-api"));
+assert.equal(p.nativePaidProvider("mcp__Higgsfield__generate_video",{},"codex"),"higgsfield");
+assert(p.paidFlag({Args:[{Paid:true}]}));
+assert(!p.paidFlag({PurchaseCredits:true}));
+console.log("PASS: user-requested provider scope, negation/quotes, unrelated providers, native paid fields");

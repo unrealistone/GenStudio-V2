@@ -238,7 +238,7 @@ function transition(event, state, policy, platform, now = Date.now()) {
       const nextTurn = hasTurn ? event.turn_id : (state.active.turn ?? null);
       let nextTurns = hasTurn && !prevTurns.includes(event.turn_id) ? [...prevTurns, event.turn_id] : prevTurns;
       // A new -go is a new task: start a clean page, so the old task's evidence/unmet never blocks it.
-      const freshGo = hasGoMarker(event.prompt) && !requestContract.controlOnly(event.prompt) && !(state.active.production&&(production.refinement(event.prompt)||production.affirmativeReply(event.prompt)));
+      const freshGo = hasGoMarker(event.prompt) && !requestContract.controlOnly(event.prompt) && (production.isAudioRequest(event.prompt)||!(state.active.production&&(production.refinement(event.prompt)||production.affirmativeReply(event.prompt))));
       const evidence = mergeUploadedEvidence(freshGo ? null : state.active.evidence, event.uploaded_files);
       if(freshGo)nextTurns=nextTurn?[nextTurn]:[];
       const base = freshGo ? { scopes: [...NORMAL_SCOPES] } : {...state.active,stopAttempts:0,lastStopIssues:undefined,completionRejected:undefined};

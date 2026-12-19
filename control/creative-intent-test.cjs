@@ -10,3 +10,8 @@ assert(!i.topicsOnly('Konu öner ve sonra videoyu üret. -go'));
 assert(!i.carry(i.profile(first),'başka kanal için yeni metin yaz. -go').brand);
 assert.equal(i.carry(i.profile(first),'Sahi Futbol için senaryo yaz. -go').channel,'futbol');
 console.log('PASS: explicit script/topic scope and confirmed brand continuity');
+
+assert(i.voiceOnly("tamam neyse, seslendir bunu bakalım benim ses klonumla gemini flash tts kullanarak. ücretli api kullanma onayını veriyorum. -onay -go"));
+assert(i.voiceOnly("Son Instinct v3 metnini benim ses klonumla Gemini Flash TTS kullanarak seslendir. -go"));
+assert(!i.voiceOnly("Sahi için video üret. Gemini ile seslendir. -go"));
+assert(!i.voiceOnly("Gemini ile seslendirme nasıl yapılır?"));

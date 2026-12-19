@@ -14,6 +14,12 @@ function onPrompt(previous,next,event){
   const pending=previous?.active?.exception;
   if(active.goTurn||!pending)delete active.exception;
   else active.exception={identity:pending.identity,approved:markers(event.prompt).includes("-onay")};
+  // Only a real user event, never plan.json/tool output, creates paid scope.
+  const paid=require("./paid-intent.cjs");
+  if(active.learningMode!=="review"){
+    if(active.goTurn||!previous?.active)active.paidProviders=paid.paidScope(active.request?.text);
+    else if(markers(event.prompt).includes("-onay"))active.paidProviders=[...new Set([...(previous.active.paidProviders??[]),...paid.paidScope(event.prompt)])];
+  }
   active.longReply=markers(event.prompt).includes("-uzun");
   return {...next,active};
 }

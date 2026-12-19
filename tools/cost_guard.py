@@ -69,4 +69,4 @@ def consume_voice_grant(project, model: str, text: str, style: str) -> dict:
             json.dump({"reservedAt": time.time(), "model": model, "maxOutputTokens": grant["maxOutputTokens"]}, f)
         return grant
     except (OSError, ValueError, KeyError, TypeError, AttributeError) as e:
-        raise RuntimeError("Bu video için geçerli, kullanılmamış Gemini ses maliyeti onayı yok. API çağrısı yapılmadı.") from e
+        raise RuntimeError("Bu görev için geçerli, kullanılmamış Gemini ses maliyeti onayı yok. API çağrısı yapılmadı.") from e

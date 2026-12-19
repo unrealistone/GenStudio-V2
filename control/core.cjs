@@ -14,8 +14,8 @@ function evaluate(event, state, policy, platform, options={}) {
     const msg=String(event.last_assistant_message??event.response_text??"").trim();
     const incomplete=/(?:^|\n)Görev durumu:\s*tamamlanmadı(?:\s|:|$)/iu.test(msg);
     const completed=isTaskCompleted(msg);
-    const full=state.active.production&&state.active.production.kind!=="script"&&state.active.turnMode==="work";
-    const script=state.active.production?.kind==="script"&&state.active.turnMode==="work";
+    const full=state.active.production&&(!state.active.production.kind||state.active.production.kind==="video")&&state.active.turnMode==="work";
+    const script=["script","audio"].includes(state.active.production?.kind)&&state.active.turnMode==="work";
     const delivery=!!msg&&state.active.evidence?.videoProduced&&!incomplete;
     // A full production job has its own output contract. A chat status label,
     // old search failure, or draft does not replace the actual delivery proof.
@@ -40,7 +40,7 @@ function evaluate(event, state, policy, platform, options={}) {
     if(!decision.allow)return decision;
     const input=event.tool_input??{};
     const cwd=[input.cwd,input.workdir,input.WorkingDirectory,event.cwd,options.repoRoot].find(p=>typeof p==="string"&&p.trim());
-    const stage=require("./stage-gate.cjs").check({name:event.tool_name,input,cwd,ledger:task.state.active?.ledger});
+    const stage=require("./stage-gate.cjs").check({name:event.tool_name,input,cwd,ledger:task.state.active?.ledger,active:options.runtime?task.state.active:undefined});
     if(stage)return {allow:false,reason:stage,state:task.state};
     return {...decision,state:{...decision.state,active:nativeEvidence.noteAttempt(decision.state.active,{...event,cwd})}};
   }
@@ -65,7 +65,7 @@ function evaluate(event, state, policy, platform, options={}) {
   // not another -go. No special approval can override the stage/cost gate.
   const input=event.tool_input??{};
   const cwd=[input.cwd,input.workdir,input.WorkingDirectory,event.cwd,options.repoRoot].find(p=>typeof p==="string"&&p.trim());
-  const stage=require("./stage-gate.cjs").check({name:event.tool_name,input,cwd,ledger:task.state.active?.ledger});
+  const stage=require("./stage-gate.cjs").check({name:event.tool_name,input,cwd,ledger:task.state.active?.ledger,active:options.runtime?task.state.active:undefined});
   return stage?{allow:false,reason:stage,state:task.state}:effect;
 }
 

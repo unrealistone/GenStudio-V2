@@ -61,6 +61,20 @@ class PolicyTests(unittest.TestCase):
 
 
 class CostEvidenceTests(unittest.TestCase):
+    def test_task_paid_grant_keeps_all_budget_caps(self):
+        spec_value = spec("ffmpeg", args=["-i","a.mp4","out/a.mp4"])
+        entry = mj.reserve(fresh(attested=False), spec_value, POLICY, NOW, task_paid=True)
+        self.assertGreater(entry["reserved_usd"], 0)
+        import copy
+        policy = copy.deepcopy(POLICY)
+        policy["per_job_cap_usd"] = 0
+        with self.assertRaises(mj.GuardError):
+            mj.reserve(fresh(attested=False), spec_value, policy, NOW, task_paid=True)
+        ledger = fresh(attested=False)
+        ledger["killswitch"] = True
+        with self.assertRaises(mj.GuardError):
+            mj.reserve(ledger, spec_value, POLICY, NOW, task_paid=True)
+
     PROD = dict(kind="ffmpeg", args=["-i", "in/a.mp4", "out/a.mp4"])
 
     def test_production_job_refused_without_evidence(self):

@@ -132,6 +132,7 @@ def main() -> None:
         default="",
         help="Optional inline style prefix (leave empty for pure direct narration)",
     )
+    p.add_argument("--project", help="Controller-created project for task-specific cost authorization")
     p.add_argument("--out", required=True, help="Output 48kHz stereo WAV path")
     args = p.parse_args()
 
@@ -144,7 +145,7 @@ def main() -> None:
     voice = args.voice or os.environ.get("GENSTUDIO_GEMINI_VOICE_ID") or os.environ.get("GEMINI_VOICE_ID") or os.environ.get("GENSTUDIO_GEMINI_PREBUILT_VOICE")
     if not voice:
         p.error("Kullanıcının seçtiği ses kimliği yapılandırılmamış; rastgele hazır ses kullanılmadı.")
-    out = synth_gemini(text, args.out, voice, args.style, args.model)
+    out = synth_gemini(text, args.out, voice, args.style, args.model, project=args.project)
     print(f"[TTS OK] -> {out}")
 
 

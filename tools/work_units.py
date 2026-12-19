@@ -182,6 +182,8 @@ def prepare(project, request):
     if j.get("kind") == "script":
         error("Bu görev yalnız metin üretimidir.")
     q = read_part(p,raw)
+    if j.get("kind") == "audio" and q.get("operation") != "voice":
+        error("Bu görev yalnız seslendirmedir.")
     chosen, compatible = select(q)
     return {'ok':True,'part':q['id'],'selected':chosen,'compatible':compatible,'context':context(p,j,q,chosen)}
 
@@ -195,7 +197,10 @@ def execute(project, request, *, _compiled=False):
         return creative_work.execute(p, raw)
     if j.get("kind") == "script":
         error("Bu görev yalnız metin üretimidir.")
-    q=read_part(p,raw); chosen,_=select(q)
+    q=read_part(p,raw)
+    if j.get("kind") == "audio" and q.get("operation") != "voice":
+        error("Bu görev yalnız seslendirmedir.")
+    chosen,_=select(q)
     if j.get("creative_protocol") and not _compiled and q.get("operation") == "render" and chosen["id"] in ("web-canvas","web-page"):
         source = pr.inside(p,q["source"])
         if source.relative_to(p).parts[0] in ("scenes","build"):
@@ -223,7 +228,7 @@ def execute(project, request, *, _compiled=False):
         return [sys.executable,tool_path(tool),*args]
     argv=None; output=None; result=None
     if op=='voice':
-        result=pr.voice(p,q.get('style',''),str(src('music')) if q.get('music') else None)
+        result=pr.voice(p,q.get('style',''),str(src('music')) if q.get('music') else None,q.get('source'))
     elif op=='assemble':
         result=pr.assemble(p,str(src()),str(src('audio')) if q.get('audio') else None,str(dst()))
     elif op=='finish':

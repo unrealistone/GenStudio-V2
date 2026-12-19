@@ -116,7 +116,13 @@ function evaluateTool(event, state, policy, platform, options={}) {
   if(!category&&!native)return ask("Araç çağrısının platform kimliği eksik: "+name);
   const shell=["Bash","PowerShell","exec_command","shell_command","run_command","Shell"].includes(name);
   const browser=browserTool(name,policy);
-  const effectChecks={protected:protectedTarget,persistent:p=>!scopes.includes("memory")&&persistentTarget(p)};
+  const paid=require("./paid-intent.cjs");
+  const provider=paid.nativePaidProvider(name,input,platform);
+  const nativePaid=!!provider&&paid.paidFlag(input);
+  // A named, user-requested paid operation needs no duplicate approval. This
+  // is one native invocation per provider, not permission to buy credits.
+  const paidAllowed=options.runtime===true&&nativePaid&&paid.permitsPaid(state.active,provider)&&!(state.active.paidNativeUsed??[]).includes(provider)&&!event.delegated;
+  const effectChecks={protected:protectedTarget,persistent:p=>!scopes.includes("memory")&&persistentTarget(p),paidAllowed};
   if(browser!==null){
     const violation=browserViolation(browser,input,policy,false,effectChecks);
     if(violation)return ask(violation);
@@ -124,7 +130,7 @@ function evaluateTool(event, state, policy, platform, options={}) {
     const effect=explicitEffect(name,input,effectChecks,category,category==="delegate"&&policy.tools.message.includes(name));
     if(effect){
       if(targets&&/^Korunan veya kalıcı hedef.*?: /.test(effect)){const p=effect.slice(effect.indexOf(": ")+2);if(targets.inRepo(p)||targets.internal(p))return deny("Korunan hedef bu görev yetkisiyle değiştirilemez.");}
-      return ask(effect,/^Korunan veya kalıcı hedef/.test(effect)?"special":"unverified");
+      return ask(effect,/^Korunan veya kalıcı hedef/.test(effect)||(options.runtime===true&&nativePaid&&effect.startsWith("Ek ücret veya kredi isteği"))?"special":"unverified");
     }
   }
   if ((input.IsDaemon===true||input.detached===true||input.detach===true)&&category!=="delegate")return ask("Oturum dışına taşan arka plan işlemi için açık onay gerekli.");
@@ -208,9 +214,9 @@ function evaluateTool(event, state, policy, platform, options={}) {
   // Runtime hook turns it on (options.discoveryGate); the permission fixtures call evaluate() without it.
   // It also requires the recorded task scope before anything that acts (madde 3 ve 6).
 
-  const stageDeny = require("./stage-gate.cjs").check({ name, input, cwd, ledger:state.active.ledger });
+  const stageDeny = require("./stage-gate.cjs").check({ name, input, cwd, ledger:state.active.ledger, active:options.runtime?state.active:undefined });
   if (stageDeny) return deny(stageDeny);
-  const nextActive = noteAttempt(state.active, {...event,tool_name:name,tool_input:input,cwd});
+  const nextActive = noteAttempt(paidAllowed?{...state.active,paidNativeUsed:[...(state.active.paidNativeUsed??[]),provider]}:state.active, {...event,tool_name:name,tool_input:input,cwd});
   return nextActive === state.active ? allow() : { ...allow(), state: { ...state, active: nextActive } };
 }
 

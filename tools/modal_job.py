@@ -22,9 +22,9 @@ Commands
                           (server-side controller; device needs only Modal auth)
   mcp-remote <cmd> [arg]  print a 4-line MCP snippet for the gateway (no controller code needed)
 
-Cost safety: production jobs need user-attested cost evidence (31 days, like
-control/costs.cjs; agents and MCP cannot attest). Only short diagnostic kinds
-(probe, gpu_probe) run without it. Every job gets a worst-case reservation, checked against the
+Cost safety: production jobs need user-attested no-extra-cost evidence (31 days)
+or, in the local controller, a real task-specific paid provider grant. The remote
+gateway cannot accept a caller-created approval. Short diagnostics are exempt. Every job gets a worst-case reservation, checked against the
 monthly soft cap BEFORE anything is spawned. Unsettled reservations count at
 full value, so the ledger can only over-count, never under-count.
 """
@@ -189,12 +189,12 @@ def active_gpu(data, now):
             if e["state"] in ACTIVE and e["resource"] == "gpu_t4" and not is_expired(e, now)]
 
 
-def reserve(data, spec, policy, now):
+def reserve(data, spec, policy, now, *, task_paid=False):
     """Pure: returns the new entry or raises GuardError. Caller persists."""
     r = validate_spec(spec, policy)
     if data.get("killswitch"):
         raise GuardError("Kill switch acik: yeni is reddedildi (resume komutunu kullanici calistirir).")
-    if not policy["kinds"][r["kind"]].get("diagnostic") and not evidence_valid(data, now):
+    if not policy["kinds"][r["kind"]].get("diagnostic") and not evidence_valid(data, now) and not task_paid:
         raise GuardError("Maliyet kaniti yok veya suresi dolmus (31 gun). Kullanici kendi terminalinde "
                          "'python tools/modal_job.py attest-cost' calistirmali; ajan veya MCP onay veremez. "
                          "Yalniz kisa tani isleri (probe, gpu_probe) kanitsiz calisir.")
@@ -363,10 +363,23 @@ def cmd_submit(args, ctx):
     spec = _load_spec(args.spec)
     fn = _fn(validate_spec(spec, policy)["resource"])
     box = {}
+    approval_consumed = False
 
     def do(data, now):
+        nonlocal approval_consumed
         _reconcile(data, now, policy)  # free finished slots before the GPU check
-        e = reserve(data, spec, policy, now)
+        # A trusted local user-event grant can authorize this one priced job.
+        # The remote gateway never accepts this boolean or a user-supplied grant.
+        # All actual central spending/concurrency caps still apply.
+        needs_grant = not policy["kinds"][validate_spec(spec, policy)["kind"]].get("diagnostic") and not evidence_valid(data, now)
+        if needs_grant and not approval_consumed and not getattr(args, "ledger_file", None):
+            from cost_guard import consume_project_provider_grant
+            e = reserve(data, spec, policy, now, task_paid=True)
+            approval_consumed = consume_project_provider_grant(args.spec, "modal")
+            if not approval_consumed:
+                e = reserve(data, spec, policy, now)  # original no-extra-cost check
+        else:
+            e = reserve(data, spec, policy, now, task_paid=approval_consumed)
         data["entries"][e["job_id"]] = e
         box["e"] = e
     mutate(ledger, do)

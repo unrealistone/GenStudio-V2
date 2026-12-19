@@ -33,10 +33,12 @@ function capture(previous,next,event,context){
   if(type==="SessionStart"&&event.source!=="compact"&&event.source!=="resume"&&!next.active)return out;
   if(prev.repoUnlocked===true)out.repoUnlocked=true;
   if(prev.creativeProfile)out.creativeProfile=prev.creativeProfile;
+  if(prev.lastScript)out.lastScript=prev.lastScript;
   const pending=typeof prev.pendingUserText==="string"?prev.pendingUserText:"";
   const pendingFiles=Array.isArray(prev.pendingUploads)?prev.pendingUploads:[];
   if(type!=="UserPromptSubmit"){
     if(type==="Stop"&&out.active)out.active=production.recordVoiceQuestion(out.active,event.last_assistant_message??event.response_text??"");
+    if(type==="Stop"&&!out.active&&prev.active?.production?.kind==="script"&&prev.active.production.workspace&&production.finishIssues(prev.active).length===0)out.lastScript={workspace:prev.active.production.workspace,id:prev.active.production.id};
     // A completed task must not accidentally seed a new GO. Inactive
     // clarification, in contrast, survives the assistant's response.
     if(!prev.active&&!out.active){if(pending)out.pendingUserText=pending;if(pendingFiles.length)out.pendingUploads=pendingFiles;}
@@ -58,7 +60,7 @@ function capture(previous,next,event,context){
     const request=active.learningMode==="review"?"Kullanıcının -learn komutuyla yetkilendirdiği öğrenme incelemesi (kalıcı değişiklik yok).":append(prev.active?"":pending,substantive);
     if(!request){out.active=null;delete out.pendingUserText;return out;}
     active.request={text:request,grantPrompt:prompt};
-    if(active.learningMode!=="review"){const profile=intent.carry(prev.creativeProfile,request);out.creativeProfile=profile;const spec=production.describe(request,profile);if(spec)active.production=spec;}
+    if(active.learningMode!=="review"){const profile=intent.carry(prev.creativeProfile,request);out.creativeProfile=profile;const spec=production.describe(request,profile);if(spec){active.production=spec;if(spec.kind==="audio"&&/\b(?:bunu|bu metni|son metni|ayni metni)\b/iu.test(request.normalize("NFKD").replace(/\p{M}/gu,""))){const prior=prev.active?.production?.kind==="script"?prev.active.production:prev.lastScript;if(prior?.workspace)active.sourceScript={workspace:prior.workspace,id:prior.id};}}}
     active.turnMode="work";
     active.ledger={scope:request,scopeSource:"user",web:false,replyUrls:[],sourceUrls:[],failedTools:[],discovery:false};
     const files=[...new Set([...pendingFiles,...(active.evidence?.uploaded??[])].filter(x=>typeof x==="string").map(x=>x.trim().replace(/\\/g,"/").toLowerCase()))];

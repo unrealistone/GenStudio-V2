@@ -88,6 +88,13 @@ try{
   assert.equal(prompt(injected).stdout.trim(),'{}');assert.equal(pre('Read',{file_path:context}).status,2);
   const paid=prompt('Sahi Futbol için 30 saniyelik dikey video üret. Seslendirme Gemini Flash TTS ile yapılacak. -go');assert.equal(paid.status,0,paid.stderr);
   const paidJob=state().active.production;assert(paidJob.voiceApprovalIssued);assert(fs.existsSync(path.join(home,'.genstudio','voice-grants',paidJob.id+'.json')));
+  prompt('DUR');
+  const only=prompt('tamam neyse, seslendir bunu bakalım benim ses klonumla gemini flash tts kullanarak. ücretli api kullanma onayını veriyorum. -onay -go');
+  assert.equal(only.status,0,only.stderr);
+  const audio=state().active.production;assert.equal(audio.kind,'audio');assert(audio.workspace&&audio.voiceApprovalIssued&&audio.clone);
+  assert(fs.existsSync(path.join(home,'.genstudio','voice-grants',audio.id+'.json')));
+  assert(only.stdout.includes('script/narration.txt'));
+  assert(!fs.existsSync(path.join(audio.workspace,'scenes')));
   console.log('PASS: explicit paid tool request grants one bounded voice call without a second approval');
   console.log('PASS: actual hook process, full-video contract, initial context, no old project, draft-only rejected, multiline GO, same job, critique and unrelated conversation isolated');
 }finally{fs.rmSync(home,{recursive:true,force:true});}

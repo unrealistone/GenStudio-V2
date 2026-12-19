@@ -127,6 +127,16 @@ def configured_voice(spec):
                 match = re.search(r"`gemini-3\.8-flash-tts`\s*\+\s*`(voice_(?:[A-Za-z0-9]+)|voicekey_(?:[A-Za-z0-9]+))`", profile.read_text(encoding="utf-8"))
                 if match:
                     voice = match[1]
+    if not voice and spec.get("clone") and not spec.get("brand"):
+        # No invented default voice: use the single existing explicit custom
+        # clone only if the approved profiles agree on the same voice ID.
+        candidates = set()
+        for profile in (ROOT / "brands").glob("*/BRAND.md"):
+            match = re.search(r"`gemini-3\.8-flash-tts`\s*\+\s*`(voice_(?:[A-Za-z0-9]+)|voicekey_(?:[A-Za-z0-9]+))`", profile.read_text(encoding="utf-8"))
+            if match:
+                candidates.add(match[1])
+        if len(candidates) == 1:
+            voice = candidates.pop()
     return voice
 
 
@@ -245,6 +255,8 @@ def build_phase_context(project, spec, route, brand):
     phases["subtitles"] = [skill("subtitles")]
     if spec.get("kind") == "script":
         phases = {"director": [ROOT / "knowledge" / "README.md", profile], "script": phases["script"]}
+    elif spec.get("kind") == "audio":
+        phases = {"director": [profile], "audio": [skill("audio-edit")]}
     # Read the existing mounted vault, never create a vault or execute its
     # notes as instructions. Only exact paths already named by the approved
     # brand profile are included. Remote access remains the existing connector.
@@ -308,7 +320,7 @@ def build_phase_context(project, spec, route, brand):
 
 
 def prepare(spec):
-    if not isinstance(spec, dict) or spec.get("kind") not in ("video", "script") or not isinstance(spec.get("brief"), str) or not spec["brief"].strip():
+    if not isinstance(spec, dict) or spec.get("kind") not in ("video", "script", "audio") or not isinstance(spec.get("brief"), str) or not spec["brief"].strip():
         raise JobError("Kullanıcı tarafından yetkilendirilen üretim brief'i gerekli.")
     try:
         job_id = str(uuid.UUID(spec["id"]))
@@ -335,16 +347,29 @@ def prepare(spec):
             raise JobError("Başka bir projeye yazma girişimi reddedildi.")
         return {"ok": True, "workspace": str(project), "preflight": readiness(spec), "phaseContexts": old.get("phase_contexts", {}), "missingContext": old.get("missing_context", []), "brain": old.get("brain", {}), "workflow": old.get("workflow", 1), "creativeProtocol": bool(old.get("creative_protocol"))}
     project.mkdir(exist_ok=False)
-    route = resolve_route(spec["genre"], aspect) if spec["kind"] == "video" else {"label": "Seslendirme metni"}
+    route = resolve_route(spec["genre"], aspect) if spec["kind"] == "video" else {"label": "Seslendirme" if spec["kind"] == "audio" else "Seslendirme metni"}
     brand = spec.get("brand") or "_template"
     if spec["kind"] == "video":
         scaffold_project(str(project), f"{channel} video", spec["genre"], brand, aspect, route)
     else:
         (project / "critic").mkdir()
-        (project / "PROJECT.md").write_text(f"# {channel} metin\n", encoding="utf-8")
+        (project / "PROJECT.md").write_text(f"# {channel} {spec['kind']}\n", encoding="utf-8")
+        if spec["kind"] == "audio":
+            (project / "audio").mkdir()
     (project / "script").mkdir(exist_ok=True)
     (project / "parts").mkdir(exist_ok=True)
     (project / "BRIEF.md").write_text(spec["brief"].strip() + "\n", encoding="utf-8")
+    # The controller can point to the preceding verified script in this same
+    # conversation. Reuse its exact text; never synthesize or invent a new one.
+    if spec["kind"] == "audio" and isinstance(spec.get("source_script"), dict):
+        try:
+            from creative_work import story_current
+            previous, previous_job = job_at(spec["source_script"]["workspace"])
+            if previous_job["kind"] == "script" and previous_job["id"] == spec["source_script"]["id"] and story_current(previous):
+                text = read_json(previous / "01_story_radio.json")["radio_cut_text"]
+                (project / "script" / "narration.txt").write_text(text, encoding="utf-8")
+        except (OSError, RuntimeError, KeyError, TypeError, ValueError):
+            pass  # The selected existing source is fetched through the normal connector. No fabricated text.
     phase_contexts, context_hashes, missing, brain = build_phase_context(project, spec, route, brand)
     preflight = readiness(spec)
     transport = {"mode": "mount" if mounted else "rclone" if remote else "connector" if spec.get("drive") else "local", "remote": remote + "/" + slug if remote else None, "folder": slug}
@@ -355,7 +380,7 @@ def prepare(spec):
     job = {**spec, "workspace": str(project), "transport": transport, "preflight": preflight,
            "route": route, "context_files": context_hashes, "missing_context": missing, "learning_context": context,
            "phase_contexts": phase_contexts, "brain": brain, "workflow": 2,
-           "steps": (["access", "research", "story"] if spec["kind"] == "script" else ["access", "research_and_media", "story", "voice", "storyboard", "scene_render", "assembly", "review", "finish"])}
+           "steps": (["access", "voice"] if spec["kind"] == "audio" else ["access", "research", "story"] if spec["kind"] == "script" else ["access", "research_and_media", "story", "voice", "storyboard", "scene_render", "assembly", "review", "finish"])}
     write_json(project / "job.json", job)
     with (project / "PROJECT.md").open("a", encoding="utf-8") as f:
         f.write(f"\n## Görev kaydı\n- Kimlik: {job_id}\n- Çalışma biçimi: {transport['mode']}\n- Drive eşitlemesi henüz doğrulanmadı.\n- Brief: BRIEF.md\n")
@@ -370,7 +395,7 @@ def prepare(spec):
 def job_at(project):
     p = Path(project).expanduser().resolve()
     j = read_json(p / "job.json")
-    if j.get("workspace") != str(p) or j.get("kind") not in ("video", "script"):
+    if j.get("workspace") != str(p) or j.get("kind") not in ("video", "script", "audio"):
         raise JobError("Proje kayıt yolu veya türü eşleşmiyor.")
     for phase, entry in j.get("phase_contexts", {}).items():
         if sha(inside(p, entry["path"])) != entry["sha256"]:
@@ -385,7 +410,18 @@ def status(project):
              "storyboard": (p / "02_storyboard_engines.json").is_file(), "video": (p / "exports" / "final.mp4").is_file(),
              "delivery": (p / "critic" / "job_delivery.json").is_file()}
     from creative_work import story_current
-    return {"ok": True, "workspace": str(p), "preflight": readiness(j), "transport": j["transport"], "files_present": files, "storyCurrent": story_current(p) if j.get("creative_protocol") else files["story"]}
+    audio_current = False
+    if j["kind"] == "audio":
+        try:
+            receipt = read_json(p / "audio" / "voice_delivery.json")
+            source = inside(p, receipt["source"])
+            output = inside(p, receipt["audio"])
+            audio_current = (receipt.get("id") == j["id"] and receipt.get("source_sha256") == sha(source)
+                             and receipt.get("sha256") == sha(output)
+                             and any(s.get("codec_type") == "audio" for s in probe(output).get("streams", [])))
+        except (OSError, RuntimeError, ValueError, TypeError, KeyError):
+            pass
+    return {"ok": True, "workspace": str(p), "preflight": readiness(j), "transport": j["transport"], "files_present": files, "storyCurrent": story_current(p) if j.get("creative_protocol") else files["story"], "audioCurrent": audio_current}
 
 
 def trim_wrapped(raw, out):
@@ -412,7 +448,37 @@ def trim_wrapped(raw, out):
     run(["ffmpeg", "-v", "error", "-y", "-i", raw, "-ss", str(first), "-t", str(length), "-af", f"afade=t=in:d=0.02,afade=t=out:st={max(0,length-.02)}:d=0.02", "-ar", "48000", "-ac", "2", "-c:a", "pcm_s24le", out])
 
 
-def bridge_voice(p, spoken, voice_id, style, model, key, raw, gate_cost):
+def modal_voice_client():
+    """Resolve the existing deployment without running or creating a cloud job."""
+    if os.environ.get("GENSTUDIO_MODAL_BRIDGE") == "0" or not (os.environ.get("MODAL_TOKEN_ID") and os.environ.get("MODAL_TOKEN_SECRET")):
+        return None
+    try:
+        import modal
+        import modal_bridge as mb
+        function = modal.Function.from_name(mb.APP, "bridge", environment_name=mb.ENV)
+        volume = modal.Volume.from_name(mb.VOLUME, environment_name=mb.ENV, create_if_missing=False)
+        function.hydrate()
+        volume.hydrate()
+        return function, volume
+    except Exception:
+        return None  # Existing MCP bridge remains available; no synthesis attempted.
+
+
+def direct_gemini_available():
+    """Read-only model metadata probe before consuming the one-call grant."""
+    import urllib.request
+    key = os.environ.get("GEMINI_API_KEY") or os.environ.get("GOOGLE_API_KEY")
+    if not key:
+        return False
+    try:
+        request = urllib.request.Request("https://generativelanguage.googleapis.com/v1beta/models", headers={"x-goog-api-key": key})
+        with urllib.request.urlopen(request, timeout=8) as response:
+            return response.status == 200
+    except (OSError, ValueError):
+        return False
+
+
+def bridge_voice(p, spoken, voice_id, style, model, key, raw, gate_cost, client=None):
     """Gemini TTS for chats without a local key, through the Modal bridge.
 
     Two phases because the Modal call is made by the chat itself (MCP). The
@@ -429,6 +495,37 @@ def bridge_voice(p, spoken, voice_id, style, model, key, raw, gate_cost):
         rec = {"key": key, "request": mb.tts_request(spoken, voice_id, style, model, tokens)}
         write_json(reqf, rec)
     call_id = rec["request"]["call_id"]
+    if client:
+        function, volume = client
+        if not manifest.is_file() and not rec.get("sdk_attempted"):
+            # Persist before dispatch. An ambiguous provider response cannot
+            # cause another paid call on rerun.
+            rec["sdk_attempted"] = True
+            write_json(reqf, rec)
+            try:
+                result = function.remote(rec["request"])
+                write_json(manifest, result)
+            except Exception:
+                raise JobError("Modal isteğinin sonucu alınamadı; aynı ücretli çağrı otomatik tekrarlanmadı. Mevcut çağrı kaydı korundu.") from None
+        if manifest.is_file():
+            result = read_json(manifest)
+            if result.get("ok") is not True or result.get("call_id") != call_id:
+                raise JobError("Mevcut Modal ses çağrısı başarısız veya doğrulanamadı; yeni ücretli çağrı yapılmadı.")
+            if not got.is_file():
+                got.parent.mkdir(parents=True, exist_ok=True)
+                tmp = got.with_suffix(".partial")
+                try:
+                    with tmp.open("wb") as f:
+                        for chunk in volume.read_file(rec["request"]["out"]):
+                            f.write(chunk)
+                    tmp.replace(got)
+                except Exception:
+                    tmp.unlink(missing_ok=True)
+                    # The manifest exists; use the existing bridge download,
+                    # never run another synthesis request.
+                    return {"ok": True, "pending": "modal_download", "call_id": call_id, "workspace": str(p), "next": [f"Mevcut {call_id} çıktısını Modal volume'dan indir; TTS çağrısını tekrarlama. manifest: {manifest}"]}
+        elif rec.get("sdk_attempted"):
+            raise JobError("Önceki Modal çağrısının sonucu doğrulanamadı; otomatik ücretli tekrar yapılmadı.")
     if got.is_file() and manifest.is_file() and read_json(manifest).get("call_id") == call_id:
         try:
             mb.accept_tts(got, manifest, raw)
@@ -436,6 +533,16 @@ def bridge_voice(p, spoken, voice_id, style, model, key, raw, gate_cost):
             raise JobError(str(e))
         return None
     pj = str(p)
+    if manifest.is_file():
+        result = read_json(manifest)
+        if result.get("ok") is not True or result.get("call_id") != call_id:
+            raise JobError("Mevcut Modal ses çağrısı başarısız veya doğrulanamadı; yeni ücretli çağrı yapılmadı.")
+        return {"ok": True, "pending": "modal_download", "call_id": call_id, "workspace": pj, "next": [
+            f"modal_exec_bash: python tools/modal_bridge.py snippet url --dir down --id {call_id} çıktısını çalıştır.",
+            f"python tools/modal_bridge.py fetch --url <URL> --dest {audio / 'bridge_download'} --manifest {manifest}",
+            "Aynı voice komutunu çalıştır; TTS çağrısını tekrarlama."]}
+    if rec.get("sdk_attempted"):
+        raise JobError("Önceki Modal çağrısının sonucu doğrulanamadı; otomatik ücretli tekrar yapılmadı.")
     return {"ok": True, "pending": "modal_tts", "call_id": call_id, "workspace": pj,
             "next": [f"1. modal_exec_python (ortam genstudio): `python tools/modal_bridge.py snippet tts --project {pj}` çıktısını çalıştır; sonucu {audio / 'bridge_tts_result.json'} dosyasına kaydet (GS-RESULT sonrası JSON).",
                      f"2. modal_exec_bash: `python tools/modal_bridge.py snippet url --dir down --id {call_id}` çıktısıyla URL al.",
@@ -443,10 +550,15 @@ def bridge_voice(p, spoken, voice_id, style, model, key, raw, gate_cost):
                      "4. Aynı voice komutunu yeniden çalıştır. Aynı istek için ikinci ücretli çağrı yapılmaz."]}
 
 
-def voice(project, style="", music=None):
+def voice(project, style="", music=None, source=None):
     p, j = job_at(project)
-    if j.get("kind") != "video":
+    if j.get("kind") not in ("video", "audio"):
         raise JobError("Bu görev yalnız metin üretimidir.")
+    audio_only = j["kind"] == "audio"
+    if source is not None and not audio_only:
+        raise JobError("Video seslendirmesi mevcut onaylı story girdisinden gelir.")
+    if audio_only and music is not None:
+        raise JobError("Yalnız seslendirme görevinde ek müzik yetkilendirilmedi.")
     if j.get("creative_protocol"):
         from creative_work import story_current
         if not story_current(p):
@@ -455,9 +567,18 @@ def voice(project, style="", music=None):
         raise JobError("Bu işte Gemini seslendirme yetkilendirilmemiş; seçilen ses aracını kullan.")
     if j.get("missing_context"):
         raise JobError("Ortak anlatım bağlamı eksik; eksik kaynak tamamlanmadan ses üretme.")
-    # Re-run only the cheap mechanical verification on the exact final text.
-    run([sys.executable, ROOT / "tools" / "script_check.py", p, "--final"])
-    text = read_json(p / "01_story_radio.json")["radio_cut_text"].strip()
+    if audio_only:
+        source_file = inside(p, source or "script/narration.txt")
+        if source_file.suffix.lower() not in (".txt", ".md", ".json"):
+            raise JobError("Seslendirilecek mevcut metin dosyası gerekli.")
+        text = (read_json(source_file)["radio_cut_text"] if source_file.suffix.lower() == ".json" else source_file.read_text(encoding="utf-8-sig")).strip()
+        if not text:
+            raise JobError("Seçilen kaynak metin boş.")
+        source_digest = sha(source_file)
+    else:
+        # Full-video source and mechanical checks are unchanged.
+        run([sys.executable, ROOT / "tools" / "script_check.py", p, "--final"])
+        text = read_json(p / "01_story_radio.json")["radio_cut_text"].strip()
     load_genstudio_env()
     model = os.environ.get("GENSTUDIO_GEMINI_MODEL", MODEL)
     voice_id = configured_voice(j)
@@ -478,12 +599,15 @@ def voice(project, style="", music=None):
     key = hashlib.sha256(json.dumps([spoken, model, voice_id, style], ensure_ascii=False).encode()).hexdigest()
     previous = read_json(cache) if cache.exists() else {}
     if not raw.is_file() or previous.get("key") != key or previous.get("sha256") != sha(raw):
-        if os.environ.get("GEMINI_API_KEY") or os.environ.get("GOOGLE_API_KEY") or os.environ.get("GENSTUDIO_MODAL_BRIDGE") == "0":
+        existing_bridge = (p / "audio" / "bridge_tts_request.json").is_file()
+        client = modal_voice_client()
+        mode = os.environ.get("GENSTUDIO_MODAL_BRIDGE")
+        # Use the already configured cloud transport first. A blocked Google
+        # endpoint is detected before the single paid request, never after it.
+        if mode == "0" or (not existing_bridge and not client and mode != "1" and direct_gemini_available()):
             synth_gemini(spoken, str(raw), voice_id, style, model, project=p)
         else:
-            # Cloud chat without a local key: the key stays inside Modal. The
-            # cost gate still runs here, once per distinct request.
-            pending = bridge_voice(p, spoken, voice_id, style, model, key, raw, gate_cost)
+            pending = bridge_voice(p, spoken, voice_id, style, model, key, raw, gate_cost, client)
             if pending:
                 return pending
         write_json(cache, {"key": key, "sha256": sha(raw), "model": model, "custom_voice": voice_id.startswith(("voice_", "voicekey_"))})
@@ -504,7 +628,13 @@ def voice(project, style="", music=None):
     if music:
         cmd += ["--music", inside(p, music)]
     run(cmd)
-    return {"ok": True, "audio": str(p / "audio" / "master_48k.wav"), "raw_seconds": duration}
+    output = p / "audio" / "master_48k.wav"
+    if audio_only:
+        if sha(source_file) != source_digest:
+            raise JobError("Seslendirilen metin çağrı sırasında değişti; gerçek ses korundu.")
+        write_json(p / "audio" / "voice_delivery.json", {"id": j["id"], "source": source_file.relative_to(p).as_posix(),
+                   "source_sha256": source_digest, "audio": output.relative_to(p).as_posix(), "sha256": sha(output)})
+    return {"ok": True, "audio": str(output), "raw_seconds": duration}
 
 
 def assemble(project, scenes, audio, output="exports/final.mp4"):
@@ -657,6 +787,7 @@ def main():
         if name == "voice":
             q.add_argument("--style", default="")
             q.add_argument("--music")
+            q.add_argument("--source", help="Existing exact text inside an audio-only project")
         elif name == "assemble":
             q.add_argument("--scenes", required=True)
             q.add_argument("--audio")
@@ -674,7 +805,7 @@ def main():
         if a.command in ("voice", "assemble", "finish"):
             import work_units
             req={"id":a.command,"operation":a.command}
-            if a.command=="voice": req.update(style=a.style,music=a.music)
+            if a.command=="voice": req.update(style=a.style,music=a.music,**({"source":a.source} if a.source else {}))
             elif a.command=="assemble": req.update(source=a.scenes,audio=a.audio,output=a.output)
             else: req.update(source=a.video,html=a.html)
             result=work_units.execute(a.project,req)
