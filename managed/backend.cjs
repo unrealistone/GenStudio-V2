@@ -45,7 +45,7 @@ function safeArtifact(workspace,artifact,phase,job){
  // unsandboxed renderer. It will need its own registered execution adapter.
  throw Error("This managed adapter has not verified a sandbox for generated scene code");
 }
-function createBackend({sourceText=null,sourceFile=null}={}){
+function createBackend(){
  let active=null,project=null,sessionFile=null,requestedSource=null,jobRecord=null,closed=false;
  const invoke=(args,opts)=>invokePython(args,opts);
  const contextFor=phase=>{
@@ -81,6 +81,7 @@ function createBackend({sourceText=null,sourceFile=null}={}){
    if(explicit)check(explicit.kind===proposal.kind,"Explicit user deliverable changed");
    check(!proposal.news&&!explicit?.news,"Live factual research connector not yet verified in this isolated adapter");
    check(proposal.kind!=="video","Managed video adapter requires verified research, renderer isolation and delivery integration");
+   check(!explicit?.drive&&!scope?.drive&&!/\bdrive\b|\bdrive[’']?da\b/iu.test(brief),"Managed Drive delivery is not yet verified; do not substitute a local delivery");
    const profile=intent.profile(brief);
    const spec={
     schema:1,id:crypto.randomUUID(),kind:proposal.kind,creative_protocol:proposal.kind==="script",

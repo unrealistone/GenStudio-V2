@@ -69,7 +69,7 @@ async function runCodex({task,prompt,instructions,cwd,transport,model,timeoutMs=
   const account=await request("account/read",{refreshToken:false});
   if(account?.account?.type!=="chatgpt")throw err("Existing ChatGPT subscription login required; no API-key fallback");
   const start=await request("thread/start",{
-   ...(model?{model}:{}),cwd,approvalPolicy:"never",sandbox:"read-only",
+   ...(model?{model}:{}),modelProvider:"openai",cwd,approvalPolicy:"never",sandbox:"read-only",
    isolatedDynamicTools:true,ephemeral:true,environments:[],
    baseInstructions:"You are a creative specialist in GenStudio. Work only through the host's supplied tools.",
    developerInstructions:instructions,dynamicTools:tools
@@ -77,6 +77,7 @@ async function runCodex({task,prompt,instructions,cwd,transport,model,timeoutMs=
   // Older versions may ignore experimental fields. Never pass private
   // evidence or start work unless the server actually confirms isolation.
   if(start?.isolatedDynamicTools!==true||start?.thread?.ephemeral!==true||!start.thread.id)throw err("Installed Codex did not confirm isolated dynamic tools");
+  if(start.modelProvider!=="openai")throw err("Unexpected inference provider; no paid API fallback");
   thread=start.thread.id;
   const started=await request("turn/start",{threadId:thread,input:[{type:"text",text:prompt}]});
   turn=started?.turn?.id;
