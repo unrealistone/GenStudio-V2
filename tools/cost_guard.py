@@ -70,3 +70,46 @@ def consume_voice_grant(project, model: str, text: str, style: str) -> dict:
         return grant
     except (OSError, ValueError, KeyError, TypeError, AttributeError) as e:
         raise RuntimeError("Bu görev için geçerli, kullanılmamış Gemini ses maliyeti onayı yok. API çağrısı yapılmadı.") from e
+
+
+def consume_project_provider_grant(spec_path, provider: str) -> bool:
+    """Use a real local controller task, never a spec-authored approval.
+    A single paid reservation may be consumed for this provider/project.
+    Remote callers without the controller state cannot use this path.
+    """
+    import re
+    import uuid
+    try:
+        source = Path(spec_path).expanduser().resolve(strict=True)
+        root = next((p for p in source.parents if (p / "job.json").is_file()), None)
+        if root is None:
+            return False
+        job = json.loads((root / "job.json").read_text(encoding="utf-8"))
+        ident = str(uuid.UUID(job["id"]))
+        if job["workspace"] != str(root) or provider != "modal":
+            return False
+        base = Path.home() / ".genstudio"
+        matches = []
+        for file in (base / "sessions").glob("*.json"):
+            if not re.fullmatch(r"[a-f0-9]{64}\.json", file.name):
+                continue
+            try:
+                active = json.loads(file.read_text(encoding="utf-8"))["state"]["active"]
+                production = active["production"]
+                if (active.get("turnMode") == "work" and active.get("learningMode") != "review"
+                        and provider in active.get("paidProviders", [])
+                        and production.get("id") == ident and production.get("workspace") == str(root)
+                        and active["request"]["text"] == job["brief"]):
+                    matches.append(file)
+            except (OSError, ValueError, KeyError, TypeError, AttributeError):
+                continue
+        if len(matches) != 1:
+            return False
+        folder = base / "paid-grants"
+        folder.mkdir(parents=True, exist_ok=True, mode=0o700)
+        fd = os.open(folder / (ident + "." + provider + ".used"), os.O_WRONLY | os.O_CREAT | os.O_EXCL, 0o600)
+        with os.fdopen(fd, "w", encoding="utf-8") as out:
+            json.dump({"provider": provider, "job": ident, "session": matches[0].name}, out)
+        return True
+    except (OSError, ValueError, KeyError, TypeError, AttributeError):
+        return False

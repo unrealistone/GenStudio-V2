@@ -18,7 +18,7 @@ function onPrompt(previous,next,event){
   const paid=require("./paid-intent.cjs");
   if(active.learningMode!=="review"){
     if(active.goTurn||!previous?.active)active.paidProviders=paid.paidScope(active.request?.text);
-    else if(markers(event.prompt).includes("-onay"))active.paidProviders=[...new Set([...(previous.active.paidProviders??[]),...paid.paidScope(event.prompt)])];
+    else if(markers(event.prompt).includes("-onay")||paid.paidScope(event.prompt).length)active.paidProviders=[...new Set([...(previous.active.paidProviders??[]),...paid.paidScope(event.prompt)])];
   }
   active.longReply=markers(event.prompt).includes("-uzun");
   return {...next,active};

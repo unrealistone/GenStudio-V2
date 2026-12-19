@@ -118,10 +118,10 @@ function evaluateTool(event, state, policy, platform, options={}) {
   const browser=browserTool(name,policy);
   const paid=require("./paid-intent.cjs");
   const provider=paid.nativePaidProvider(name,input,platform);
-  const nativePaid=!!provider&&paid.paidFlag(input);
+  const nativePaid=paid.paidFlag(input);
   // A named, user-requested paid operation needs no duplicate approval. This
   // is one native invocation per provider, not permission to buy credits.
-  const paidAllowed=options.runtime===true&&nativePaid&&paid.permitsPaid(state.active,provider)&&!(state.active.paidNativeUsed??[]).includes(provider)&&!event.delegated;
+  const paidAllowed=options.runtime===true&&nativePaid&&!!provider&&paid.permitsPaid(state.active,provider)&&!(state.active.paidNativeUsed??[]).includes(provider)&&!event.delegated;
   const effectChecks={protected:protectedTarget,persistent:p=>!scopes.includes("memory")&&persistentTarget(p),paidAllowed};
   if(browser!==null){
     const violation=browserViolation(browser,input,policy,false,effectChecks);
@@ -130,7 +130,7 @@ function evaluateTool(event, state, policy, platform, options={}) {
     const effect=explicitEffect(name,input,effectChecks,category,category==="delegate"&&policy.tools.message.includes(name));
     if(effect){
       if(targets&&/^Korunan veya kalıcı hedef.*?: /.test(effect)){const p=effect.slice(effect.indexOf(": ")+2);if(targets.inRepo(p)||targets.internal(p))return deny("Korunan hedef bu görev yetkisiyle değiştirilemez.");}
-      return ask(effect,/^Korunan veya kalıcı hedef/.test(effect)||(options.runtime===true&&nativePaid&&effect.startsWith("Ek ücret veya kredi isteği"))?"special":"unverified");
+      return ask(effect,/^Korunan veya kalıcı hedef/.test(effect)||(options.runtime===true&&native&&nativePaid&&effect.startsWith("Ek ücret veya kredi isteği"))?"special":"unverified");
     }
   }
   if ((input.IsDaemon===true||input.detached===true||input.detach===true)&&category!=="delegate")return ask("Oturum dışına taşan arka plan işlemi için açık onay gerekli.");

@@ -162,7 +162,7 @@ function finishIssues(active){
   const phaseIssues=phaseContract.finishIssues(active);if(phaseIssues.length)return phaseIssues;
   if(p.kind==="script"||p.kind==="audio"){
     for(const python of process.platform==="win32"?["python","py"]:["python3","python"]){
-      const r=spawnSync(python,[path.join(__dirname,"../tools/production_run.py"),"status","--project",p.workspace],{encoding:"utf8",timeout:5000,maxBuffer:512*1024,windowsHide:true});
+      const r=spawnSync(python,[path.join(__dirname,"../tools/production_run.py"),"status","--project",p.workspace],{encoding:"utf8",timeout:10000,maxBuffer:512*1024,windowsHide:true,env:{...process.env,GENSTUDIO_PREFLIGHT_LOCAL_ONLY:"1"}});
       if(r.error?.code==="ENOENT")continue;
       try{const result=JSON.parse(r.stdout);if(p.kind==="audio")return r.status===0&&result.audioCurrent===true?[]:["Seçilen metnin gerçek ses dosyası henüz doğrulanmadı."];if(r.status!==0||result.storyCurrent!==true)return ["Seçilen yaratıcı karardan üretilmiş güncel metin yok."];return p.news?require("./stage-gate.cjs").scriptProblems(p.workspace):[];}catch{return ["İstenen çıktı doğrulanamadı."];}
     }

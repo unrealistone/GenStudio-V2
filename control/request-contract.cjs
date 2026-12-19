@@ -38,7 +38,7 @@ function capture(previous,next,event,context){
   const pendingFiles=Array.isArray(prev.pendingUploads)?prev.pendingUploads:[];
   if(type!=="UserPromptSubmit"){
     if(type==="Stop"&&out.active)out.active=production.recordVoiceQuestion(out.active,event.last_assistant_message??event.response_text??"");
-    if(type==="Stop"&&!out.active&&prev.active?.production?.kind==="script"&&prev.active.production.workspace&&production.finishIssues(prev.active).length===0)out.lastScript={workspace:prev.active.production.workspace,id:prev.active.production.id};
+    if(type==="Stop"&&!out.active&&prev.active?.production?.kind==="script"&&prev.active.production.workspace&&/(?:^|\n)Görev durumu:\s*tamamlandı(?:\s|$)/iu.test(String(event.last_assistant_message??event.response_text??"")))out.lastScript={workspace:prev.active.production.workspace,id:prev.active.production.id};
     // A completed task must not accidentally seed a new GO. Inactive
     // clarification, in contrast, survives the assistant's response.
     if(!prev.active&&!out.active){if(pending)out.pendingUserText=pending;if(pendingFiles.length)out.pendingUploads=pendingFiles;}

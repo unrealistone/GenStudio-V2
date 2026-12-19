@@ -256,7 +256,8 @@ function check({ name, input = {}, cwd, ledger, active }) {
     const learningOptions=render?{stages:require("../tools/learning.cjs").STAGES.filter(s=>s!=="quality"),requireLoad:true}:{stages:paidStages,requireLoad:paidStages.length>0};
     const problems = [...planProblems(root,learningOptions), ...claimsProblems(root, plan, ledger)];
     if (paid) {
-      problems.push(...paidProblems(root, plan, paid));
+      const managedModal=paid==="modal"&&active?.production?.workspace&&path.resolve(active.production.workspace)===path.resolve(root)&&scriptPaths(command,cwd,root).some(p=>path.resolve(p)===path.resolve(__dirname,"../tools/modal_job.py"));
+      if(!managedModal)problems.push(...paidProblems(root, plan, paid));
       // A model-written budget never establishes permission to spend.
       // The Modal controller independently enforces the central credit/caps.
       if(active&&paid!=="modal"&&!require("./paid-intent.cjs").permitsPaid(active,paid)){
