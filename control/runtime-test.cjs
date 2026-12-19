@@ -39,10 +39,10 @@ async function main(){
       assert.equal(f.call(f.write(external)).allow,false);
       f.prompt("-onay");assert.equal(f.call(f.write(other)).allow,false,"approval cannot change target");
       const results=await Promise.all([f.concurrent(f.write(external)),f.concurrent(f.write(external))]);
-      assert.equal(results.filter(x=>x.allow).length,1,platform+": one-use approval must be atomic");
+      assert.equal(results.filter(x=>x.allow).length,0,platform+": retired approval must never grant an effect");
       assert.equal(f.call(f.write(external)).allow,false);
       f.prompt("DUR");assert.equal(f.call(f.read()).allow,false);
-      console.log("PASS "+platform+": user request, task lifecycle, repo authority, exact atomic approval, no GenStudio widget");passed++;
+      console.log("PASS "+platform+": user request, task lifecycle, repo authority, no retired approval, no GenStudio widget");passed++;
     }finally{f.close();}
   }
   console.log(passed+" runtime adapter tests passed");

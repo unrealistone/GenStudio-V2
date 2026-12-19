@@ -294,12 +294,16 @@ def execute(project, request, *, _compiled=False):
             for k in ('source','music'):
                 if q.get(k): hashes[k]=pr.sha(src(k))
         codehash=pr.sha(tool_path(tool)) if tool!='ffmpeg' else pr.run(['ffmpeg','-version'],5).splitlines()[0]
-        key=hashlib.sha256(json.dumps([q,hashes,codehash,aspect,ctx['sources']],sort_keys=True,ensure_ascii=False).encode()).hexdigest()
+        key_request={k:v for k,v in q.items() if k!='id'}
+        key=hashlib.sha256(json.dumps([key_request,hashes,codehash,aspect,ctx['sources']],sort_keys=True,ensure_ascii=False).encode()).hexdigest()
         receipts=p/'parts'/'.receipts'; receipts.mkdir(parents=True,exist_ok=True)
         recfile=receipts/(q['id']+'.json')
-        previous=pr.read_json(recfile) if recfile.is_file() else {}
+        cachefile=receipts/('cache-'+key+'.json')
+        previous=pr.read_json(cachefile) if cachefile.is_file() else (pr.read_json(recfile) if recfile.is_file() else {})
         if cacheable and output.is_file() and previous.get('key')==key and previous.get('sha256')==pr.sha(output):
-            return {**previous,'cached':True}
+            reused={**previous,'part':q['id'],'cached':True}
+            pr.write_json(recfile,reused)
+            return reused
         pr.run(argv,1800)
         if op=='render':
             meta=pr.probe(output); v=next((s for s in meta['streams'] if s.get('codec_type')=='video'),{})
@@ -312,5 +316,6 @@ def execute(project, request, *, _compiled=False):
         if output.is_file(): result['sha256']=pr.sha(output)
         rec={**result,'part':q['id'],'operation':op,'selected':chosen['id'],'tool':tool,'key':key,'context_sources':ctx['sources']}
         pr.write_json(recfile,rec)
+        if cacheable: pr.write_json(cachefile,rec)
         return rec
     return {**result,'part':q['id'],'operation':op,'selected':chosen['id'],'tool':tool,'context_sources':ctx['sources']}

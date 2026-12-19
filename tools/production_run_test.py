@@ -99,7 +99,7 @@ class ProductionTests(unittest.TestCase):
             pr.run(['ffmpeg','-v','error','-y','-f','lavfi','-i','color=c=red:s=270x480:r=30:d=1','-c:v','libx264','-threads','1','-pix_fmt','yuv420p',p/'scenes'/'source.mp4'])
             q={'id':'visual-a','operation':'render','feature':'clip','source':'scenes/source.mp4','output':'scenes/normalized.mp4','duration':1}
             part=wu.prepare(p,q);self.assertEqual(part['selected']['id'],'clip');self.assertIn('Skill: footage',part['context']['text'])
-            rec=wu.execute(p,q);self.assertEqual(rec['sha256'],pr.sha(rec['output']));self.assertTrue(wu.execute(p,q)['cached'])
+            rec=wu.execute(p,q);self.assertEqual(rec['sha256'],pr.sha(rec['output']));self.assertTrue(wu.execute(p,q)['cached']);self.assertTrue(wu.execute(p,{**q,'id':'visual-b'})['cached'])
             meta=pr.probe(rec['output']);self.assertEqual((meta['streams'][0]['width'],meta['streams'][0]['height']),(1080,1920))
             pr.write_json(p/'script'/'words.json',{'words':[{'word':'Test','start':0.1,'end':0.6}]})
             q2={'id':'captions','operation':'subtitles','source':'script/words.json','output':'scenes/text.ass'}

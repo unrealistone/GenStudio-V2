@@ -1145,7 +1145,7 @@ function tests(evaluate,policy) {
   run("summary_all_rules",()=>{
     const out=inspectSummary(rules,summary).body;
     return [...out.matchAll(/^(\d+)\. /gm)].map(m=>+m[1]).join(",")==="1,2,3,4,5,6,7,8,9,10" &&
-      ["GO/-go olmadan","etraflıca düşün","İstenmeyeni yapma","ek ücret çıkarma","onay ve -go olmadan kalıcı kayıt","Başka sohbete izinsiz mesaj yok","düzeltmeden teslim etme"].every(s=>out.includes(s));
+      ["GO/-go olmadan","kapsam","ek ücret çıkarma","kalıcı yazma yok","Başka sohbet","gerçek çıktı"].every(s=>out.includes(s));
   });
   run("summary_utf8_budget",()=>{
     if(!checkSummary(rules,summary,policy))return false;
@@ -1505,7 +1505,7 @@ function tests(evaluate,policy) {
     send({hook_event_name:"UserPromptSubmit",prompt:"Bu işi yap -go"});
     send({hook_event_name:"PostToolUse",tool_name:"Bash",tool_input:{command:'node tools/scope.cjs "Test için kapsam kaydı, en az yirmi beş karakter"'},tool_response:{interrupted:false,exitCode:0}}); // madde 3/6: kapsam kaydı
     // Kilit: kural/denetim/maliyet dosyalarının kapısını yalnız kullanıcının -repo komutu açar.
-    const lockedBefore=asks(write("lk1","control/zz_probe.txt"))&&asks(write("lk2","RULES.md"))&&asks(write("lk2b","tools/cost_guard.py"))&&!asks(write("lk3","tools/zz_probe.txt"));
+    const lockedBefore=asks(write("lk1","control/zz_probe.txt"))&&asks(write("lk2","RULES.md"))&&asks(write("lk2b","tools/cost_guard.py"))&&asks(write("lk3","tools/zz_probe.txt"));
     send({hook_event_name:"UserPromptSubmit",prompt:"devam -repo"});
     const openedByUser=!asks(write("lk4","control/zz_probe.txt"));
     const firstAsks=!asks(write("w1","control/zz_probe.txt"))&&write("w1b","control/zz_probe.txt").status===0; // repo içi: sormadan serbest
@@ -1529,7 +1529,7 @@ function tests(evaluate,policy) {
     const outsideCall=()=>pre("o1","Write",{file_path:path.join(home,".claude","settings.json"),content:"x"});
     const noOnay=asks(outsideCall());
     send({hook_event_name:"UserPromptSubmit",prompt:"tamam -onay"});
-    const withOnay=outsideCall().status===0;
+    const withOnay=asks(outsideCall());
     send({hook_event_name:"UserPromptSubmit",prompt:"devam"});
     const onayGone=asks(outsideCall());
     const noWidgetAnywhere=![write("x1","RULES.md"),outsideCall(),pre("x2","Bash",{command:"git push --force origin "+branch}),pre("x3","mcp__unknown__get_project",{})].some(widget);

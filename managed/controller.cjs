@@ -31,6 +31,8 @@ function createTask({brief,authorized,scope,source,backend}){
   assert(exact(p,["kind","brand","channel","genre","aspect","durationSeconds","news","voice","clone","provider"])&&KINDS.includes(p.kind),"Unsupported deliverable");
   if(scope?.kind)assert(scope.kind===p.kind,"Requested deliverable is "+scope.kind);
   for(const key of ["brand","channel","genre","aspect","durationSeconds"])if(scope?.[key]!=null&&p[key]!=null)assert(scope[key]===p[key],"User constraint changed: "+key);
+  for(const key of ["news","voice","clone"])if(scope?.[key]===true)assert(p[key]!==false,"User constraint changed: "+key);
+  if(scope?.gemini===true&&p.provider!==undefined)assert(["gemini","gemini-api"].includes(p.provider),"User voice provider changed");
   if(p.durationSeconds!==undefined)assert(Number.isFinite(p.durationSeconds)&&p.durationSeconds>0&&p.durationSeconds<=14400,"Invalid duration");
   for(const k of ["news","voice","clone"])if(p[k]!==undefined)assert(typeof p[k]==="boolean","Invalid "+k);
   for(const k of ["brand","channel","genre","provider"])if(p[k]!==undefined)assert(typeof p[k]==="string"&&/^[a-z0-9_-]{1,80}$/.test(p[k]),"Invalid "+k);
