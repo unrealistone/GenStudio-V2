@@ -1,3 +1,4 @@
+process.env.GENSTUDIO_NO_PLAN_GATE="1"; // tests exercise other gates; the plan gate has its own test
 "use strict";
 const assert=require('node:assert/strict'),i=require('./creative-intent.cjs');
 const first='Sahi Teknoloji için bir gündem videosu yapalım. Test olacak bu seni sınayacağım. Gündem araştırması yap ve bana konular öner. -go';

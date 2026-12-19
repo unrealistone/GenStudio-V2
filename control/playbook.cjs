@@ -70,7 +70,7 @@ function buildWithMeta({ root, request, brainRoot }) {
   const out = [];
   out.push("# Bu iş için sistemin yüklediği uzmanlık bağlamı");
   out.push("İş: " + oneLine(request, 220));
-  out.push("Sistem bu iş için skill, araç ve playbook'ları taradı ve aşağıya gerçek içeriklerini koydu. İşi parçalara böl; her parçada ilgili skill/aracı UYGULA (adını anmak veya okumak yetmez: komutunu çalıştır, kuralını üretim girdisine bağla). İlgili parça için burada yoksa 'Tüm skill'ler' listesinden SKILL.md'yi oku. Kendi yöntemini uydurma, kurulu aracı yeniden yazma.");
+  out.push("Sistem bu iş için skill, araç ve playbook'ları taradı ve aşağıya gerçek içeriklerini koydu. İşi parçalara böl; her parçada ilgili skill/aracı UYGULA (adını anmak veya okumak yetmez: komutunu çalıştır, kuralını üretim girdisine bağla). Başlamadan önce `node tools/plan_parts.cjs candidates \"parça ihtiyacı\"` ile her parça için sistemin bulduğu adayları gör, work-plan.json'a seçimini ve reddettiklerini yaz, `node tools/plan_parts.cjs check` çalıştır (plan kabul edilmeden iş yapan araçlar kapalı). Varsayılana kaçma: her parçada en uygun olanı seç. İlgili parça için burada yoksa 'Tüm skill'ler' listesinden SKILL.md'yi oku. Kendi yöntemini uydurma, kurulu aracı yeniden yazma.");
   for (const s of picked) {
     const body = readBody(s.file);
     out.push("\n## Skill: " + s.name + " (" + path.relative(root, s.file) + ")\n" + body.slice(0, PER_SKILL) + (body.length > PER_SKILL ? "\n[… devamı: dosyayı oku]" : ""));

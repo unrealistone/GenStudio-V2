@@ -1,3 +1,4 @@
+process.env.GENSTUDIO_NO_PLAN_GATE="1"; // tests exercise other gates; the plan gate has its own test
 const { evaluate, adaptAntigravityEvent, hasGoMarker, approvalRoute, claudeToolDecision } = require("./core.cjs");
 const policy = require("./policy.json");
 const delegationControl = require("./delegation.cjs");
@@ -1587,22 +1588,28 @@ ${r.stderr}`);
       &&a.stopProblems("Hook ve ledger ile json yazdım.",{}).length===0
       &&a.stopProblems("Bitti.\nGörev durumu: tamamlandı",{failedTools:["Bash"]}).length===1;
   });
-  run("skill_use_is_measured",()=>{
-    // A matched skill counts as applied only when one of its repo tools actually ran; one check at Stop, never a loop.
+  run("plan_gate_and_plan_adherence",()=>{
+    // Work is closed until the per-part tool plan passes the system's own check; a planned tool that never ran is flagged once.
     const os=require("node:os"),{spawnSync}=require("node:child_process");
-    const home=fs.mkdtempSync(path.join(os.tmpdir(),"gs-skilluse-")),hook=path.join(__dirname,"hook.cjs");
-    const send=e=>spawnSync(process.execPath,[hook,"claude"],{input:JSON.stringify({cwd:root,session_id:"U"+e.sid,...e}),env:{...process.env,HOME:home,USERPROFILE:home},encoding:"utf8"});
-    const blocked=r=>/"decision":"block"/.test(r.stdout)&&/skill/.test(r.stdout);
+    const home=fs.mkdtempSync(path.join(os.tmpdir(),"gs-plan-")),work=fs.mkdtempSync(path.join(os.tmpdir(),"gs-planwork-")),hook=path.join(__dirname,"hook.cjs");
+    const send=e=>spawnSync(process.execPath,[hook,"claude"],{input:JSON.stringify({cwd:work,session_id:"P",...e}),env:{...process.env,HOME:home,USERPROFILE:home,GENSTUDIO_NO_PLAN_GATE:"0"},encoding:"utf8"});
+    const pre=(tool_name,tool_input)=>send({hook_event_name:"PreToolUse",tool_name,tool_use_id:"x"+Math.random(),tool_input});
+    const planDenied=r=>r.status===2&&/GenStudio planı/.test(r.stderr);
     try{
-      const run=(sid,usesTool)=>{
-        send({sid,hook_event_name:"UserPromptSubmit",prompt:"Altyazı hazırla -go"});
-        send({sid,hook_event_name:"PostToolUse",tool_name:"Write",tool_input:{file_path:path.join(home,"a.txt")},tool_response:{}});
-        if(usesTool)send({sid,hook_event_name:"PostToolUse",tool_name:"Bash",tool_input:{command:"python engine/subtitle-kit/make_ass.py w.json o.ass"},tool_response:{exitCode:0}});
-        return [blocked(send({sid,hook_event_name:"Stop",last_assistant_message:"Bitti."})),blocked(send({sid,hook_event_name:"Stop",last_assistant_message:"Bitti.",stop_hook_active:true}))];
-      };
-      const skipped=run("a",false),applied=run("b",true);
-      return skipped[0]&&!skipped[1]&&!applied[0];
-    }finally{fs.rmSync(home,{recursive:true,force:true})}
+      send({hook_event_name:"UserPromptSubmit",prompt:"Altyazı hazırla -go"});
+      const closed=planDenied(pre("Write",{file_path:path.join(work,"a.txt"),content:"x"}))&&planDenied(pre("Bash",{command:"python x.py"}));
+      const planWritable=!planDenied(pre("Write",{file_path:path.join(work,"work-plan.json"),content:"{}"}));
+      const freeRead=!planDenied(pre("Bash",{command:"ls"}));
+      fs.writeFileSync(path.join(work,"work-plan.json"),JSON.stringify({parts:[{part:"altyazı",need:"kelime zamanlı altyazı üret",choice:"engine/subtitle-kit/make_ass.py",alternatives:["playbooks/short-form-vertical/caption-animation.md"],why:"make_ass.py kelime zamanlı .ass üretiyor ve 9:16 güvenli alanı kendisi yönetiyor; playbook yalnız stil rehberi."}]}));
+      const bad=JSON.stringify({parts:[{part:"altyazı",need:"kelime zamanlı altyazı üret",choice:"tools/yok_boyle_arac.py",alternatives:[],why:"x"}]});
+      const rejected=!require("./plan-check.cjs").check(root,(fs.writeFileSync(path.join(work,"bad.json"),bad),path.join(work,"bad.json"))).ok;
+      send({hook_event_name:"PostToolUse",tool_name:"Bash",tool_input:{command:"node tools/plan_parts.cjs check"},tool_response:{exitCode:0}});
+      const opened=!planDenied(pre("Write",{file_path:path.join(work,"a.txt"),content:"x"}));
+      send({hook_event_name:"PostToolUse",tool_name:"Write",tool_input:{file_path:path.join(work,"a.txt")},tool_response:{}});
+      const nag=r=>/"decision":"block"/.test(r.stdout)&&/Planında/.test(r.stdout);
+      const first=nag(send({hook_event_name:"Stop",last_assistant_message:"Bitti."})),second=nag(send({hook_event_name:"Stop",last_assistant_message:"Bitti.",stop_hook_active:true}));
+      return closed&&planWritable&&freeRead&&rejected&&opened&&first&&!second;
+    }finally{fs.rmSync(home,{recursive:true,force:true});fs.rmSync(work,{recursive:true,force:true})}
   });
   run("coverage",()=>Object.keys(policy.rules).length===10&&Object.values(policy.rules).every(r=>(r.tests??[]).every(t=>out.includes(t))));
   return out;

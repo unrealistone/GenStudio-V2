@@ -164,4 +164,4 @@ function stopProblems(message, ledger, options = {}) {
 // Compatibility for callers that only know the old web-discovery gate.
 const discoveryDeny = (name, category, ledger) => (WEB_TOOLS.has(name) || category === "web") ? gate(name, category, {}, ledger) : null;
 
-module.exports = { normalizeQuote, readSource, isDiscovery, update, newReply, gate, discoveryDeny, stopProblems, SCOPE_CMD, urlList };
+module.exports = { FREE_SHELL, FREE_NODE, SHELLS, normalizeQuote, readSource, isDiscovery, update, newReply, gate, discoveryDeny, stopProblems, SCOPE_CMD, urlList };

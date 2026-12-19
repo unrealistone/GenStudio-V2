@@ -244,7 +244,16 @@ try {
     if(seen.active!==verdict.state.active)verdict.state={...verdict.state,active:seen.active};
     if(seen.lesson)lessons.append(root,seen.lesson);
   }
-  // Measurable "applied": a matched skill counts as used only when one of the repo tools its text names
+  // The plan is accepted by the system, never by the agent's say-so: re-run the same mechanical check on the file.
+  if(type==="PostToolUse"&&verdict.state?.active&&!verdict.state.active.planOk&&!event.delegated&&/plan_parts\.cjs["']?\s+check\b/.test(String(event.tool_input?.command??event.tool_input?.CommandLine??""))){
+    try{
+      const cmd=String(event.tool_input.command??event.tool_input.CommandLine),arg=/plan_parts\.cjs["']?\s+check\s+(?:"([^"]+)"|'([^']+)'|(\S+))/.exec(cmd);
+      const base=event.cwd||root,file=path.resolve(base,arg?(arg[1]??arg[2]??arg[3]):"work-plan.json");
+      const result=require("./plan-check.cjs").check(root,file);
+      if(result.ok)verdict.state={...verdict.state,active:{...verdict.state.active,planOk:true,expect:result.parts.filter(x=>x.runnable).map(x=>({name:x.part,tools:[x.choice]})),expectUsed:[]}};
+    }catch{}
+  }
+  // Measurable "applied": a planned tool counts as used only when it actually ran successfully
   // actually ran successfully; real work (file writes / shell) is counted to know when to check.
   if(type==="PostToolUse"&&verdict.state?.active?.expect&&!event.delegated){
     const a=verdict.state.active,name=String(event.tool_name??""),cmd=String(event.tool_input?.command??event.tool_input?.CommandLine??"");
@@ -259,8 +268,8 @@ try {
   let playbookNew="";
   if(type==="UserPromptSubmit"&&verdict.allow&&verdict.state?.active?.request?.text&&verdict.state.active.turnMode==="work"&&!verdict.state.active.production&&!verdict.state.active.playbookBuilt){
     let text="",expect=[];
-    try{const built=require("./playbook.cjs").buildWithMeta({root,request:verdict.state.active.request.text,brainRoot:verdict.state.active.brainRoot});text=built.text;expect=built.expect;}catch{}
-    verdict.state={...verdict.state,active:{...verdict.state.active,playbookBuilt:true,playbook:text,expect,expectUsed:[],workCount:0,ledger:{...verdict.state.active.ledger,...(text?{discovery:true}:{})}}};
+    try{const built=require("./playbook.cjs").buildWithMeta({root,request:verdict.state.active.request.text,brainRoot:verdict.state.active.brainRoot});text=built.text;}catch{}
+    verdict.state={...verdict.state,active:{...verdict.state.active,playbookBuilt:true,playbook:text,expect:[],expectUsed:[],workCount:0,ledger:{...verdict.state.active.ledger,...(text?{discovery:true}:{})}}};
     playbookNew=text;
   }
   // Keep lastSeen fresh during long tool-only stretches (at most one write a minute).
@@ -299,10 +308,10 @@ try {
     return output;
   };
   if(type==="Stop"&&verdict.allow&&verdict.state?.active?.turnMode==="work"&&!verdict.state.active.expectNagged&&event.stop_hook_active!==true&&(verdict.state.active.workCount??0)>0){
-    const a=verdict.state.active,unused=(a.expectUsed??[]).length?[]:(a.expect??[]);
+    const a=verdict.state.active,unused=(a.expect??[]).filter(e=>!(a.expectUsed??[]).includes(e.name));
     if(unused.length){
       verdict.state={...verdict.state,active:{...a,expectNagged:true}};save(verdict.state);
-      const reason="Bu işe eşleşen skill'lerden hiçbirinin aracı çalıştırılmadı: "+unused.map(e=>e.name+" ("+e.tools.slice(0,3).join(", ")+")").join("; ")+". İşin ilgili parçasında bunları kullan; kullanmamak daha mantıklıysa nedenini tek cümleyle yaz ve bitir. Bu kontrol bir kez yapılır.";
+      const reason="Planında seçtiğin araçlar çalıştırılmadı: "+unused.map(e=>e.name+" ("+e.tools.slice(0,3).join(", ")+")").join("; ")+". Planladığın gibi çalıştır; plan değiştiyse nedenini tek cümleyle yaz ve bitir. Bu kontrol bir kez yapılır.";
       console.log(JSON.stringify(nativeEvidence.stopOutput(platform,reason,true)));return;
     }
   }

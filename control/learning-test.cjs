@@ -1,3 +1,4 @@
+process.env.GENSTUDIO_NO_PLAN_GATE="1"; // tests exercise other gates; the plan gate has its own test
 "use strict";
 const a=require("node:assert/strict"),fs=require("node:fs"),os=require("node:os"),path=require("node:path");
 const l=require("../tools/learning.cjs"),t=require("./task-state.cjs"),policy=require("./policy.json");

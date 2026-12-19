@@ -1,3 +1,4 @@
+process.env.GENSTUDIO_NO_PLAN_GATE="1"; // tests exercise other gates; the plan gate has its own test
 "use strict";
 // Regression: the user's full-video request and later corrections are separate
 // from critique-only conversation. Real hook subprocess, isolated disk; no API.
