@@ -186,6 +186,9 @@ class BridgeClient(unittest.TestCase):
             again = pr.bridge_voice(p, "merhaba", "voice_x", "", "gemini-3.8-flash-tts", "k1", p / "audio/raw.wav", gate)
             self.assertEqual(again["call_id"], first["call_id"])
             self.assertEqual(len(gates), 1)  # rerun never spends or gates twice
+            with self.assertRaisesRegex(pr.JobError, "Önceki Modal ses isteğinin sonucu"):
+                pr.bridge_voice(p, "baska", "voice_x", "", "gemini-3.8-flash-tts", "k2", p / "audio/raw.wav", gate)
+            self.assertEqual(len(gates), 1)
             self.assertEqual(json.loads((p / "audio/bridge_tts_request.json").read_text())["request"]["max_tokens"], 1000)
             # provider result: valid WAV + matching manifest
             dl = p / "audio/bridge_download"
@@ -200,6 +203,8 @@ class BridgeClient(unittest.TestCase):
             # changed text is a new paid request and must be gated again
             self.assertEqual(pr.bridge_voice(p, "baska", "voice_x", "", "gemini-3.8-flash-tts", "k2", p / "audio/raw.wav", gate)["pending"], "modal_tts")
             self.assertEqual(len(gates), 2)
+            self.assertFalse((p / "audio/bridge_tts_result.json").exists())
+            self.assertFalse((dl / "raw.wav").exists())
 
     def test_tts_request_shape(self):
         r = mb.tts_request("a", "v", "", "gemini-3.8-flash-tts", 100, CALL)

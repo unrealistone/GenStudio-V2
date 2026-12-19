@@ -1247,9 +1247,9 @@ function tests(evaluate,policy) {
         ["PowerShell",{command:"& ffmpeg -version"}],
         ...Object.values(powershellFixtures).map(command=>["PowerShell",{command}]),
         ["Bash",{command:"cat RULES.md"}],
-        ["Bash",{command:"python .claude/skills/drawing/render.py --out work/demo.png"}],
-        ["PowerShell",{command:"& python .claude/skills/drawing/render.py --out work/demo.png"}],
-        ["Bash",{command:"ffmpeg -i input.mp4 output.mp4",run_in_background:true}],
+        ["Bash",{command:"python .claude/skills/drawing/render.py --out tmp/demo.png"}],
+        ["PowerShell",{command:"& python .claude/skills/drawing/render.py --out tmp/demo.png"}],
+        ["Bash",{command:"ffmpeg -i input.mp4 tmp/output.mp4",run_in_background:true}],
         ...taskBoundShellGood.map(command=>["Bash",{command}]),
         ["ToolSearch",{query:"search"}],
         ["mcp__ccd_turn__update_plan",{}],
@@ -1271,22 +1271,23 @@ function tests(evaluate,policy) {
         ["mcp__Premiere_Pro__get_project",{}],
         ["mcp__Premiere_Pro__list_sequences",{}],
         ["mcp__Premiere_Pro__inspect_timeline",{}],
-        ["Bash",{command:"rm work/preview.png"}]
+        ["Bash",{command:"rm tmp/preview.png"}]
       ];
       for(const [name,input] of cases){
         const r=tool(name,input);
-        if(r.status!==0||decision(r)!==undefined)throw Error(`Normal hook operation ${name} requested a decision: ${JSON.stringify(input)}`);
+        if(r.status!==0||decision(r)!==undefined)throw Error(`Normal hook operation ${name} requested a decision: ${JSON.stringify(input)}
+${r.stderr}`);
       }
       const repoAdd=tool("Write",{file_path:path.join(root,"__genstudio_test_new_file__.md")});
-      if(repoAdd.status!==0||decision(repoAdd)!==undefined)return false; // ordinary repo file creation is a normal task effect now
+      if(!blocked(repoAdd)||decision(repoAdd)!==undefined)return false; // repo writes require -repo
       for(const command of taskBoundShellBad){
         const r=tool("Bash",{command});
         // Text-ambiguous protected writes are corrected by retry (exit 2), explicit ones ask.
         if(!noWidget(r))return false;
       }
-      const skill=invoke("PreSkillShellCommand",{tool_name:"Bash",tool_input:{command:"python .claude/skills/drawing/render.py --out work/demo.png"},command_name:"drawing",command_source:"userSettings"});
+      const skill=invoke("PreSkillShellCommand",{tool_name:"Bash",tool_input:{command:"python .claude/skills/drawing/render.py --out tmp/demo.png"},command_name:"drawing",command_source:"userSettings"});
       if(skill.status!==0)return false;
-      const chain=tool("Bash",{command:"python .claude/skills/drawing/render.py --out work/one.png && python .claude/skills/drawing/render.py --out work/two.png"});
+      const chain=tool("Bash",{command:"python .claude/skills/drawing/render.py --out tmp/one.png && python .claude/skills/drawing/render.py --out tmp/two.png"});
       if(chain.status!==0||decision(chain)!==undefined)return false;
       const actualBlocked=tool("PowerShell",{command:powershellFixtures.second+'; Set-Content "$s/logo-design/SKILL.md" "changed"'});
       if(!noWidget(actualBlocked))return false;

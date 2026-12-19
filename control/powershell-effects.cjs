@@ -394,6 +394,7 @@ function inspectPowerShell(source,checks,cwd="",environment={}){
     // Unrecognized executables and commands are not treated as read-only.
     // An ordinary command with no protected argument is passed to the same
     // legacy/native checks individually, not conflated with earlier reads.
+    if (/^ff(?:mpeg|probe)(?:\.exe)?$/i.test(executable) && a.length===1 && a[0]==="-version")return normal();
     // A command name is not an implicit write target inside cwd.
     if(/[\\/]/.test(executable)&&sensitiveOperand(executable,ctx,checks)&&!(ctx.cwd&&unsafeDestination(".",ctx,checks)&&!/^(?:[a-z]:\/|\/|@ENV:)/i.test(slash(executable))))return protectedResult(executable);
     for(let i=0;i<a.length;i++){

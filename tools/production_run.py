@@ -506,7 +506,17 @@ def bridge_voice(p, spoken, voice_id, style, model, key, raw, gate_cost, client=
     reqf, manifest, got = audio / "bridge_tts_request.json", audio / "bridge_tts_result.json", audio / "bridge_download" / "raw.wav"
     rec = read_json(reqf) if reqf.exists() else {}
     if rec.get("key") != key:
+        if rec or manifest.exists() or got.exists():
+            cached = read_json(audio / "tts_cache.json") if (audio / "tts_cache.json").is_file() else {}
+            accepted = rec.get("accepted") is True or (
+                bool(rec.get("key")) and cached.get("key") == rec["key"]
+                and raw.is_file() and cached.get("sha256") == sha(raw)
+            )
+            if not accepted:
+                raise JobError("Önceki Modal ses isteğinin sonucu doğrulanmadan yeni ücretli çağrı hazırlanmadı.")
         tokens = gate_cost(spoken, style, model, p)
+        manifest.unlink(missing_ok=True)
+        got.unlink(missing_ok=True)
         rec = {"key": key, "request": mb.tts_request(spoken, voice_id, style, model, tokens)}
         write_json(reqf, rec)
     call_id = rec["request"]["call_id"]
@@ -546,6 +556,9 @@ def bridge_voice(p, spoken, voice_id, style, model, key, raw, gate_cost, client=
             mb.accept_tts(got, manifest, raw)
         except mb.BridgeError as e:
             raise JobError(str(e))
+        if rec.get("accepted") is not True:
+            rec["accepted"] = True
+            write_json(reqf, rec)
         return None
     pj = str(p)
     if manifest.is_file():
