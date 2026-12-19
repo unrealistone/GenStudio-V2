@@ -137,6 +137,20 @@ def check_managed_words(proj: str) -> list[str]:
     if err:
         return ["Kelime bütünlüğü kaydı yok."]
     try:
+        from pathlib import Path
+        import hashlib
+        root = Path(proj)
+        job = json.loads((root / "job.json").read_text(encoding="utf-8"))
+        if job.get("kind") == "audio":
+            receipt = json.loads((root / "audio" / "voice_delivery.json").read_text(encoding="utf-8"))
+            source = (root / receipt["source"]).resolve()
+            if not source.is_relative_to(root.resolve()):
+                return ["Ses kaynağı proje dışında."]
+            text = (json.loads(source.read_text(encoding="utf-8-sig"))["radio_cut_text"] if source.suffix.lower()==".json" else source.read_text(encoding="utf-8-sig")).strip()
+        else:
+            text = json.loads((root / "01_story_radio.json").read_text(encoding="utf-8"))["radio_cut_text"].strip()
+        if data.get("expected_text_sha256") != hashlib.sha256(text.encode("utf-8")).hexdigest():
+            return ["Kelime bütünlüğü kaydı güncel metne ait değil."]
         if data.get("complete") is not True or data.get("raw_sha256") != file_sha256(os.path.join(proj,"audio","raw.wav")) or data.get("clean_sha256") != file_sha256(os.path.join(proj,"audio","clean.wav")) or data.get("master_sha256") != file_sha256(os.path.join(proj,"audio","master_48k.wav")):
             return ["Kelime bütünlüğü güncel ses dosyasına ait değil."]
     except (OSError, TypeError, KeyError):

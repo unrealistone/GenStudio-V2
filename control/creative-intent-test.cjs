@@ -21,3 +21,8 @@ assert(i.voiceOnly("bunu seslendir -go"));
 assert(!i.voiceOnly("seslendirme nasıl yapılır -go"));
 assert(!i.voiceOnly("seslendirirken kullanılan ifadeleri araştır -go"));
 assert.equal(i.carry(i.profile("Gemini Flash TTS ve benim ses klonum"),"tamam şimdi seslendiir bakalım -go").voiceProvider,"gemini");
+
+const existingVoice=i.profile("Sahi Teknoloji için Gemini Flash TTS ve benim ses klonum");
+const styleResearch=i.carry(existingVoice,"gemini de style kısmı ve expressionlar var onları da araştır -go");
+assert.equal(styleResearch.brand,"sahi");assert.equal(styleResearch.channel,"teknoloji");assert.equal(styleResearch.clone,true);
+assert.equal(i.carry(styleResearch,"tamam şimdi seslendiir bakalım -go").voiceProvider,"gemini");

@@ -50,6 +50,8 @@ function capture(previous,next,event,context){
   if(!out.active){
     const text=append(pending,substantive);
     if(text)out.pendingUserText=text;
+    const profile=intent.profile(prompt);
+    if(profile.voiceProvider||profile.brand)out.creativeProfile=intent.carry(prev.creativeProfile,prompt);
     const uploads=[...new Set([...pendingFiles,...(event.uploaded_files??[])])];
     if(uploads.length)out.pendingUploads=uploads;
     return out;
