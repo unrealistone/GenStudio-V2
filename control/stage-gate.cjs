@@ -88,12 +88,12 @@ function scriptPaths(command, cwd, root) {
   }
   return out;
 }
-function paidProvider(command, cwd, root) {
+function paidProvider(command, cwd, root, {trustGuard=true}={}) {
   for (const [re, name] of PAID) if (re.test(command)) return name;
   for (const p of scriptPaths(command, cwd, root)) {
     let src = "";
     try { if (fs.statSync(p).size < 400000) src = fs.readFileSync(p, "utf8"); } catch { continue; }
-    if (/require_no_extra_cost|cost_guard/.test(src)) continue; // script carries its own cost guard
+    if (trustGuard && /require_no_extra_cost|cost_guard/.test(src)) continue; // legacy diagnostic path only
     for (const [re, name] of PAID) if (re.test(src)) return name;
   }
   return null;

@@ -250,4 +250,4 @@ function explicitShellViolation(command, scopes, policy, shellName, cwd, environ
   return null;
 }
 
-module.exports = { explicitShellViolation, patchPaths, writePaths, pathParts, matchesProtected, isPersistentPath };
+module.exports = { isLiteralReadCommand, explicitShellViolation, patchPaths, writePaths, pathParts, matchesProtected, isPersistentPath };

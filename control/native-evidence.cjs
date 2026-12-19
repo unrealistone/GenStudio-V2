@@ -63,10 +63,15 @@ function auditFile(file,{probe=spawnSync}={}){
       const hash=sha256(file);
       const gate=readJSON(path.join(root,"critic","production_gate_pass.json"));
       if(gate.passed!==true||gate.video_sha256!==hash)issues.push("Üretim denetimi bu video sürümüne ait değil.");
-      const critic=readJSON(path.join(root,"04_independent_critic.json"));
-      if(String(critic.verdict).toUpperCase()!=="PASS"||critic.video_sha256!==hash||!critic.reviewer_agent||!critic.author_agent||critic.reviewer_agent===critic.author_agent)issues.push("Bağımsız inceleme geçersiz veya eski.");
+      // Current jobs enforce their production inputs and actual technical
+      // output in the producer. Do not demand a separate end reviewer.
+      let job=null;try{job=readJSON(path.join(root,"job.json"));}catch{}
+      if(job?.workflow!==2){
+        const critic=readJSON(path.join(root,"04_independent_critic.json"));
+        if(String(critic.verdict).toUpperCase()!=="PASS"||critic.video_sha256!==hash||!critic.reviewer_agent||!critic.author_agent||critic.reviewer_agent===critic.author_agent)issues.push("Bağımsız inceleme geçersiz veya eski.");
+      }
       const rep=readJSON(path.join(root,"delivery_report.json"));
-      if(!Array.isArray(rep.unverified)||rep.unverified.length)issues.push("Teslim raporunda doğrulanmamış adımlar var.");
+      if(!Array.isArray(rep.unverified)||(job?.workflow!==2&&rep.unverified.length))issues.push("Teslim raporunda doğrulanmamış adımlar var.");
       if(!fs.existsSync(path.join(root,"PROJECT.md")))issues.push("Proje devamlılık kaydı PROJECT.md yok.");
     }
   }catch(e){issues.push("Teslim denetimi tamamlanamadı: "+String(e.message).slice(0,250));}

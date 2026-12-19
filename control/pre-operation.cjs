@@ -1,0 +1,89 @@
+"use strict";
+// This gate runs only before effects. It does not score completed work or
+// create approval/inspection reports. Existing production tools own results.
+const fs=require("node:fs"),path=require("node:path");
+const {toolCategory}=require("./tool-policy.cjs");
+const {isLiteralReadCommand}=require("./shell-policy.cjs");
+const production=require("./production-task.cjs");
+const stage=require("./stage-gate.cjs");
+const phases=require("./phase-contract.cjs");
+const shells=new Set(["Bash","PowerShell","exec_command","shell_command","run_command","Shell"]);
+function tokens(command){
+  // Literal executable invocation only; shell expansion and chaining cannot
+  // identify the producer or its inputs reliably.
+  if(typeof command!=="string"||/[;&|<>`$\r\n()]/.test(command))return null;
+  const out=[];let end=0;
+  for(const m of command.matchAll(/"([^"]*)"|'([^']*)'|([^\s"']+)/g)){
+    if(command.slice(end,m.index).trim()||end===m.index&&end!==0)return null;
+    out.push(m[1]??m[2]??m[3]);end=m.index+m[0].length;
+  }
+  return command.slice(end).trim()?null:out;
+}
+function real(p){try{return fs.realpathSync(p)}catch{return path.resolve(p)}}
+function same(a,b){return typeof a==="string"&&typeof b==="string"&&(process.platform==="win32"?real(a).toLowerCase()===real(b).toLowerCase():real(a)===real(b))}
+function runner(command,cwd,root){
+  const a=tokens(command);
+  if(!a||a.length<3||!root||!cwd)return null;
+  if(!/^(?:python(?:3(?:\.\d+)?)?|py)(?:\.exe)?$/i.test(path.basename(a[0].replace(/\\/g,"/"))))return null;
+  if(!same(path.resolve(cwd,a[1]),path.join(root,"tools","production_run.py")))return null;
+  return {operation:a[2],args:a.slice(3)};
+}
+function option(args,key){
+  const found=[];
+  for(let i=0;i<args.length;i++){
+    if(args[i]===key)found.push(args[i+1]);
+    else if(args[i].startsWith(key+"="))found.push(args[i].slice(key.length+1));
+  }
+  return found.length===1&&typeof found[0]==="string"&&found[0]&&!found[0].startsWith("--")?found[0]:null;
+}
+function inside(root,rel){
+  if(typeof rel!=="string"||!rel||path.isAbsolute(rel)||rel.split(/[\\/]/).some(x=>!x||x==="."||x===".."))return null;
+  try{const file=fs.realpathSync(path.resolve(root,rel));const prefix=fs.realpathSync(root)+path.sep;return file.startsWith(prefix)?file:null}catch{return null}
+}
+function check(active,event,policy,platform,options={}){
+  if(!active)return null; // the shared GO gate owns this decision
+  const n=event.hook_event_name==="PreSkillShellCommand"?(event.tool_name==="PowerShell"?"PowerShell":"Bash"):event.tool_name;
+  const i=event.tool_input??{},cmd=String(i.command??i.CommandLine??"");
+  const cwd=i.cwd??i.workdir??i.WorkingDirectory??event.cwd??options.repoRoot;
+  const category=toolCategory(n,policy);
+  const review=active.turnMode==="review"||production.reviewOnly(active.request?.text);
+  if(review){
+    if(category==="read"||category==="web"||shells.has(n)&&isLiteralReadCommand(cmd))return null;
+    return "Madde 3: yalnız inceleme yetkisi var; üretim, düzenleme ve harcama kapalı.";
+  }
+  const p=active.production;
+  if(!p?.native_host||!shells.has(n))return null;
+  if(isLiteralReadCommand(cmd))return null;
+  const run=runner(cmd,cwd,options.repoRoot);
+  // Known raw paid speech/API commands must not substitute a project voice
+  // executor. A string claiming to contain a cost guard is not authority.
+  const paid=stage.paidProvider(cmd,cwd,p.workspace??cwd,{trustGuard:false});
+  if(paid&&!run&&paid!=="modal")return "Madde 5: doğrudan ücretli çağrı yerine mevcut tek-çağrılık maliyet denetimi olan üretim aracını kullan.";
+  if(!run)return null;
+  if(["catalog","doctor"].includes(run.operation))return null;
+  if(run.operation==="prepare")return "Madde 3: görev hazırlığını ana hook gerçek kullanıcı isteğinden oluşturur; ajan yeni görev kaydı oluşturamaz.";
+  if(!["part","execute","status","voice","assemble","finish"].includes(run.operation))return "Tanımlı üretim işlemi değil.";
+  const project=option(run.args,"--project");
+  if(!p.workspace||!project||!same(path.resolve(cwd,project),p.workspace))return "Madde 3: işlem bu görevin gerçek çalışma klasörüne ait değil.";
+  const invalid=phases.invariant(active);
+  if(invalid)return invalid;
+  if(run.operation==="status")return null;
+  let op=run.operation,request=null;
+  if(["part","execute"].includes(op)){
+    const file=inside(p.workspace,option(run.args,"--request"));
+    if(!file)return "Madde 3: üretim girdisi görev klasörü içinde bulunamadı.";
+    try{request=JSON.parse(fs.readFileSync(file,"utf8"));op=request.operation}catch{return "Madde 3: üretim girdisi okunamadı."}
+    if(typeof op!=="string")return "Madde 4: kayıtlı işlem türü gerekli.";
+  }
+  if(p.kind==="script"&&op!=="creative")return "Madde 3: yalnız metin görevi; medya ve video işlemleri kapalı.";
+  if(p.kind==="script"&&op==="creative"&&request?.phase!==undefined&&request.phase!=="script")return "Madde 3: yalnız metin iş parçası yetkili.";
+  if(p.kind==="audio"&&op!=="voice")return "Madde 3: yalnız seçilmiş metnin seslendirilmesi yetkili.";
+  if(p.kind==="audio"&&op==="voice"){
+    const source=request?request.source:option(run.args,"--source");
+    if(source!=="script/narration.txt")return "Madde 3: seçilmiş mevcut metin dışında ses üretme.";
+    if(request?.music||option(run.args,"--music"))return "Madde 3: yalnız seslendirme; ek müzik yetkisi yok.";
+  }
+  if(op==="voice"&&p.gemini&&!p.voiceApprovalIssued&&!p.preflight?.gemini_cost_approved)return "Madde 5: bu göreve ait doğrulanmış ses maliyeti yetkisi yok; ücretsiz/onaylı mevcut yolu kullan.";
+  return null;
+}
+module.exports={check,tokens,runner};

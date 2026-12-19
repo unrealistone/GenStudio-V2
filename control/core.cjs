@@ -32,7 +32,10 @@ function evaluate(event, state, policy, platform, options={}) {
   }
   const task=authorizeEvent(event,state,policy,platform,options.now);
   if(!task.checkTool)return options.runtime&&task.allow?{...task,state:approvals.onPrompt(state,task.state,event)}:task;
-  if(options.runtime){const problem=production.preTool(task.state.active,event,policy);if(problem)return {allow:false,state:task.state,reason:problem};}
+  if(options.runtime){
+    const problem=require("./pre-operation.cjs").check(task.state.active,event,policy,platform,options)||production.preTool(task.state.active,event,policy);
+    if(problem)return {allow:false,state:task.state,reason:problem};
+  }
   const effect=evaluateTool(event,task.state,policy,platform,options);
   if(effect.allow||effect.ask!==true)return effect;
   if(options.runtime){
