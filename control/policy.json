@@ -41,7 +41,8 @@
       "SearchSkills",
       "SearchPlugins",
       "list_resources",
-      "read_resource"
+      "read_resource",
+      "mcp__Modal__modal_environment_info"
     ],
     "web": [
       "WebSearch",
@@ -53,7 +54,10 @@
       "mcp__Claude_Browser__navigate",
       "mcp__Claude_Browser__get_page_text",
       "mcp__Claude_Browser__read_page",
-      "mcp__Claude_Browser__find"
+      "mcp__Claude_Browser__find",
+      "mcp__Modal__modal_docs_fetch",
+      "mcp__Modal__modal_docs_list",
+      "mcp__Modal__modal_docs_search"
     ],
     "work": [
       "Bash",
@@ -97,7 +101,9 @@
       "mcp__ccd_turn__wrap_up",
       "mcp__ccd_session__mark_chapter",
       "SendUserFile",
-      "generate_image"
+      "generate_image",
+      "mcp__Modal__modal_exec_python",
+      "mcp__Modal__modal_exec_bash"
     ],
     "delegate": [
       "Agent",

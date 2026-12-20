@@ -51,6 +51,10 @@ async function main(){
   assert.match(call(bridge('fetch --url https://x.example/a.wav --dest /tmp/elsewhere'),vid),/Madde 9/);
   assert.match(call(bridge('put --project /tmp/other'),vid),/Madde 9/);
   assert.match(call("python tools/other.py guide",vid),/Madde 9/);
+  // Modal MCP tools carry the bridge snippets; they must be known tools, not "tanımsız üretim aracı".
+  const mcp=(tool_name,tool_input)=>pre.check(vid,{hook_event_name:"PreToolUse",tool_name,tool_input,cwd:root},policy,"claude",options);
+  for(const t of ["mcp__Modal__modal_exec_python","mcp__Modal__modal_exec_bash","mcp__Modal__modal_environment_info"])assert.equal(mcp(t,{}),null,t);
+  assert.match(mcp("mcp__Unknown__do_it",{})||"",/Madde 10/);
   assert(phase.protectedRelative(job,"job.json"));
   assert(phase.protectedRelative(job,"plan.json"));
   assert(phase.protectedRelative(job,"cost_ledger.jsonl"));
