@@ -62,7 +62,7 @@ function build({ root, active, jobPrompt, brainRoot }) {
   out.push("# GenStudio görevi (-go)");
   out.push("İş: " + one(active.text, 300));
   out.push("Çalışma biçimi: İşi şimdi baştan sona yap. Kullanıcıya soru, onay veya ara durum sorma. Bir yol çalışmazsa aşağıdaki diğer adayla veya başka bir yöntemle devam et; bağımsız parçaları bekletme. Her parçada o parçanın skill'ini en baştan uygula (sonradan düzeltme turu yok). Teslim gerçek çıktıdır. Yanıtların kısa ve sade olsun.");
-  out.push("Sistem şunları işlem anında zorlar: bir skill'e ait aracı (ve metin/altyazı çıktısını) o skill'in SKILL.md'sini okumadan çalıştıramazsın; az önce başarısız olan çağrıyı aynen tekrarlayamazsın; haber metni claims.json'daki kaynaklar gerçekten açılmadan üretilmez; kural/denetim dosyaları -repo olmadan, sistem kayıtları hiç değişmez.");
+  out.push("Sistem şunları işlem anında zorlar: bir skill'e ait aracı (ve metin/altyazı çıktısını) o skill'in SKILL.md'sini okumadan çalıştıramazsın; az önce başarısız olan çağrıyı aynen tekrarlayamazsın; haber metni claims.json'daki kaynaklar gerçekten açılmadan üretilmez; kural/denetim dosyaları -repo olmadan, sistem kayıtları hiç değişmez. Bir skill adımının ölçülebilir kontrolü geçmezse sonraki aşama kapanır; düzeltip aynı adımı yeniden çalıştır.");
   if (active.learn) out.push("-learn: yalnız inceleme ve taslak hazırla; kalıcı bilgi veya yetenek değişikliği yapma (knowledge/LEARNING.md).");
   if (jobPrompt) out.push("\n## İş kaydı\n" + one(jobPrompt, 1400));
 

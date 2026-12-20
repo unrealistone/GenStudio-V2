@@ -55,7 +55,7 @@
               "${CLAUDE_PROJECT_DIR}/control/hook.cjs",
               "claude"
             ],
-            "timeout": 10
+            "timeout": 180
           }
         ]
       }

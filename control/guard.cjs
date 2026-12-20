@@ -184,7 +184,27 @@ function decide({ name, input = {}, root, cwd, active, repoGranted, userText = "
     return need.what + " için önce " + need.skills.map(skillPath).join(" veya ") + " dosyasını oku ve kurallarını bu adıma uygula; sonra aynı çağrıyı yap.";
   // madde 6
   if (newsScriptCall(name, input, active, cwd)) { const p = claimsProblem(active, seen); if (p) return p; }
+  // madde 7: a stage whose skill check failed is not handed to the next stage until it passes
+  if (seen.unmet?.size) { const p = nextStageBlocked(root, name, input, cwd, [...seen.unmet.values()]); if (p) return p; }
   return null;
+}
+
+function nextStageBlocked(root, name, input, cwd, unmet) {
+  const c = cmdOf(input), skills = new Set(unmet.map(u => u.skill)), outs = new Set(unmet.map(u => u.out));
+  const intoExports = p => /[\\/]exports[\\/]/.test(absOf(cwd, p)) && !outs.has(absOf(cwd, p));
+  let next = name === "SendUserFile";
+  if (WRITES.has(name)) next = writeTargets(name, input).some(intoExports);
+  if (SHELLS.has(name) && !/(?:asset_gate|subtitle_check|script_check|cad_verify)\.py/.test(c)) {
+    if (/production_run\.py["']?\s+(?:voice|assemble|finish)\b|modal_bridge\.py["']?\s+put\b|\brclone\s+(?:copy|copyto|sync|move)\b/.test(c)) next = true;
+    for (const tok of shellTokens(c)) {
+      const owner = skillMap(root).get(path.basename(tok));
+      if (owner && ![...owner].some(s => skills.has(s))) next = true;
+      if (/[\\/]exports[\\/][^\s]+\.(?:mp4|mov|webm)$/.test(tok) && intoExports(tok)) next = true;
+    }
+  }
+  if (!next) return null;
+  const u = unmet[0];
+  return u.skill + " kontrolü geçmedi (" + u.rule + "): " + (u.msg || "ayrıntı yok") + ". Bir sonraki aşama bu düzelene kadar kapalı; düzeltme ve aynı adımı yeniden çalıştırma açık. Kontrol: " + u.run;
 }
 
 function check(args) {

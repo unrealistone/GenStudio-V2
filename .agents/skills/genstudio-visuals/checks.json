@@ -1,0 +1,10 @@
+[
+  {
+    "id": "assets",
+    "after": {
+      "cmd": "(?:media_fetch|image_cloud|chroma_key|depth_map|footage_fetch)\\.py"
+    },
+    "run": "python tools/asset_gate.py {out}",
+    "rule": "görsel varlıklar çözünürlük ve bütünlük kapısından geçmeli"
+  }
+]

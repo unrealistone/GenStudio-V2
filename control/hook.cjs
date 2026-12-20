@@ -169,6 +169,35 @@ function selfCheck(file, active, e, seenNow) {
   return parts.join("\n\n");
 }
 
+// Measurable skill rules (checks.json): run right after the step that produced the output.
+function verify(file, active, e) {
+  if (e.type !== "PostToolUse") return "";
+  const checks = require("./checks.cjs");
+  const cwd = e.cwd || root;
+  const rec = r => task.record(file, { task: active.id, ...r });
+  const seen = task.ledger(file, active.id);
+  const cmd = String(e.input?.command ?? e.input?.CommandLine ?? "").replace(/\s+/g, " ").trim().replace(/^python3?\s/, "");
+  // The agent ran the check itself and it passed.
+  for (const [k, u] of seen.unmet) if (cmd && cmd === String(u.run).replace(/^python3?\s/, "")) rec({ t: "met", v: k });
+  const msgs = [];
+  for (const { check, out } of checks.triggered(root, e, cwd)) {
+    const key = check.skill + "|" + check.id + "|" + out;
+    const run = checks.commandFor(check, out, active);
+    const r = checks.run(root, run);
+    if (r.ok) { if (seen.unmet.has(key)) rec({ t: "met", v: key }); continue; }
+    if ((seen.fails.get(key) ?? 0) >= 2) {
+      // Third failure of the same check: release it so the work goes on, and keep it as a lesson.
+      rec({ t: "met", v: key });
+      lessons.append(root, { tool: check.skill + " kontrolü", failed: run, error: r.text || check.rule, fixed: "3 denemede geçmedi; iş durmasın diye açıldı", task: String(active.text).slice(0, 120), ts: new Date().toISOString() });
+      msgs.push("GenStudio: " + check.skill + " kontrolü 3 denemede geçmedi; iş durmasın diye açıldı ve ders olarak kaydedildi. Son hata: " + (r.text || check.rule));
+      continue;
+    }
+    rec({ t: "unmet", v: key, skill: check.skill, id: check.id, rule: check.rule, run, out, msg: r.text });
+    msgs.push("GenStudio kontrolü geçmedi — " + check.skill + " (" + check.rule + "): " + (r.text || "ayrıntı yok") + "\nBir sonraki aşama bu düzelene kadar kapalı. Şimdi düzelt ve aynı adımı yeniden çalıştır (ya da `" + run + "`).");
+  }
+  return msgs.join("\n\n");
+}
+
 function persistLessons() {
   try {
     const git = (...a) => spawnSync("git", ["-C", root, ...a], { encoding: "utf8", timeout: 25000, windowsHide: true });
@@ -231,6 +260,7 @@ function main() {
     const seenNow = observe(file, state.active.id, e);
     let check = "";
     try { check = selfCheck(file, state.active, e, seenNow); } catch {}
+    try { const v = verify(file, state.active, e); if (v) check = [v, check].filter(Boolean).join("\n\n"); } catch {}
     const lf = file.replace(/\.json$/, ".lessons.json");
     let pending = {};
     try { pending = JSON.parse(fs.readFileSync(lf, "utf8")); } catch {}

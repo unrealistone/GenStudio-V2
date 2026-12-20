@@ -1,0 +1,11 @@
+[
+  {
+    "id": "script-text",
+    "after": {
+      "write": "(?:01_story_radio\\.json|[\\\\/]script[\\\\/][^\\\\/]+\\.(?:md|txt))$"
+    },
+    "skip": "(?:material\\.md|sources?\\.md)$",
+    "run": "python tools/script_check.py {out}",
+    "rule": "metin genstudio-script mekanik kontrolünden (yapay kalıplar, nefes, kaynakta olmayan sayı) geçmeli"
+  }
+]

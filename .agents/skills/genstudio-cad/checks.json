@@ -1,0 +1,11 @@
+[
+  {
+    "id": "step-model",
+    "after": {
+      "write": "\\.step$",
+      "cmd": "\\.step\\b"
+    },
+    "run": "python tools/cad_verify.py --step {out} --out-dir {dir}/verify --no-render",
+    "rule": "STEP modeli geçerli B-Rep ve ölçü toleransı kontrolünden geçmeli"
+  }
+]

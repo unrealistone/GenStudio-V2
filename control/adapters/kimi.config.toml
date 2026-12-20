@@ -19,7 +19,7 @@ timeout = 10
 [[hooks]]
 event = "PostToolUse"
 command = "node \"<GENSTUDIO_PATH>/control/hook.cjs\" kimi"
-timeout = 10
+timeout = 180
 
 [[hooks]]
 event = "PostToolUseFailure"

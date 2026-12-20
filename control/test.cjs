@@ -232,6 +232,32 @@ try {
       assert.match(fs.readFileSync(path.join(root, ".agents/skills", f, "SKILL.md"), "utf8"), /## Uygulama kontrolü\n/, f);
   });
 
+  test("measurable skill rules: checked right after the step, next stage closed until fixed, never frozen", () => {
+    const s = claude("checks");
+    s.prompt("Bu sese altyazı hazırla ve videoya göm -go");
+    s.post("Read", { file_path: path.join(root, ".agents/skills/genstudio-subtitles/SKILL.md") });
+    const dir = fs.mkdtempSync(path.join(home, "ws-"));
+    const ass = path.join(dir, "k.ass");
+    const good = "[Script Info]\nPlayResX: 1080\nPlayResY: 1920\n[V4+ Styles]\nStyle: Default,Inter,64,&H00FFFFFF,&H00FFFFFF,&H00000000,&H00000000,1,0,0,0,100,100,0,0,1,3,2,2,90,90,470,1\n[Events]\nDialogue: 0,0:00:00.00,0:00:01.00,Default,,0,0,0,,Merhaba dünya\n";
+    fs.writeFileSync(ass, good.replace("Merhaba dünya", "Merhaba dÃ¼nya"));
+    const step = "python engine/subtitle-kit/make_ass.py w.json " + ass + " --aspect 9:16";
+    const fail = ctx(s.post("Bash", { command: step }));
+    assert.match(fail, /kontrolü geçmedi — genstudio-subtitles/);
+    assert.match(fail, /mojibake/);
+    const next = s.tool("Bash", { command: "python tools/production_run.py finish --project " + dir + " --video exports/final.mp4" });
+    assert(denied(next) && /genstudio-subtitles kontrolü geçmedi/.test(next.stderr), "next stage closed");
+    assert(ok(s.tool("Bash", { command: step })), "fixing step stays open");
+    assert(ok(s.tool("Write", { file_path: ass, content: good })), "editing stays open");
+    fs.writeFileSync(ass, good);
+    assert.equal(ctx(s.post("Bash", { command: step })), "", "passes quietly");
+    assert(ok(s.tool("Bash", { command: "python tools/production_run.py finish --project " + dir + " --video exports/final.mp4" })), "open again");
+    // a check that keeps failing is released on the third failure
+    fs.writeFileSync(ass, "bozuk");
+    for (let i = 0; i < 2; i++) assert.match(ctx(s.post("Bash", { command: step })), /kontrolü geçmedi/);
+    assert.match(ctx(s.post("Bash", { command: step })), /3 denemede geçmedi; iş durmasın diye açıldı/);
+    assert(ok(s.tool("Bash", { command: "python tools/production_run.py finish --project " + dir + " --video exports/final.mp4" })));
+  });
+
   test("antigravity gets the self-check at its next model call", () => {
     const ag = (hookEventName, extra = {}) => run("antigravity", { conversationId: "agsc", hookEventName, cwd: root, ...extra });
     ag("PreInvocation", { lastUserInput: "Ses miksajını yap -go", invocationNum: 0 });

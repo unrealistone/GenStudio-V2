@@ -1,0 +1,11 @@
+[
+  {
+    "id": "subtitle-file",
+    "after": {
+      "cmd": "make_ass\\.py",
+      "write": "\\.(?:ass|srt)$"
+    },
+    "run": "python tools/subtitle_check.py {out} {aspect}",
+    "rule": "altyazı dosyası Türkçe karakter, en-boy oranı ve dikey güvenli alan kurallarına uymalı"
+  }
+]

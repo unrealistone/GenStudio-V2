@@ -1,0 +1,10 @@
+[
+  {
+    "id": "audio-master",
+    "after": {
+      "cmd": "(?:audio_master|voice_pipeline)\\.py"
+    },
+    "run": "python tools/asset_gate.py {out} --strict-sr",
+    "rule": "ses çıktısı 48 kHz, sağlıklı seviye ve bütünlük kapısından geçmeli"
+  }
+]

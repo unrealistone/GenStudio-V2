@@ -197,7 +197,16 @@ def find_project(path: str) -> str | None:
 
 def read(path: str) -> str:
     with open(path, "r", encoding="utf-8-sig") as f:
-        return f.read()
+        text = f.read()
+    # 01_story_radio.json: check the spoken text itself, not the JSON wrapper.
+    if path.lower().endswith(".json"):
+        try:
+            data = json.loads(text)
+            if isinstance(data, dict) and isinstance(data.get("radio_cut_text"), str):
+                return data["radio_cut_text"]
+        except ValueError:
+            pass
+    return text
 
 
 def write_json(path: str, data: dict) -> None:

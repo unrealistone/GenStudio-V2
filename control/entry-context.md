@@ -11,5 +11,6 @@
 - `-learn`: inceleme ve taslak; kalıcı bilgi veya yetenek değişikliği yalnız kullanıcının açık isteğiyle (`knowledge/LEARNING.md`).
 - Alt ajana iş verirken görevi, kapsamı ve RULES.md'nin bağlayıcı olduğunu aktar.
 - Bir skill'i okuduğun an ve o skill'in aracını çalıştırdığın ya da çıktısını yazdığın an, sistem skill'in "Uygulama kontrolü" listesini ve o parçanın diğer hazır adaylarını önüne koyar. Listeyi o anda kendine sor; "hayır" dediğin maddeyi devam etmeden düzelt, daha uygun aday varsa ona geç.
+- Ölçülebilen skill kuralları zorunludur: skill'in `checks.json`'undaki kontrol, o adımın çıktısı oluştuğu an sistemce çalıştırılır. Geçmezse bir sonraki aşama (başka skill'in aracı, `exports/`'a yazma, `voice`/`assemble`/`finish`, teslim) kapanır; düzeltme ve aynı adımı yeniden çalıştırma açıktır. Aynı kontrol üç kez geçmezse iş durmasın diye açılır ve ders olarak kaydedilir.
 - Hata alıp başka yoldan çözdüğün adımlar sistemce ders olarak kaydedilir (`knowledge/lessons.jsonl`) ve sonraki işlerin özetine girer.
 - Teslim gerçek çıktıdır. Yanıtların kısa ve sade olsun.

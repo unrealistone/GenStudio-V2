@@ -1,0 +1,10 @@
+[
+  {
+    "id": "rendered-video",
+    "after": {
+      "cmd": "(?:render_webgl|render_webcodecs|hyperframes\\s+render|remotion\\s+render|ffmpeg\\b[^\\n]*exports[\\\\/][^\\s\"']+\\.mp4)"
+    },
+    "run": "python tools/asset_gate.py {out} {aspect}",
+    "rule": "render edilen video çözünürlük ve bütünlük kapısından geçmeli"
+  }
+]
