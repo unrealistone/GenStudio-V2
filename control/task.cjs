@@ -52,6 +52,8 @@ function onPrompt(state, text, describe) {
   if (c.repo) next.repo = true;
   if (c.stop) return { state: { ...next, active: null, pending: [] }, started: false, continued: false };
   if (!c.go) {
+    // The -go work turn ended (agent stopped): a message without -go is conversation only (madde 1).
+    if (next.active && next.active.closed) return { state: next, started: false, continued: false };
     if (next.active) return { state: next, started: false, continued: true };
     next.pending = [...(next.pending ?? []), body(text)].filter(Boolean).slice(-3);
     return { state: next, started: false, continued: false };
@@ -61,7 +63,7 @@ function onPrompt(state, text, describe) {
   const spec = request ? describe(request) : null;
   // "devam -go", "metni düzelt -go" ... on a running job keep the same job and its workspace.
   if (next.active && !spec) {
-    next.active = { ...next.active, refinements: [...(next.active.refinements ?? []), request].slice(-10), learn: next.active.learn || c.learn };
+    next.active = { ...next.active, closed: false, refinements: [...(next.active.refinements ?? []), request].slice(-10), learn: next.active.learn || c.learn };
     return { state: { ...next, pending: [] }, started: false, continued: true };
   }
   if (!request) return { state: next, started: false, continued: false };

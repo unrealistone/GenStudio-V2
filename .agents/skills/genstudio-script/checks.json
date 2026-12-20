@@ -7,5 +7,30 @@
     "skip": "(?:material\\.md|sources?\\.md)$",
     "run": "python tools/script_check.py {out}",
     "rule": "metin genstudio-script mekanik kontrolünden (yapay kalıplar, nefes, kaynakta olmayan sayı) geçmeli"
+  },
+  {
+    "id": "read-before-writing",
+    "before": {
+      "script": true
+    },
+    "requires": [
+      {
+        "read": "brands[\\\\/][^\\\\/]+[\\\\/]anlatim-ornekleri\\.md$",
+        "say": "Metni yazmadan önce brands/<marka>/anlatim-ornekleri.md dosyasını baştan sona oku (Çıta bölümü dahil)"
+      },
+      {
+        "read": "genstudio-script[\\\\/]references[\\\\/]turkce-cumle-kurulusu\\.md$",
+        "say": "Metni yazmadan önce .agents/skills/genstudio-script/references/turkce-cumle-kurulusu.md dosyasının tamamını oku; çeviri Türkçesini bu dosya kırar"
+      },
+      {
+        "read": "genstudio-script[\\\\/]references[\\\\/]anlatim-ve-izleyici-tutma\\.md$",
+        "say": "Metni yazmadan önce .agents/skills/genstudio-script/references/anlatim-ve-izleyici-tutma.md dosyasının tamamını oku"
+      },
+      {
+        "read": "genstudio-script[\\\\/]references[\\\\/]kullanici-itirazlari\\.md$",
+        "say": "Metni yazmadan önce .agents/skills/genstudio-script/references/kullanici-itirazlari.md dosyasını oku; kullanıcının daha önce neye itiraz ettiği orada"
+      }
+    ],
+    "rule": "seslendirme metni skill'in okunacaklar listesi tamamen okunmadan yazılmaz"
   }
 ]

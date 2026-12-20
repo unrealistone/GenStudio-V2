@@ -105,8 +105,17 @@ function observe(file, id, e) {
   rec("ok", key);
   const input = e.input ?? {}, cmd = String(input.command ?? input.CommandLine ?? "");
   if (guard.SHELLS.has(e.tool) && cmd) rec("ran", cmd.slice(0, 500));
-  if (/^mcp__Modal__modal_exec_(?:python|bash)$/.test(e.tool) && /brain_search|drive_cat[^\n]*AI Brain|AI Brain[^\n]*drive_cat/.test(String(input.code ?? input.command ?? ""))) rec("ran", "brain_search");
-  if (guard.READ_ONLY.has(e.tool) || e.tool === "Skill") for (const p of [input.file_path, input.path, input.Path, input.AbsolutePath]) if (typeof p === "string") rec("read", p);
+  if (/^mcp__Modal__modal_exec_(?:python|bash)$/.test(e.tool)) {
+    const code = String(input.code ?? input.command ?? "");
+    if (/brain_search/.test(code)) rec("ran", "brain_search");
+    // Notes read through the bridge (drive_cat) count as read.
+    if (/drive_cat/.test(code)) for (const m of code.matchAll(/["']((?:Obsidian\/AI Brain|GenStudio)\/[^"']+\.(?:md|txt|json))["']/g)) rec("read", m[1]);
+  }
+  // Only a whole read counts as read (a few first lines is not reading the file).
+  const partial = (Number(input.limit) > 0 && Number(input.limit) < 1500) || Number(input.offset) > 1 || (Number(input.EndLine) > 0 && Number(input.EndLine) < 1500);
+  if ((guard.READ_ONLY.has(e.tool) || e.tool === "Skill") && !partial) for (const p of [input.file_path, input.path, input.Path, input.AbsolutePath]) if (typeof p === "string") rec("read", p);
+  if (guard.SHELLS.has(e.tool) && /^\s*(?:cat|type|Get-Content)\s/.test(cmd) && !/\|\s*(?:head|tail|sed|grep)/.test(cmd))
+    for (const m of cmd.matchAll(/"([^"]+)"|'([^']+)'|(\S+)/g)) { const t = m[1] ?? m[2] ?? m[3]; if (/\.(?:md|txt|json)$/i.test(t)) rec("read", t); }
   const skillOf = p => /(?:^|[\\/])skills[\\/]([A-Za-z0-9_.-]+)[\\/]SKILL\.md$/.exec(String(p ?? ""))?.[1];
   for (const p of [input.file_path, input.path, input.Path, input.AbsolutePath]) { const s = skillOf(p); if (s) read.push(s); }
   if (e.tool === "Skill" && typeof input.skill === "string") read.push(input.skill.split(":").pop());
@@ -183,7 +192,7 @@ function verify(file, active, e) {
   // The agent ran the check itself and it passed.
   for (const [k, u] of seen.unmet) if (cmd && cmd === String(u.run).replace(/^python3?\s/, "")) rec({ t: "met", v: k });
   const msgs = [];
-  for (const { check, out } of checks.triggered(root, e, cwd)) {
+  for (const { check, out } of checks.triggered(root, e, cwd, active)) {
     const key = check.skill + "|" + check.id + "|" + out;
     const run = checks.commandFor(check, out, active);
     const r = checks.run(root, run);
@@ -237,7 +246,8 @@ function main() {
       return context("UserPromptSubmit", brief);
     }
     task.save(file, state);
-    if (r.continued) return context("UserPromptSubmit", "GenStudio: süren görev — " + String(state.active.text).slice(0, 120) + ". Bu mesaj onun devamıysa işi sürdür; yeni bir işse yalnız konuş ve -go bekle.");
+    if (r.continued) return context("UserPromptSubmit", "GenStudio: görev sürüyor — " + String(state.active.text).slice(0, 120) + ". Bu mesaj onun devamıysa işi sürdür; yeni bir işse yalnız konuş ve -go bekle.");
+    if (state.active?.closed) return context("UserPromptSubmit", "GenStudio: önceki -go işi teslim edildi ve kapandı. Bu mesajda -go yok: yalnız konuş, araç çalıştırma. Düzeltme veya yeni iş için kullanıcı -go demeli.");
     return context("UserPromptSubmit", "GenStudio: bu mesajda -go yok. Yalnız konuş ve işi netleştir; araç çalıştırma.");
   }
 
@@ -251,7 +261,7 @@ function main() {
     const userText = state.active ? [state.active.text, ...(state.active.refinements ?? [])].join("\n") : "";
     const reason = guard.check({ name: e.tool, input: e.input, root, cwd: e.cwd || root, active: state.active, repoGranted: state.repo === true, userText, seen });
     if (reason) {
-      if (state.active) task.record(file, { task: state.active.id, t: "deny", v: guard.callKey(e.tool, e.input) });
+      if (state.active) task.record(file, { task: state.active.id, t: "deny", v: guard.denyKey(e.tool, e.input, reason) });
       return deny(reason);
     }
     if (platform === "antigravity" && e.tool === "invoke_subagent" && state.active) handOver(e.input, state.active);
@@ -283,7 +293,12 @@ function main() {
     return context("UserPromptSubmit", msg);
   }
 
-  if (e.type === "Stop") { persistLessons(); return out({}); }
+  if (e.type === "Stop") {
+    // The authorized work turn is over; the job stays known so "düzelt -go" continues it.
+    if (state.active && !raw.agent_id && raw.stop_hook_active !== true) task.save(file, { ...state, active: { ...state.active, closed: true } });
+    persistLessons();
+    return out({});
+  }
   return out({});
 }
 

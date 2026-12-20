@@ -14,5 +14,50 @@
       }
     ],
     "rule": "video üretimi tür rotası çıkarılmadan başlamaz"
+  },
+  {
+    "id": "parts-before-delivery",
+    "jobs": [
+      "video"
+    ],
+    "before": {
+      "cmd": "production_run\\.py[\"']?\\s+(?:assemble|finish)\\b|exports[\\\\/]final[^\\s\"']*\\.mp4"
+    },
+    "requires": [
+      {
+        "ran": "audio_master\\.py[^\\n]*(?:--music|--sfx-plan)",
+        "say": "Final sesi tools/audio_master.py ile müzik (--music) ve ses efekti planıyla (--sfx-plan) miksle; düz seslendirme teslim edilmez (genstudio-audio-edit)"
+      },
+      {
+        "ran": "make_ass\\.py",
+        "say": "Altyazıyı engine/subtitle-kit/make_ass.py ile kelime zamanlı kinetik olarak üret (genstudio-subtitles)"
+      },
+      {
+        "ran": "render_webgl|render_webcodecs|hyperframes\\s+render|remotion\\s+render|\\bmanim\\b|motion_check\\.py",
+        "say": "Anlatıma bağlı motion graphics ve kinetik tipografi sahnesini kurulu bir motorla üret (HyperFrames + engine/motion-kit, render_webgl, Remotion, Manim); yalnız FFmpeg/Pillow ile sabit yerleşim yetmez (genstudio-motion-craft, genstudio-visuals)"
+      }
+    ],
+    "rule": "video teslimi ses miksi, kinetik altyazı ve motion parçaları gerçekten üretilmeden yapılmaz"
+  },
+  {
+    "id": "real-footage",
+    "jobs": [
+      "video"
+    ],
+    "genresExcept": [
+      "motion-showreel",
+      "tutorial-screen",
+      "talking-head-broll"
+    ],
+    "before": {
+      "cmd": "production_run\\.py[\"']?\\s+(?:assemble|finish)\\b|exports[\\\\/]final[^\\s\"']*\\.mp4"
+    },
+    "requires": [
+      {
+        "ran": "footage_fetch\\.py|media_fetch\\.py|yt-dlp|\\b(?:curl|wget)\\b[^\\n]*\\.(?:mp4|webm|mov|m3u8|jpe?g|png|webp)",
+        "say": "Konunun gerçek görüntüsünü getir ve kullan (resmi örnek klipler, ürün/olay görüntüsü): tools/footage_fetch.py, tools/media_fetch.py veya kaynağın kendi örnek dosyası (genstudio-footage, genstudio-visuals)"
+      }
+    ],
+    "rule": "gerçek bir konuyu anlatan video, konunun gerçek görüntüsü olmadan teslim edilmez"
   }
 ]

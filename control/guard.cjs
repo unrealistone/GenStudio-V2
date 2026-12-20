@@ -27,7 +27,12 @@ const READ_ONLY = new Set([
 const WRITES = new Set(["Write", "Edit", "MultiEdit", "NotebookEdit", "apply_patch", "write_file", "edit_file", "WriteFile",
   "StrReplaceFile", "write_to_file", "replace_file_content", "multi_replace_file_content"]);
 const SHELLS = new Set(["Bash", "PowerShell", "exec_command", "shell_command", "run_command", "Shell"]);
-const PROTECTED = ["RULES.md", "CLAUDE.md", "AGENTS.md", "control", ".claude", ".codex", ".agents/hooks.json", ".git"];
+const PROTECTED = ["RULES.md", "CLAUDE.md", "AGENTS.md", "control", ".claude", ".codex", ".agents", ".git", "brands", "modal_app",
+  // the executor and every checker: an agent must not loosen the test its own output has to pass
+  ...["production_run.py", "production_gate.py", "voice_integrity.py", "voice_pipeline.py", "script_check.py", "asset_gate.py",
+    "subtitle_check.py", "motion_check.py", "speech_gap_check.py", "critic_pack.py", "cut_boundary_check.py", "cad_verify.py",
+    "capabilities.cjs", "plan_parts.cjs", "brain_path.py", "modal_bridge.py", "modal_job.py", "creative_work.py", "work_units.py",
+    "production_inputs.py", "input_contract.py", "learning.cjs", "route_project.py"].map(f => "tools/" + f)];
 const WRITE_OPS = /(?:(?:^|[^0-9&<])>>?(?!&)|\btee\b|\brm\b|\bmv\b|\bcp\b|\bsed\s+-i|\bperl\s+-[a-z]*i|\btruncate\b|\bdd\b|\bln\b|\binstall\b|\bchmod\b|\bSet-Content\b|\bAdd-Content\b|\bOut-File\b|\bRemove-Item\b|\bMove-Item\b|\bCopy-Item\b|\bNew-Item\b|\bgit\s+(?:checkout|restore|rm|mv)\b)/i;
 // Executor and environment helpers are not part of any one skill.
 const FREE_TOOLS = new Set(["production_run.py", "capabilities.cjs", "plan_parts.cjs", "check_env.py", "setup_env.py", "env_loader.py",
@@ -53,6 +58,27 @@ function writeTargets(name, input) {
   return [input.file_path, input.path, input.Path, input.TargetFile, input.notebook_path, input.AbsolutePath].filter(v => typeof v === "string");
 }
 const shellTokens = c => c.split(/[\s;&|<>()"'`=]+/).filter(Boolean);
+// The paths a shell command writes to (redirections and the target arguments of file-changing commands).
+// Running a protected tool is not writing it; only these targets count.
+function shellWriteTargets(c) {
+  const out = [];
+  for (const m of c.matchAll(/(?:^|[^0-9&<>])>>?\s*["']?([^\s;&|"'<>]+)/g)) out.push(m[1]);
+  for (const seg of c.split(/&&|\|\||[;|\n]/)) {
+    const toks = [...seg.matchAll(/"([^"]*)"|'([^']*)'|(\S+)/g)].map(m => m[1] ?? m[2] ?? m[3]).filter(t => !/^[A-Z_]+=/.test(t));
+    while (toks[0] === "sudo" || toks[0] === "env") toks.shift();
+    const [cmd, ...args] = toks, files = args.filter(a => !a.startsWith("-"));
+    if (!cmd) continue;
+    const name = cmd.split(/[\\/]/).pop();
+    if (/^(?:rm|rmdir|unlink|truncate|chmod|chown|touch)$/.test(name)) out.push(...files);
+    else if (/^(?:mv|cp|install|ln|rsync)$/.test(name) && files.length) out.push(files[files.length - 1], ...(name === "mv" ? files.slice(0, -1) : []));
+    else if (name === "tee") out.push(...files);
+    else if (/^(?:sed|perl)$/.test(name) && args.some(a => /^-[a-zA-Z]*i/.test(a)) && files.length) out.push(files[files.length - 1]);
+    else if (name === "dd") { for (const a of args) if (a.startsWith("of=")) out.push(a.slice(3)); }
+    else if (name === "git" && /^(?:checkout|restore|rm|mv|apply)$/.test(args[0] ?? "")) out.push(...files.slice(1));
+    else if (/^(?:Set-Content|Add-Content|Out-File|Remove-Item|Move-Item|Copy-Item|New-Item)$/i.test(name)) out.push(...files);
+  }
+  return out;
+}
 
 // tool basename -> skills whose own text tells the agent to run it (built from the skills themselves)
 let toolSkills = null;
@@ -148,20 +174,21 @@ function recordTarget(root, cwd, p, active) {
 
 // Returns null (allow) or a reason. `seen` is the hook's own ledger for this task.
 function decide({ name, input = {}, root, cwd, active, repoGranted, userText = "", seen }) {
-  if (!active) return READ_ONLY.has(name) ? null : "GO yok: kullanıcı -go demeden yalnız konuş ve işi netleştir; araç çalıştırma.";
+  if (!active || active.closed) return READ_ONLY.has(name) ? null : "GO yok: kullanıcı -go demeden yalnız konuş ve işi netleştir; araç çalıştırma.";
   const c = cmdOf(input);
   const writes = WRITES.has(name) ? writeTargets(name, input) : [];
-  const shellWrite = SHELLS.has(name) && WRITE_OPS.test(c);
+  const shellTargets = SHELLS.has(name) ? shellWriteTargets(c) : [];
+  const shellWrite = shellTargets.length > 0;
 
   if (SHELLS.has(name)) { const d = shellDanger(c, root, cwd); if (d) return d; }
   // madde 1: rule/control files
   if (!repoGranted) {
-    for (const t of writes) { const rel = relInRoot(root, cwd, t); if (isProtected(rel)) return "Kural/denetim dosyası (" + rel + ") yalnız kullanıcının -repo komutuyla değişir; bu dosyaya dokunmadan devam et."; }
-    if (shellWrite) for (const t of shellTokens(c)) { const rel = relInRoot(root, cwd, t); if (rel && rel !== ".git" && isProtected(rel)) return "Kural/denetim dosyası (" + rel + ") yalnız kullanıcının -repo komutuyla değişir; bu dosyaya dokunmadan devam et."; }
+    for (const t of writes) { const rel = relInRoot(root, cwd, t); if (isProtected(rel)) return "Kural/denetim dosyası (" + rel + ") yalnız kullanıcının -repo komutuyla değişir; bu dosyaya dokunmadan devam et. Bir kontrol takılıyorsa kontrolü değil çıktıyı düzelt."; }
+    if (shellWrite) for (const t of shellTargets) { const rel = relInRoot(root, cwd, t); if (rel && rel !== ".git" && isProtected(rel)) return "Kural/denetim dosyası (" + rel + ") yalnız kullanıcının -repo komutuyla değişir; bu dosyaya dokunmadan devam et."; }
   }
   // madde 9: records the system keeps
   for (const t of writes) if (recordTarget(root, cwd, t, active)) return "Bu dosya sistemin görev/yetki kaydıdır (" + path.basename(t) + "); ajan yazmaz. İşe devam et.";
-  if (shellWrite) for (const t of shellTokens(c)) if (/[\\/]/.test(t) && recordTarget(root, cwd, t, active)) return "Bu dosya sistemin görev/yetki kaydıdır; ajan yazmaz. İşe devam et.";
+  if (shellWrite) for (const t of shellTargets) if (recordTarget(root, cwd, t, active)) return "Bu dosya sistemin görev/yetki kaydıdır; ajan yazmaz. İşe devam et.";
   // madde 2
   if (/^mcp__.+__send_message$/.test(name)) {
     const target = String(input.session_id ?? input.to ?? input.session_name ?? input.target ?? "");
@@ -173,18 +200,29 @@ function decide({ name, input = {}, root, cwd, active, repoGranted, userText = "
   // madde 8
   if (active.brainRoot && !active.brainWrite) {
     const brain = path.resolve(active.brainRoot) + path.sep;
-    if (writes.some(t => absOf(cwd, t).startsWith(brain)) || (shellWrite && shellTokens(c).some(t => /[\\/]/.test(t) && absOf(cwd, t).startsWith(brain))))
+    if (writes.some(t => absOf(cwd, t).startsWith(brain)) || shellTargets.some(t => absOf(cwd, t).startsWith(brain)))
       return "AI Brain'e yalnız kullanıcı istediğinde yazılır; bu görevde istenmedi. Notu proje klasörüne yaz ve devam et.";
   }
   // madde 8 over the Modal bridge: writing into AI Brain only when the user asked for it
   if (/^mcp__Modal__modal_exec_(?:python|bash)$/.test(name) && !active.brainWrite && /drive_put/.test(String(input.code ?? input.command ?? "")) && /Obsidian\/AI Brain/.test(String(input.code ?? input.command ?? "")))
     return "AI Brain'e yalnız kullanıcı istediğinde yazılır; bu görevde istenmedi. Notu proje klasörüne yaz ve devam et.";
   // madde 8: a production job uses AI Brain knowledge; look it up before the first production step
+  if (active.production && productionStep(name, c)) {
+    const missing = missingBrainNotes(root, active, seen);
+    if (missing.length) return "Marka profili şu AI Brain notlarını uzmanlık kaynağı olarak gösteriyor; üretime geçmeden önce tamamını oku ve kararlarına uygula: "
+      + missing.map(n => active.brainRoot ? path.join(active.brainRoot, n) : "`python tools/modal_bridge.py snippet cat --src \"Obsidian/AI Brain/" + n + "\"`").join(" ; ") + ". Sonra aynı çağrıyı tekrarla.";
+  }
   if (active.production && !brainLooked(active, seen) && productionStep(name, c)) {
     const q = String(active.text).replace(/["`$\\]/g, " ").slice(0, 80);
     return active.brainRoot
       ? "Üretime geçmeden önce AI Brain'de bu konuyla ilgili notları oku (" + path.join(active.brainRoot, "wiki") + "); bulduğunu kararlarına uygula. Sonra aynı çağrıyı tekrarla."
       : "Üretime geçmeden önce AI Brain'de bu konuyu ara: `python tools/modal_bridge.py snippet brain --query \"" + q + "\"` çıktısını modal_exec_python (ortam genstudio) ile çalıştır, uygun notları `snippet cat --src <yol>` ile oku ve kararlarına uygula. Sonra aynı çağrıyı tekrarla.";
+  }
+  // genstudio-audio-edit / brand voice: a cloned voice is read with an expression direction, never flat
+  if (SHELLS.has(name) && /production_run\.py["']?\s+voice\b/.test(c)) {
+    const m = /--style(?:=|\s+)(?:"([^"]*)"|'([^']*)'|(\S+))/.exec(c);
+    const style = m ? (m[1] ?? m[2] ?? m[3]) : "";
+    if (style.trim().length < 60) return "Seslendirmeyi ifade yönergesiyle üret: --style \"...\" içinde en az bir iki cümleyle tempo, duygu, vurgulanacak yerler ve akışı yaz (ör. merak uyandıran canlı giriş, sayılarda hafif vurgu, cümleler arasında kısa ve doğal duraklama, sonda net kapanış). Düz ve tek tonlu okuma kabul edilmez; metni paragraflara bölmeden tek akışta okut.";
   }
   // madde 5
   if (seen.failed.has(callKey(name, input))) return "Bu çağrı az önce aynı haliyle başarısız oldu. Hatayı gideren bir değişiklikle veya başka bir yolla dene.";
@@ -195,13 +233,27 @@ function decide({ name, input = {}, root, cwd, active, repoGranted, userText = "
   // madde 6
   if (newsScriptCall(name, input, active, cwd)) { const p = claimsProblem(active, seen); if (p) return p; }
   // madde 4/7: steps a skill says must come first (preview before full render, transcript before cuts, route before production)
-  const pre = require("./checks.cjs").prerequisite(root, name, input, active, seen);
+  const pre = require("./checks.cjs").prerequisite(root, name, input, active, seen, cwd);
   if (pre) return pre.skill + ": " + pre.say + " (" + pre.rule + "). Bunu yap, sonra aynı çağrıyı tekrarla.";
   // madde 7: a stage whose skill check failed is not handed to the next stage until it passes
   if (seen.unmet?.size) { const p = nextStageBlocked(root, name, input, cwd, [...seen.unmet.values()]); if (p) return p; }
   return null;
 }
 
+// AI Brain notes the brand profile names as its expertise (e.g. Sahi: vertical editorial design, natural Turkish voice).
+function brandNotes(root, active) {
+  const brand = active.production?.brand;
+  if (!brand) return [];
+  let text = "";
+  try { text = fs.readFileSync(path.join(root, "brands", brand, "BRAND.md"), "utf8"); } catch { return []; }
+  const notes = [];
+  for (const line of text.split("\n")) if (/AI Brain/i.test(line)) for (const m of line.matchAll(/`(wiki\/[^`]+\.md)`/g)) notes.push(m[1]);
+  return [...new Set(notes)];
+}
+function missingBrainNotes(root, active, seen) {
+  const read = [...seen.read].map(p => String(p).replace(/\\/g, "/"));
+  return brandNotes(root, active).filter(n => !read.some(p => p.endsWith("/" + n) || p.endsWith(n)));
+}
 function brainLooked(active, seen) {
   if (seen.ran.some(x => /brain_search|modal_bridge\.py["']?\s+snippet\s+brain\b/.test(x))) return true;
   if (active.brainRoot) { const b = path.resolve(active.brainRoot); return [...seen.read].some(p => path.resolve(p).startsWith(b)); }
@@ -231,10 +283,10 @@ function nextStageBlocked(root, name, input, cwd, unmet) {
 function check(args) {
   const reason = decide(args);
   if (!reason || !args.active) return reason;
-  // Safety valve: a rule that refuses the very same call a third time is wrong for this case; let it through.
-  const k = callKey(args.name, args.input);
-  if ((args.seen.denied.get(k) ?? 0) >= 2) return null;
+  // Safety valve: the same rule refusing the very same call a third time is wrong for this case; let it through.
+  if ((args.seen.denied.get(denyKey(args.name, args.input, reason)) ?? 0) >= 2) return null;
   return reason;
 }
+const denyKey = (name, input, reason) => callKey(name, input) + ":" + sha(reason);
 
-module.exports = { check, decide, callKey, isProtected, relInRoot, READ_ONLY, WRITES, SHELLS, skillMap };
+module.exports = { check, decide, callKey, denyKey, isProtected, relInRoot, READ_ONLY, WRITES, SHELLS, skillMap };

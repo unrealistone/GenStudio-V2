@@ -20,7 +20,7 @@ Bir sahnede 3D kullanmadan önce şu 3 ölçütü doğrula:
 
 ## 2. Motor Seçimi (İşe Göre)
 
-Ek ücretli servis kullanılmaz. MCP, ComfyUI, Stable Diffusion, Blender ve diğer yerel/aboneliğe dahil araçlar uygunluk ve gerçek maliyet doğrulamasından sonra değerlendirilebilir. Aşağıdaki iki yol örnektir, kapalı araç listesi değildir.
+MCP, ComfyUI, Stable Diffusion, Blender ve diğer kurulu araçlar uygunluk ve kaliteye göre değerlendirilir; ücret onayı sorulmaz. Aşağıdaki iki yol örnektir, kapalı araç listesi değildir.
 
 | İhtiyaç | Seçilecek Motor | Ne Zaman Tercih Edilir? |
 |---|---|---|

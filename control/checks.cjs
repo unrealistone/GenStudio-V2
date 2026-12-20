@@ -37,15 +37,35 @@ function outputOf(command, cwd) {
 }
 
 // Checks triggered by a successful step. Returns [{check, out, cmd}]
-function triggered(root, e, cwd) {
+// Conditions a check can carry: jobs (job kinds), genresExcept (job genres it does not apply to), news.
+function applies(c, active) {
+  const p = active?.production;
+  if (Array.isArray(c.jobs) && !c.jobs.includes(p?.kind)) return false;
+  if (Array.isArray(c.genresExcept) && c.genresExcept.includes(p?.genre)) return false;
+  if (c.news === true && !p?.news) return false;
+  return true;
+}
+// A creative script part: writing 01_story_radio.json or production_run part/execute with a script-phase request.
+function scriptStep(input, cwd) {
+  const written = [input?.file_path, input?.path, input?.Path, input?.TargetFile].find(v => typeof v === "string") ?? "";
+  if (/01_story_radio\.json$/.test(written)) return true;
+  const m = /production_run\.py["']?\s+(?:part|execute)\b[^\n]*?--request\s+(?:"([^"]+)"|'([^']+)'|(\S+))/.exec(String(input?.command ?? input?.CommandLine ?? ""));
+  if (!m) return false;
+  try { const q = JSON.parse(fs.readFileSync(path.resolve(cwd, m[1] ?? m[2] ?? m[3]), "utf8")); return q?.operation === "creative" && q?.phase === "script"; } catch { return false; }
+}
+
+function triggered(root, e, cwd, active) {
   const input = e.input ?? {};
   const cmd = String(input.command ?? input.CommandLine ?? "");
   const written = [input.file_path, input.path, input.Path, input.TargetFile].find(v => typeof v === "string");
   const out = [];
   for (const c of all(root)) {
-    if (!c.after || !c.run) continue;
+    if (!c.after || !c.run || !applies(c, active)) continue;
     let target = null;
-    if (cmd && c.after.cmd && new RegExp(c.after.cmd, "i").test(cmd) && !/(?:asset_gate|subtitle_check|script_check|cad_verify)\.py/.test(cmd)) target = outputOf(cmd, cwd);
+    if (cmd && c.after.cmd && new RegExp(c.after.cmd, "i").test(cmd) && !/(?:asset_gate|subtitle_check|script_check|cad_verify|speech_gap_check|motion_check)\.py/.test(cmd)) {
+      // A check may name its own target inside the job (e.g. the voice stem production_run writes).
+      target = c.target ? path.resolve(cwd, String(c.target).replace(/\{workspace\}/g, active?.production?.workspace ?? cwd)) : outputOf(cmd, cwd);
+    }
     else if (written && c.after.write && new RegExp(c.after.write, "i").test(written)) target = path.resolve(cwd, written);
     // Only a real produced output is checked; a wrong guess of the output path must never block work.
     if (!target || !fs.existsSync(target) || (c.skip && new RegExp(c.skip, "i").test(target))) continue;
@@ -72,13 +92,14 @@ function run(root, command) {
 }
 
 // Steps that need something done first ("before"/"requires"). Returns the first unmet requirement.
-function prerequisite(root, name, input, active, seen) {
+function prerequisite(root, name, input, active, seen, cwd = root) {
   const cmd = String(input?.command ?? input?.CommandLine ?? "");
   const written = [input?.file_path, input?.path, input?.Path, input?.TargetFile].find(v => typeof v === "string") ?? "";
   for (const c of all(root)) {
     if (!c.before || !Array.isArray(c.requires)) continue;
-    if (Array.isArray(c.jobs) && !c.jobs.includes(active?.production?.kind)) continue;
-    const hit = (c.before.cmd && cmd && new RegExp(c.before.cmd, "i").test(cmd)) || (c.before.write && written && new RegExp(c.before.write, "i").test(written));
+    if (!applies(c, active)) continue;
+    const hit = (c.before.cmd && cmd && new RegExp(c.before.cmd, "i").test(cmd)) || (c.before.write && written && new RegExp(c.before.write, "i").test(written))
+      || (c.before.script === true && scriptStep(input, cwd));
     if (!hit) continue;
     for (const r of c.requires) {
       const done = r.ran ? seen.ran.some(x => new RegExp(r.ran, "i").test(x)) : r.read ? [...seen.read].some(x => new RegExp(r.read, "i").test(x)) : true;

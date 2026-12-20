@@ -88,7 +88,7 @@ try {
   test("follow-ups continue the task; DUR ends it; bare go approves what was discussed", () => {
     const s = claude("life");
     s.prompt("Logo için üç öneri hazırla -go");
-    assert.match(ctx(s.prompt("devam")), /süren görev/);
+    assert.match(ctx(s.prompt("devam")), /görev sürüyor/);
     assert(ok(s.tool("Bash", { command: "ls" })));
     s.prompt("DUR");
     assert(denied(s.tool("Bash", { command: "ls" })));
@@ -111,7 +111,25 @@ try {
       .find(x => x.active?.production?.workspace === ws);
     assert(state && state.active.refinements?.length === 1, "same job kept");
     assert(ok(s.tool("Bash", { command: "python tools/modal_bridge.py snippet tts --project " + ws })));
-    assert(ok(s.tool("Bash", { command: "ffmpeg -i a.mp4 " + ws + "/exports/final.mp4" })));
+    // every part must really be produced before the final video: mix with music+SFX, kinetic subtitles, motion, real footage
+    const final = () => s.tool("Bash", { command: "ffmpeg -i a.mp4 " + ws + "/exports/final.mp4" });
+    let r = final();
+    assert(denied(r) && /audio_master\.py/.test(r.stderr), "mix first");
+    for (const k of ["audio-edit", "subtitles", "motion-craft", "visuals", "footage"]) s.post("Read", { file_path: path.join(root, ".agents/skills/genstudio-" + k + "/SKILL.md") });
+    s.post("Bash", { command: "python tools/audio_master.py --voice audio/clean.wav --music lib/bed.mp3 --sfx-plan audio/sfx.json --polish --out audio/master_48k.wav" });
+    r = final(); assert(denied(r) && /make_ass\.py/.test(r.stderr), "subtitles next");
+    s.post("Bash", { command: "python engine/subtitle-kit/make_ass.py audio/words.json exports/k.ass --aspect 9:16" });
+    r = final(); assert(denied(r) && /motion/.test(r.stderr), "motion next");
+    s.post("Bash", { command: "node tools/render_webgl.mjs scenes/s1.html scenes/s1.mp4" });
+    r = final(); assert(denied(r) && /gerçek görüntü/.test(r.stderr), "real footage next");
+    s.post("Bash", { command: "python tools/footage_fetch.py seedance-2.6-demo assets/clips" });
+    assert(ok(final()), "all parts done");
+    // after the agent ends its turn, a message without -go cannot start work again (madde 1)
+    s.stop();
+    s.prompt("şunu da düzeltsene");
+    assert(denied(s.tool("Bash", { command: "ls" })), "closed after delivery");
+    s.prompt("sesi düzelt -go");
+    assert(ok(s.tool("Bash", { command: "ls" })), "-go reopens the same job");
   });
 
   test("lessons: failed then fixed is recorded and shows up in the next brief", () => {
@@ -191,6 +209,14 @@ try {
     fs.writeFileSync(path.join(ws, "claims.json"), JSON.stringify([{ text: "16 Aralık'ta tanıtıldı", sources: [{ url: "https://technode.com/a" }] }]));
     assert(denied(story()) , "source not fetched");
     s.post("WebFetch", { url: "https://technode.com/a", prompt: "x" });
+    // genstudio-script: the whole "read before writing" list, not just its headings
+    let r = story();
+    assert(denied(r) && /anlatim-ornekleri\.md/.test(r.stderr), "brand examples first");
+    s.post("Read", { file_path: path.join(root, "brands/sahi/anlatim-ornekleri.md") });
+    s.post("Read", { file_path: path.join(root, ".agents/skills/genstudio-script/references/turkce-cumle-kurulusu.md"), limit: 40 });
+    r = story();
+    assert(denied(r) && /turkce-cumle-kurulusu\.md/.test(r.stderr), "a partial read does not count");
+    for (const f of ["turkce-cumle-kurulusu.md", "anlatim-ve-izleyici-tutma.md", "kullanici-itirazlari.md"]) s.post("Read", { file_path: path.join(root, ".agents/skills/genstudio-script/references", f) });
     assert(ok(story()));
   });
 
@@ -289,11 +315,51 @@ try {
     assert(denied(v.tool("Bash", { command: exec })) , "route first");
     v.post("Bash", { command: "python tools/route_project.py --genre shorts-kinetic --brand sahi --aspect 9:16" });
     // madde 8: AI Brain is searched before the first production step (bridge in the cloud)
+    // the AI Brain notes the brand profile names must be read (through the bridge in the cloud)
+    const notes = v.tool("Bash", { command: exec });
+    assert(denied(notes) && /Dikey editoryal video tasarımı/.test(notes.stderr) && /snippet cat/.test(notes.stderr), "brand notes first");
+    v.post("mcp__Modal__modal_exec_python", { code: "f.remote({'op':'drive_cat','path':'Obsidian/AI Brain/wiki/Video Üretimi/Motion Graphics/Dikey editoryal video tasarımı ve görsel-anlatım eşleşmesi.md'})\nf.remote({'op':'drive_cat','path':'Obsidian/AI Brain/wiki/Video Üretimi/Ses Tasarımı/Doğal Türkçe bulut seslendirme ve telaffuz doğrulaması.md'})", environment: "genstudio" });
     const noBrain = v.tool("Bash", { command: exec });
-    assert(denied(noBrain) && /AI Brain/.test(noBrain.stderr) && /snippet brain/.test(noBrain.stderr));
+    assert(denied(noBrain) && /snippet brain/.test(noBrain.stderr), "topic search next");
     v.post("mcp__Modal__modal_exec_python", { code: "f.remote({'op':'brain_search','query':'telefon'})", environment: "genstudio" });
+    assert(denied(v.tool("Bash", { command: exec })), "parts still missing");
+    for (const c of ["python tools/audio_master.py --voice a.wav --music m.mp3 --sfx-plan s.json --out audio/master_48k.wav", "python engine/subtitle-kit/make_ass.py w.json k.ass", "node tools/render_webgl.mjs s.html s.mp4", "python tools/footage_fetch.py phone assets/clips"]) v.post("Bash", { command: c });
     assert(ok(v.tool("Bash", { command: exec })));
     assert(denied(v.tool("mcp__Modal__modal_exec_python", { code: "f.remote({'op':'drive_put','dest':'Obsidian/AI Brain/wiki/x'})", environment: "genstudio" })), "no brain writes unless asked");
+  });
+
+  test("the agent cannot loosen the checks its own output must pass", () => {
+    const s = claude("tamper");
+    s.prompt("Sesi düzelt -go");
+    for (const f of ["tools/voice_integrity.py", "tools/voice_pipeline.py", "tools/production_run.py", "tools/script_check.py", "tools/speech_gap_check.py", ".agents/skills/genstudio-script/SKILL.md", ".agents/skills/genstudio-audio-edit/checks.json", "brands/sahi/BRAND.md", "modal_app/genstudio_cloud.py"])
+      assert(denied(s.tool("Write", { file_path: path.join(root, f), content: "x" })), f);
+    assert(denied(s.tool("Bash", { command: "sed -i s/0.75/9/ tools/speech_gap_check.py" })));
+    assert(ok(s.tool("Bash", { command: "python tools/production_run.py status --project x > log.txt" })), "running a protected tool is fine");
+    assert(ok(s.tool("Write", { file_path: path.join(root, "tools", "new_helper.py"), content: "x" })), "other tools stay writable");
+  });
+
+  test("voice is produced with an expression direction", () => {
+    const s = claude("style");
+    const brief = ctx(s.prompt("Sahi için dikey video yapacağız, konu yeni kulaklık -go"));
+    assert.match(brief, /zorunlu|gerçekten yapıldığını/);
+    const ws = /Çalışma: (\S+?)\./.exec(brief)?.[1];
+    const notes = "f.remote({'op':'drive_cat','path':'Obsidian/AI Brain/wiki/Video Üretimi/Motion Graphics/Dikey editoryal video tasarımı ve görsel-anlatım eşleşmesi.md'})\nf.remote({'op':'drive_cat','path':'Obsidian/AI Brain/wiki/Video Üretimi/Ses Tasarımı/Doğal Türkçe bulut seslendirme ve telaffuz doğrulaması.md'})\nbrain_search";
+    s.post("mcp__Modal__modal_exec_python", { code: notes, environment: "genstudio" });
+    s.post("Bash", { command: "python tools/route_project.py --genre shorts-kinetic --brand sahi --aspect 9:16" });
+    const flat = s.tool("Bash", { command: "python tools/production_run.py voice --project " + ws });
+    assert(denied(flat) && /--style/.test(flat.stderr));
+    assert(denied(s.tool("Bash", { command: "python tools/production_run.py voice --project " + ws + " --style \"sakin ve net\"" })));
+    assert(ok(s.tool("Bash", { command: "python tools/production_run.py voice --project " + ws + " --style \"Merak uyandıran canlı bir girişle başla, sayıları hafifçe vurgula, cümleler arasında kısa ve doğal duraklarla tek akışta oku, sonda net kapan.\"" })));
+  });
+
+  test("voice dead air is measured", () => {
+    const { spawnSync: sp } = require("node:child_process");
+    if (sp("ffmpeg", ["-version"]).status !== 0) return;
+    const gap = path.join(home, "gap.wav"), smooth = path.join(home, "smooth.wav");
+    const mk = (out, pause) => sp("ffmpeg", ["-loglevel", "error", "-y", "-f", "lavfi", "-i", "sine=f=220:d=1.5", "-f", "lavfi", "-i", "anullsrc=r=48000:cl=mono", "-filter_complex", "[1]atrim=0:" + pause + "[s];[0][s][0]concat=n=3:v=0:a=1", out]);
+    mk(gap, 1.4); mk(smooth, 0.3);
+    assert.equal(sp("python3", [path.join(root, "tools", "speech_gap_check.py"), gap]).status, 1);
+    assert.equal(sp("python3", [path.join(root, "tools", "speech_gap_check.py"), smooth]).status, 0);
   });
 
   test("antigravity gets the self-check at its next model call", () => {

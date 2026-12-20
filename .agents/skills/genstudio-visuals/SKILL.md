@@ -18,7 +18,7 @@ GenStudio'da tek bir stil veya tek bir motor dayatılmaz; ancak **"pikselli kü�
    - **Editoryal Harita:** `engine/map-kit/route_map_template.html` (offline D3/SVG) veya gerektiğinde MapLibre GL + `playbooks/map-animation/map-animation.md`
    - **Matematik / Geometri / Algoritma:** `Manim Community` (`engine/manim-kit/starter_scene.py`, MIT, CPU Cairo) + `playbooks/manim-math-geometry/manim.md`
    - **React / SaaS / Dinamik UI:** İhtiyaç varsa `engine/remotion-kit/` (3 kişiye kadar ücretsiz lisans sınırını gözet)
-   - **Özgün / Sinematik / Modern Konu Görselleri:** Yerel GPU gerektirmeden `tools/image_cloud.py` (Cloudflare Workers AI veya Google Gemini Image — anahtarlar `tools/env_loader.py` ile Google Drive `GenStudio/.env` dosyasından otomatik okunur; hem `16:9` hem `9:16` destekler) veya mevcut aboneliğin yerleşik görsel üreticisi; kota ve ek ücret olmaması doğrulanır.
+   - **Özgün / Sinematik / Modern Konu Görselleri:** Yerel GPU gerektirmeden `tools/image_cloud.py` (Cloudflare Workers AI veya Google Gemini Image — anahtarlar `tools/env_loader.py` ile Google Drive `GenStudio/.env` dosyasından otomatik okunur; hem `16:9` hem `9:16` destekler) veya mevcut aboneliğin yerleşik görsel üreticisi.
    - **Tarayıcı GPU 3D / 2.5D Sinema & Harita Render:** Hafif tarayıcı renderı uygun olduğunda `tools/render_webgl.mjs` (`Three.js` / `MapLibre GL JS`) ve gerektiğinde `tools/depth_map.py` + `engine/motion-kit/parallax_25d.html` kullan.
 
 ## 2. Kaynak Toplama ve Kullanım Amacına Göre Kalite
