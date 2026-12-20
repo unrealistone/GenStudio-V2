@@ -1,0 +1,18 @@
+[
+  {
+    "id": "route-first",
+    "jobs": [
+      "video"
+    ],
+    "before": {
+      "cmd": "production_run\\.py[\"']?\\s+(?:execute|assemble|finish)\\b|render_webgl\\.mjs|render_webcodecs\\.mjs|hyperframes\\s+render|remotion\\s+render"
+    },
+    "requires": [
+      {
+        "ran": "route_project\\.py",
+        "say": "Üretimden önce python tools/route_project.py --genre <tür> --brand <marka> --aspect <oran> ile tür rotasını çıkar ve önerilen motor/playbook'ları değerlendir"
+      }
+    ],
+    "rule": "video üretimi tür rotası çıkarılmadan başlamaz"
+  }
+]

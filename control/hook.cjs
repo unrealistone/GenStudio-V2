@@ -104,6 +104,8 @@ function observe(file, id, e) {
   if (e.type === "PostToolUseFailure") { rec("fail", key); return { read }; }
   rec("ok", key);
   const input = e.input ?? {}, cmd = String(input.command ?? input.CommandLine ?? "");
+  if (guard.SHELLS.has(e.tool) && cmd) rec("ran", cmd.slice(0, 500));
+  if (guard.READ_ONLY.has(e.tool) || e.tool === "Skill") for (const p of [input.file_path, input.path, input.Path, input.AbsolutePath]) if (typeof p === "string") rec("read", p);
   const skillOf = p => /(?:^|[\\/])skills[\\/]([A-Za-z0-9_.-]+)[\\/]SKILL\.md$/.exec(String(p ?? ""))?.[1];
   for (const p of [input.file_path, input.path, input.Path, input.AbsolutePath]) { const s = skillOf(p); if (s) read.push(s); }
   if (e.tool === "Skill" && typeof input.skill === "string") read.push(input.skill.split(":").pop());

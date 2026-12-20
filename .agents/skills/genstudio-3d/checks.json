@@ -1,0 +1,23 @@
+[
+  {
+    "id": "preview-first",
+    "before": {
+      "cmd": "\\bblender\\b[^\\n]*\\s(?:-a|--render-anim)\\b"
+    },
+    "requires": [
+      {
+        "ran": "\\bblender\\b[^\\n]*\\s(?:-f|--render-frame)\\b",
+        "say": "Tam animasyon render'ından önce tek/birkaç kare önizleme al (blender -b ... -f <kare>) ve gözle kontrol et"
+      }
+    ],
+    "rule": "önizleme olmadan tam render yok"
+  },
+  {
+    "id": "render-output",
+    "after": {
+      "cmd": "render_webcodecs\\.mjs|\\bblender\\b[^\\n]*\\s(?:-a|--render-anim)\\b"
+    },
+    "run": "python tools/asset_gate.py {out}",
+    "rule": "3D render çıktısı çözünürlük ve bütünlük kapısından geçmeli"
+  }
+]

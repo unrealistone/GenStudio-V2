@@ -184,6 +184,9 @@ function decide({ name, input = {}, root, cwd, active, repoGranted, userText = "
     return need.what + " için önce " + need.skills.map(skillPath).join(" veya ") + " dosyasını oku ve kurallarını bu adıma uygula; sonra aynı çağrıyı yap.";
   // madde 6
   if (newsScriptCall(name, input, active, cwd)) { const p = claimsProblem(active, seen); if (p) return p; }
+  // madde 4/7: steps a skill says must come first (preview before full render, transcript before cuts, route before production)
+  const pre = require("./checks.cjs").prerequisite(root, name, input, active, seen);
+  if (pre) return pre.skill + ": " + pre.say + " (" + pre.rule + "). Bunu yap, sonra aynı çağrıyı tekrarla.";
   // madde 7: a stage whose skill check failed is not handed to the next stage until it passes
   if (seen.unmet?.size) { const p = nextStageBlocked(root, name, input, cwd, [...seen.unmet.values()]); if (p) return p; }
   return null;

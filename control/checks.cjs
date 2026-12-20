@@ -16,7 +16,7 @@ function all(root) {
   for (const skill of names) {
     try {
       for (const c of JSON.parse(fs.readFileSync(path.join(root, ".agents", "skills", skill, "checks.json"), "utf8")))
-        if (c?.id && c?.run && c?.after) cache.push({ ...c, skill });
+        if (c?.id && ((c.run && c.after) || (c.before && Array.isArray(c.requires)))) cache.push({ ...c, skill });
     } catch {}
   }
   return cache;
@@ -43,6 +43,7 @@ function triggered(root, e, cwd) {
   const written = [input.file_path, input.path, input.Path, input.TargetFile].find(v => typeof v === "string");
   const out = [];
   for (const c of all(root)) {
+    if (!c.after || !c.run) continue;
     let target = null;
     if (cmd && c.after.cmd && new RegExp(c.after.cmd, "i").test(cmd) && !/(?:asset_gate|subtitle_check|script_check|cad_verify)\.py/.test(cmd)) target = outputOf(cmd, cwd);
     else if (written && c.after.write && new RegExp(c.after.write, "i").test(written)) target = path.resolve(cwd, written);
@@ -70,4 +71,21 @@ function run(root, command) {
   return { ok: r.status === 0, text: text || String(r.stdout ?? "").trim().slice(-300) };
 }
 
-module.exports = { all, triggered, commandFor, run, outputOf };
+// Steps that need something done first ("before"/"requires"). Returns the first unmet requirement.
+function prerequisite(root, name, input, active, seen) {
+  const cmd = String(input?.command ?? input?.CommandLine ?? "");
+  const written = [input?.file_path, input?.path, input?.Path, input?.TargetFile].find(v => typeof v === "string") ?? "";
+  for (const c of all(root)) {
+    if (!c.before || !Array.isArray(c.requires)) continue;
+    if (Array.isArray(c.jobs) && !c.jobs.includes(active?.production?.kind)) continue;
+    const hit = (c.before.cmd && cmd && new RegExp(c.before.cmd, "i").test(cmd)) || (c.before.write && written && new RegExp(c.before.write, "i").test(written));
+    if (!hit) continue;
+    for (const r of c.requires) {
+      const done = r.ran ? seen.ran.some(x => new RegExp(r.ran, "i").test(x)) : r.read ? [...seen.read].some(x => new RegExp(r.read, "i").test(x)) : true;
+      if (!done) return { skill: c.skill, rule: c.rule, say: r.say };
+    }
+  }
+  return null;
+}
+
+module.exports = { all, triggered, commandFor, run, outputOf, prerequisite };

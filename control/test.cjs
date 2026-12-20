@@ -258,6 +258,39 @@ try {
     assert(ok(s.tool("Bash", { command: "python tools/production_run.py finish --project " + dir + " --video exports/final.mp4" })));
   });
 
+  test("every production skill is enforced: motion, 3D, footage, director", () => {
+    const s = claude("allskills");
+    s.prompt("Kısa bir motion grafik sahnesi hazırla -go");
+    for (const k of ["motion-craft", "3d", "footage", "director", "visuals"]) s.post("Read", { file_path: path.join(root, ".agents/skills/genstudio-" + k + "/SKILL.md") });
+    const dir = fs.mkdtempSync(path.join(home, "scene-"));
+    const html = path.join(dir, "scene.html");
+    const bad = "<script>var tl = gsap.timeline({});\nvar x = Math.random();\ntl.to('#a',{x:1,ease:'linear'}).to('#b',{x:1,ease:'linear'}).to('#c',{x:1,ease:'none'});</script>";
+    fs.writeFileSync(html, bad);
+    const fail = ctx(s.post("Write", { file_path: html, content: bad }));
+    assert.match(fail, /genstudio-motion-craft/);
+    assert.match(fail, /Math\.random/);
+    assert(denied(s.tool("Bash", { command: "node tools/render_webgl.mjs " + html + " " + path.join(dir, "exports", "a.mp4") })), "render closed");
+    const good = "<script>var tl = gsap.timeline({paused:true});\ntl.to('#a',{y:0,ease:'power3.out'}).to('#b',{y:0,ease:'expo.out'}).to('#c',{y:0,ease:'power2.inOut'});</script>";
+    fs.writeFileSync(html, good);
+    assert.equal(ctx(s.post("Write", { file_path: html, content: good })), "");
+    // 3D: preview before full render
+    assert(denied(s.tool("Bash", { command: "blender -b scene.blend -a" })));
+    s.post("Bash", { command: "blender -b scene.blend -f 1" });
+    assert(ok(s.tool("Bash", { command: "blender -b scene.blend -a" })));
+    // footage: transcript before cuts
+    assert(denied(s.tool("Bash", { command: "python tools/footage_sync.py rough-cut raw/cam.mp4 exports/rough.fcpxml" })));
+    s.post("Bash", { command: "python tools/footage_sync.py transcribe raw/cam.mp4 audio/transcript --language tr" });
+    assert(ok(s.tool("Bash", { command: "python tools/footage_sync.py rough-cut raw/cam.mp4 exports/rough.fcpxml" })));
+    // director: route before production in a video job
+    const v = claude("director");
+    const brief = ctx(v.prompt("Sahi için dikey video yapacağız, konu yeni telefon -go"));
+    const ws = /Çalışma: (\S+?)\./.exec(brief)?.[1];
+    const exec = "python tools/production_run.py assemble --project " + ws + " --scenes scenes.json --audio audio/master_48k.wav";
+    assert(denied(v.tool("Bash", { command: exec })) , "route first");
+    v.post("Bash", { command: "python tools/route_project.py --genre shorts-kinetic --brand sahi --aspect 9:16" });
+    assert(ok(v.tool("Bash", { command: exec })));
+  });
+
   test("antigravity gets the self-check at its next model call", () => {
     const ag = (hookEventName, extra = {}) => run("antigravity", { conversationId: "agsc", hookEventName, cwd: root, ...extra });
     ag("PreInvocation", { lastUserInput: "Ses miksajını yap -go", invocationNum: 0 });

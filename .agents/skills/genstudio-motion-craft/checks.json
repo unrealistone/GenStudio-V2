@@ -1,0 +1,11 @@
+[
+  {
+    "id": "composition",
+    "after": {
+      "write": "\\.(?:html|js)$"
+    },
+    "skip": "node_modules|\\.min\\.js$|(?:^|[\\\\/])(?:tools|control|managed|tests|engine|\\.agents|\\.claude)[\\\\/]",
+    "run": "python tools/motion_check.py {out}",
+    "rule": "animasyon deterministik, seek edilebilir, ağırlıklı easing ve kademeli girişli olmalı"
+  }
+]

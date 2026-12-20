@@ -1,0 +1,23 @@
+[
+  {
+    "id": "transcribe-first",
+    "before": {
+      "cmd": "footage_sync\\.py[\"']?\\s+(?:rough-cut|sync-exec)\\b"
+    },
+    "requires": [
+      {
+        "ran": "footage_sync\\.py[\"']?\\s+(?:transcribe|analyze)\\b",
+        "say": "Kesimden önce görüntüyü footage_sync.py transcribe/analyze ile çıkar; kesim kararları gerçek zaman damgalarına dayanmalı"
+      }
+    ],
+    "rule": "görüntü gerçek döküm/analiz olmadan kesilmez"
+  },
+  {
+    "id": "cut-output",
+    "after": {
+      "cmd": "footage_sync\\.py[\"']?\\s+(?:rough-cut|sync-exec)\\b"
+    },
+    "run": "python tools/asset_gate.py {out}",
+    "rule": "kesilmiş video bütünlük ve çözünürlük kapısından geçmeli"
+  }
+]
