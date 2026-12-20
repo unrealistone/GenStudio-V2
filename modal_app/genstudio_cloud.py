@@ -34,6 +34,10 @@ except Exception:
 app = modal.App(APP_NAME)
 image = (modal.Image.debian_slim(python_version="3.12")
          .apt_install("ffmpeg", "rclone", "fonts-dejavu-core"))
+cpu_image = (modal.Image.from_registry("node:22-bookworm-slim", add_python="3.12")
+             .apt_install("ffmpeg", "rclone", "fonts-dejavu-core", "chromium")
+             .run_commands("npm install --prefix /opt/genstudio --no-audit --no-fund --ignore-scripts givemotion@0.1.9")
+             .env({"GIVEMOTION_CHROME": "/usr/bin/chromium", "GIVEMOTION_MAX_BROWSERS": "2"}))
 jobs_vol = modal.Volume.from_name("genstudio-jobs", create_if_missing=True)
 code_vol = modal.Volume.from_name("genstudio-code", create_if_missing=True)
 # The user-created `genstudio-drive` secret is attached to every job function.
@@ -176,7 +180,7 @@ def _finish(res):
     return res
 
 
-@app.function(cpu=2, memory=4096, timeout=TIMEOUTS["cpu"], **COMMON)
+@app.function(cpu=2, memory=4096, timeout=TIMEOUTS["cpu"], **{**COMMON, "image": cpu_image})
 def run_cpu(spec: dict) -> dict:
     code_vol.reload()
     return _finish(run_job(spec))

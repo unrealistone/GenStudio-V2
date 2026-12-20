@@ -76,7 +76,7 @@ function completedParts(active) {
       const file = fs.realpathSync(r.output);
       if (!file.startsWith(fs.realpathSync(p.workspace) + path.sep)) continue;
       if (!["audio","render","subtitles"].includes(r.operation)) continue;
-      if (r.operation === "render" && !["web-page","web-canvas"].includes(r.selected)) continue;
+      if (r.operation === "render" && !["web-page","web-canvas","givemotion"].includes(r.selected)) continue;
       const hash = require("node:crypto").createHash("sha256");
       const fd = fs.openSync(file, "r"), buf = Buffer.allocUnsafe(65536);
       try {

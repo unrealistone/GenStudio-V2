@@ -18,6 +18,7 @@ ROOT = Path(__file__).resolve().parents[1]
 OPERATORS = (
     ('image-source', 'media', 'media_fetch.py', 'footage', 'image', 'directory', ('image',)),
     ('video-source', 'media', 'footage_fetch.py', 'footage', 'video', 'directory', ('video',)),
+    ('givemotion', 'render', 'givemotion_render.py', 'motion-craft', '.html', '.mp4', ('givemotion',)),
     ('web-canvas', 'render', 'render_webcodecs.mjs', 'motion-craft', '.html', '.mp4', ('canvas',)),
     ('web-page', 'render', 'render_webgl.mjs', 'motion-craft', '.html', '.mp4', ('page', 'canvas')),
     ('clip', 'render', 'ffmpeg', 'footage', '.mp4,.mov,.mkv,.webm', '.mp4', ('clip',)),
@@ -38,6 +39,9 @@ def tool_path(tool):
 
 
 def available(tool):
+    if tool == 'givemotion_render.py':
+        from givemotion_render import ready
+        return ready()
     if tool == 'ffmpeg':
         return bool(shutil.which('ffmpeg') and shutil.which('ffprobe'))
     if not tool_path(tool).is_file():
@@ -81,6 +85,8 @@ def select(request, *, candidates=None):
         if c['operation'] != kind or not c['available']:
             continue
         if kind == 'media' and feature not in ('image','video'):
+            continue
+        if c['id'] == 'givemotion' and feature != 'givemotion':
             continue
         if feature and feature not in c['features']:
             continue
@@ -214,7 +220,7 @@ def execute(project, request, *, _compiled=False):
     # Always resolve the operator and its actual context inside execution.
     prepared = prepare(p, q)
     chosen = prepared["selected"]
-    if j.get("creative_protocol") and not _compiled and q.get("operation") == "render" and chosen["id"] in ("web-canvas","web-page"):
+    if j.get("creative_protocol") and not _compiled and q.get("operation") == "render" and chosen["id"] in ("web-canvas","web-page","givemotion"):
         source = pr.inside(p,q["source"])
         if source.relative_to(p).parts[0] in ("scenes","build"):
             error("Yazılan sahne, seçilen yaratıcı kararın artifact/operator girdisiyle yürütülür.")
@@ -267,6 +273,8 @@ def execute(project, request, *, _compiled=False):
             info=pr.probe(source)
             if not any(v.get('codec_type')=='video' for v in info.get('streams',[])) or float(info['format']['duration'])+.04<d: error('Kaynak klip istenen süreyi karşılamıyor.')
             argv=['ffmpeg','-v','error','-y','-i',source,'-t',str(d),'-vf',f'scale={w}:{h}:force_original_aspect_ratio=decrease,pad={w}:{h}:(ow-iw)/2:(oh-ih)/2,setsar=1,fps={fr}', '-an','-c:v','libx264','-pix_fmt','yuv420p','-crf','18','-threads','2',output]
+        elif chosen['id']=='givemotion':
+            argv=cmd('--project',p,'--html',source,'--out',output,'--duration',str(d),'--fps',str(fr),'--width',str(w),'--height',str(h))
         else:
             argv=['node',tool_path(tool),'--html',source,'--out',output,'--duration',str(d),'--fps',str(fr),'--width',str(w),'--height',str(h)]
             if j.get("managed_host") and chosen["id"] == "web-page":

@@ -30,7 +30,7 @@ const SHELLS = new Set(["Bash", "PowerShell", "exec_command", "shell_command", "
 const PROTECTED = ["RULES.md", "CLAUDE.md", "AGENTS.md", "control", ".claude", ".codex", ".agents", ".git", "brands", "modal_app", "managed",
   // the executor and every checker: an agent must not loosen the test its own output has to pass
   ...["production_run.py", "production_gate.py", "tts_natural.py", "audio_master.py", "voice_integrity.py", "voice_pipeline.py", "script_check.py", "asset_gate.py",
-    "subtitle_check.py", "motion_check.py", "speech_gap_check.py", "critic_pack.py", "cut_boundary_check.py", "cad_verify.py",
+    "givemotion_render.py", "subtitle_check.py", "motion_check.py", "speech_gap_check.py", "critic_pack.py", "cut_boundary_check.py", "cad_verify.py",
     "capabilities.cjs", "plan_parts.cjs", "brain_path.py", "modal_bridge.py", "modal_job.py", "creative_work.py", "work_units.py",
     "production_inputs.py", "input_contract.py", "learning.cjs", "route_project.py"].map(f => "tools/" + f)];
 const WRITE_OPS = /(?:(?:^|[^0-9&<])>>?(?!&)|\btee\b|\brm\b|\bmv\b|\bcp\b|\bsed\s+-i|\bperl\s+-[a-z]*i|\btruncate\b|\bdd\b|\bln\b|\binstall\b|\bchmod\b|\bSet-Content\b|\bAdd-Content\b|\bOut-File\b|\bRemove-Item\b|\bMove-Item\b|\bCopy-Item\b|\bNew-Item\b|\bgit\s+(?:checkout|restore|rm|mv)\b)/i;
@@ -268,7 +268,7 @@ function brainLooked(active, seen) {
   return false;
 }
 function productionStep(name, c) {
-  return SHELLS.has(name) && /production_run\.py["']?\s+(?:execute|voice|assemble|finish)\b|render_webgl\.mjs|render_webcodecs\.mjs|hyperframes\s+render|remotion\s+render|\bblender\b[^\n]*\s-a\b/.test(c);
+  return SHELLS.has(name) && /production_run\.py["']?\s+(?:execute|voice|assemble|finish)\b|givemotion_render\.py|givemotion\s+render|render_webgl\.mjs|render_webcodecs\.mjs|hyperframes\s+render|remotion\s+render|\bblender\b[^\n]*\s-a\b/.test(c);
 }
 function nextStageBlocked(root, name, input, cwd, unmet) {
   const c = cmdOf(input), skills = new Set(unmet.map(u => u.skill)), outs = new Set(unmet.map(u => u.out));

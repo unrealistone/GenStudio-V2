@@ -8,6 +8,9 @@ description: >-
 
 # Hareket Tasarımı, Tipografi ve Slop-Karşıtı Zanaat
 
+Yeni motion sahnesinde ilk aday GiveMotion. GenStudio araştırmasını, kanalın görsel dilini, AI Brain notlarını ve temizlenmiş sesin gerçek zamanlarını koru. Görsel bağlamdaki givemotion/SKILL.md kompozisyon ve hareket kurallarını kullan, bir kuralını from_basis ile HTML'e bağla. Paket içindeki ilgili references dosyasına gerektiğinde bak. Bağımsız GiveMotion akışındaki metin, ses ve teslim adımlarını burada tekrarlama.
+Sahneye özel klasöre HTML ve doğrulanmış medya koy. creative visual içinde operator render ve feature=givemotion seç. Hazır değilse mevcut uygun motoru kullan. Klipleri koru. GenStudio assemble ile bağlanacak altyazıyı sahnede tekrarlama. Ayrıntılar engine/givemotion/README.md içinde.
+
 Profesyonel bir videoyu amatör "yapay zekâ slaytı"ndan ayıran şey teknoloji değil, **kompozisyon, ritim, tipografi ve ölçülü harekettir.**
 
 ## 1. Kompozisyon ve Görsel Hiyerarşi

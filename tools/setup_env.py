@@ -31,6 +31,7 @@ def main() -> None:
     p.add_argument("--browser-render", action="store_true",
                    help="Install the optional Playwright renderer dependency when the approved task needs it.")
     p.add_argument("--with-showreel", action="store_true", help="Install the local showreel renderer and browser.")
+    p.add_argument("--with-givemotion", action="store_true", help="Check GiveMotion and install Chrome if missing.")
     args = p.parse_args()
 
     if not args.skip_pip:
@@ -52,6 +53,13 @@ def main() -> None:
             if run([npm_bin, "ci", "--no-audit", "--no-fund"]) != 0:
                 sys.exit(1)
 
+    if args.with_givemotion:
+        from givemotion_render import package, ready
+        if not package() or not all(shutil.which(x) for x in ("node","ffmpeg","ffprobe")):
+            sys.exit("GiveMotion requires npm ci, Node.js 22 and FFmpeg with ffprobe")
+        if not ready():
+            if run(["node", str(package()/"src/cli.js"), "install"]) or not ready():
+                sys.exit("Check GIVEMOTION_CHROME and Node.js version")
     if args.browser_render:
         npm_bin = shutil.which("npm.cmd") or shutil.which("npm")
         if not npm_bin or run([npm_bin, "install", "--no-save", "--package-lock=false", "--no-audit", "--no-fund", "playwright"]) != 0:

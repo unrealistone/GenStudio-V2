@@ -306,6 +306,12 @@ def build_phase_context(project, spec, route, brand):
             documents[name] = file.read_text(encoding="utf-8")
             parts.append(f"\n\n---\n\n# Kaynak: {name}\n\n" + documents[name])
             context_files[name] = sha(file)
+        if phase == "visual":
+            from givemotion_render import package
+            gm = package()
+            if gm:
+                skill = gm / "skills/givemotion/SKILL.md"
+                parts.append("\n\n---\n\n# Kaynak: givemotion/SKILL.md\n\n" + skill.read_text(encoding="utf-8"))
         for key, body in external.get(phase, {}).items():
             parts.append(f"\n\n---\n\n# Kaynak: {key}\n\n" + body)
         for rel, content in notes.items():

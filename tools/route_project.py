@@ -406,6 +406,9 @@ def resolve_route(genre: str, aspect: str) -> dict:
     risks = list(dict.fromkeys(base["risks"] + addon.get("risks", []) + UNIVERSAL_RISKS))
     return {
         **base,
+        "primary_engines": (["GiveMotion (feature=givemotion, HTML motion)"] if genre in {
+            "motion-showreel", "shorts-kinetic", "storytelling-2d", "explainer-diagram", "hybrid", "data-chart"
+        } else []) + base["primary_engines"],
         "playbooks": playbooks,
         "risks": risks,
     }

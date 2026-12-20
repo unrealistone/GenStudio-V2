@@ -217,6 +217,9 @@ def prepare(project, request):
                 fail("İlgili dayanak gerçek üretim girdisine bağlanmalı: " + ", ".join(sorted(required_sources - used)))
             if required:
                 from input_contract import check_basis
+                if selected.get("operator", {}).get("selected") == "givemotion":
+                    rules = required["constraints"]
+                    required = {**required, "constraints": {**rules, "skills": [*rules.get("skills", []), "givemotion/SKILL.md"]}}
                 check_basis(required, sources[required["path"]]["text"], anchors, bound)
         selected["basis"] = anchors
         compiled.append(selected)

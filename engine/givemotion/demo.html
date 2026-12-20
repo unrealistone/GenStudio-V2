@@ -1,0 +1,44 @@
+<!doctype html>
+<html lang="tr" data-width="1080" data-height="1920" data-fps="30" data-duration="6">
+<head><meta charset="utf-8"><style>
+body{margin:0;background:#101d26;color:#f5f1e5;font-family:"DejaVu Sans",sans-serif}
+.scene{position:absolute;inset:0;overflow:hidden}
+header,footer{position:absolute;left:84px;right:84px;display:flex;justify-content:space-between;align-items:center}
+header{top:109px;border-bottom:2px solid #68747a;padding-bottom:28px}
+footer{bottom:152px;border-top:2px solid #66767c;padding-top:34px}
+b{font-size:36px;letter-spacing:4px}small{font-size:36px;color:#a7c2c6}
+h1{position:absolute;top:257px;left:78px;margin:0;font-size:115px;letter-spacing:-6px;line-height:1.04}
+em{color:#f7b761;font-style:normal}
+#dial{position:absolute;top:619px;left:99px;width:882px;height:882px}
+.tick{position:absolute;left:421px;top:0;width:40px;height:103px;border-radius:6px;background:#304451;transform-origin:20px 441px}
+#count{position:absolute;top:887px;width:100%;font-size:212px;line-height:258px;letter-spacing:-10px;text-align:center;font-weight:700;font-variant-numeric:tabular-nums}
+#unit{position:absolute;top:1147px;text-align:center;width:100%;font-size:40px;letter-spacing:8px;color:#bad1d4}
+#progress{position:absolute;bottom:254px;left:84px;width:912px;height:7px;transform-origin:left;background:#f7b761}
+</style></head>
+<body><section class="scene">
+<header><b>GÖRÜNTÜ</b><small>01 / Kare hızı</small></header>
+<h1>Bir saniyede<br><em>kaç kare?</em></h1>
+<div id="dial"></div><div id="count">00</div><div id="unit">KARE</div>
+<div id="progress"></div><footer><b>30 FPS</b><small>1 saniye = 30 kare</small></footer>
+</section>
+<script>
+const dial=document.querySelector('#dial'),counter=document.querySelector('#count');
+for(let i=0;i<30;i++){
+ const t=document.createElement('div');t.className='tick';t.style.transform='rotate('+(i*12)+'deg)';dial.appendChild(t)
+}
+const tl=gm.timeline('.scene');
+tl.from('h1',{y:80,opacity:0,duration:.7,ease:'expo.out'},0)
+.from('.tick',{opacity:0,duration:.42,stagger:.019,ease:'power2.out'},.15)
+.from('#count',{scale:.7,opacity:0,duration:.54,ease:'expo.out'},.38)
+.from('#progress',{scaleX:0,duration:3.6,ease:'none'},1)
+.from('footer',{opacity:0,y:44,duration:.6,ease:'expo.out'},3.3)
+.fromTo('#dial',{scale:.72},{scale:1.04,duration:4.45,ease:'none'},.15)
+.to('#dial',{scale:.88,rotation:12,duration:1.36,ease:'power2.out'},4.6)
+.to('#count',{scale:1.33,y:-26,color:'#f7b761',duration:.75,ease:'back.out(1.4)'},4.6)
+.set('#unit',{textContent:'FPS'},4.6);
+for(let i=0;i<30;i++){
+ const at=1+(i+1)*.12;
+ tl.to(dial.children[i],{backgroundColor:'#f7b761',duration:.10,ease:'power1.out'},at-.1);
+ tl.set(counter,{textContent:String(i+1).padStart(2,'0')},at);
+}
+</script></body></html>
