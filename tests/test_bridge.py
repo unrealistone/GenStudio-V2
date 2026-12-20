@@ -49,7 +49,7 @@ class BridgeServer(unittest.TestCase):
         self.assertFalse(g.bridge_dispatch("x", make_ctx("/x")[0])["ok"])
 
     def test_path_guards(self):
-        for bad in ("../x", "/abs", "GenStudio/Projects", "GenStudio/Projects/", "Other/x", "C:/x", "Projects/../x"):
+        for bad in ("../x", "/abs", "GenStudio", "GenStudio/", "Other/x", "C:/x", "Projects/../x", "GenStudio/.env", "Obsidian/AI Brain/secret.md"):
             with self.assertRaises(ValueError, msg=bad):
                 g.bridge_drive_path(bad)
         self.assertEqual(g.bridge_drive_path("GenStudio/Projects/a/b"), "GenStudio/Projects/a/b")
@@ -63,6 +63,37 @@ class BridgeServer(unittest.TestCase):
         self.assertTrue(r["ok"])
         self.assertEqual(r["gemini_http"], 200)
         self.assertNotIn("fake-key-value", json.dumps(r))
+
+    def test_whole_genstudio_and_ai_brain_readable_but_never_secrets(self):
+        self.assertEqual(g.bridge_drive_path("GenStudio/Library/x.mp3"), "GenStudio/Library/x.mp3")
+        self.assertEqual(g.bridge_drive_path("Obsidian/AI Brain/wiki/Dizin.md"), "Obsidian/AI Brain/wiki/Dizin.md")
+        self.assertEqual(g.bridge_drive_path("Obsidian/AI Brain", allow_root=True), "Obsidian/AI Brain")
+        for bad in ("GenStudio/.env", "GenStudio/sub/.env.local", "Obsidian/AI Brain/api_token.txt", "Other/x"):
+            with self.assertRaises(ValueError):
+                g.bridge_drive_path(bad)
+        with tempfile.TemporaryDirectory() as t:
+            ctx, calls = make_ctx(t)
+            r = g.bridge_dispatch({"op": "drive_ls", "path": "GenStudio", "depth": 9}, ctx)
+            self.assertTrue(r["ok"]); self.assertEqual(r["entries"], ["a", "b"])
+            self.assertIn("4", calls[-1]); self.assertIn(".env*", calls[-1])
+            self.assertFalse(g.bridge_dispatch({"op": "drive_cat", "path": "GenStudio/.env"}, ctx)["ok"])
+            r = g.bridge_dispatch({"op": "drive_get", "src": "GenStudio/Library", "dest": "bridge/down/x"}, ctx)
+            self.assertIn(".env*", calls[-1])
+
+    def test_brain_search_ranks_notes(self):
+        with tempfile.TemporaryDirectory() as t:
+            def run(cmd, env=None, timeout=120):
+                if cmd[:2] == ["rclone", "copy"]:
+                    dest = Path(cmd[3]); (dest / "wiki").mkdir(parents=True, exist_ok=True)
+                    (dest / "wiki" / "Seslendirme.md").write_text("---\nx: 1\n---\nSeslendirme ve ses klonu notları. ses ses", encoding="utf-8")
+                    (dest / "wiki" / "Harita.md").write_text("Harita animasyonu", encoding="utf-8")
+                return cp(0, "")
+            ctx, _ = make_ctx(t, run=run)
+            r = g.bridge_dispatch({"op": "brain_search", "query": "ses klonu"}, ctx)
+            self.assertTrue(r["ok"])
+            self.assertEqual(r["results"][0]["path"], "Obsidian/AI Brain/wiki/Seslendirme.md")
+            self.assertEqual(len(r["results"]), 1)
+            self.assertTrue(r["results"][0]["head"].startswith("Seslendirme"))
 
     def test_put_copies_then_checks_and_only_copy(self):
         with tempfile.TemporaryDirectory() as root:

@@ -81,7 +81,7 @@ function build({ root, active, jobPrompt, brainRoot }) {
 
   const notes = brainNotes(brainRoot, active.text);
   if (brainRoot) out.push("\n## AI Brain (" + brainRoot + ")\n" + (notes.length ? notes.join("\n") + "\nİlgili notları oku ve kararlarına uygula." : "Konuyla eşleşen not bulunamadı; gerekirse wiki/Dizin.md'den bak."));
-  else out.push("\n## AI Brain ve Drive\nBu ortamda yerel yol yok. Drive ve Gemini erişimi mevcut Modal genstudio-drive köprüsüyle yapılır: python tools/modal_bridge.py guide.");
+  else out.push("\n## AI Brain ve Drive\nBu ortamda yerel yol yok; erişim Modal genstudio-drive köprüsüyle (modal_exec_python, ortam genstudio). AI Brain'de konu ara: `python tools/modal_bridge.py snippet brain --query \"<konu>\"`, notu oku: `snippet cat --src \"Obsidian/AI Brain/...\"`, Drive'da gez: `snippet ls --src GenStudio`. Üretim işinde ilk üretim adımından önce AI Brain araması zorunludur.");
 
   let text = out.join("\n");
   if (text.length > MAX) text = text.slice(0, MAX - 20) + "\n[…]";

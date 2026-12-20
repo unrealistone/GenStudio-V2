@@ -288,7 +288,12 @@ try {
     const exec = "python tools/production_run.py assemble --project " + ws + " --scenes scenes.json --audio audio/master_48k.wav";
     assert(denied(v.tool("Bash", { command: exec })) , "route first");
     v.post("Bash", { command: "python tools/route_project.py --genre shorts-kinetic --brand sahi --aspect 9:16" });
+    // madde 8: AI Brain is searched before the first production step (bridge in the cloud)
+    const noBrain = v.tool("Bash", { command: exec });
+    assert(denied(noBrain) && /AI Brain/.test(noBrain.stderr) && /snippet brain/.test(noBrain.stderr));
+    v.post("mcp__Modal__modal_exec_python", { code: "f.remote({'op':'brain_search','query':'telefon'})", environment: "genstudio" });
     assert(ok(v.tool("Bash", { command: exec })));
+    assert(denied(v.tool("mcp__Modal__modal_exec_python", { code: "f.remote({'op':'drive_put','dest':'Obsidian/AI Brain/wiki/x'})", environment: "genstudio" })), "no brain writes unless asked");
   });
 
   test("antigravity gets the self-check at its next model call", () => {

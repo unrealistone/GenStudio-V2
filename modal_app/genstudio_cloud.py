@@ -23,10 +23,13 @@ try:  # present at deploy time; inside the container only this module is shipped
     TIMEOUTS = {k: v["function_timeout_s"] for k, v in _policy["resources"].items()}
     DRIVE_PREFIXES = tuple(_policy["drive"]["allowed_root_prefixes"])
     DRIVE_SECRET = _policy["drive"]["secret_name"]
+    BRAIN_ROOT = _policy["drive"].get("brain_root", "Obsidian/AI Brain")
 except Exception:
+    # Inside the container only this module is shipped: keep these equal to policy.json.
     TIMEOUTS = dict(_DEFAULT_TIMEOUTS)
-    DRIVE_PREFIXES = ("Projects/", "GenStudio/Projects/")
+    DRIVE_PREFIXES = ("GenStudio/", "Obsidian/AI Brain/", "Projects/")
     DRIVE_SECRET = "genstudio-drive"
+    BRAIN_ROOT = "Obsidian/AI Brain"
 
 app = modal.App(APP_NAME)
 image = (modal.Image.debian_slim(python_version="3.12")
@@ -246,7 +249,11 @@ def api(req: dict) -> dict:
 # Only `rclone copy` + `rclone check`: no delete, move or sync. Spending stays
 # gated by the caller (tts_natural.gate_cost); the server adds hard limits and
 # a one-use call_id so a request can never be replayed.
-BRIDGE_OPS = ("ping", "drive_put", "drive_get", "tts")
+BRIDGE_OPS = ("ping", "drive_put", "drive_get", "drive_ls", "drive_cat", "brain_search", "tts")
+# Secrets never leave Drive through the bridge (the Gemini key lives in GenStudio/.env).
+SECRET_NAME = __import__("re").compile(r"(?:^|/)(?:\.env[^/]*|[^/]*(?:secret|credential|token|password)[^/]*)$", __import__("re").I)
+RCLONE_SECRET_EXCLUDES = ["--exclude", ".env*", "--exclude", "*secret*", "--exclude", "*credential*", "--exclude", "*token*", "--exclude", "*password*"]
+CAT_MAX_BYTES = 300_000
 TTS_MODEL = "gemini-3.8-flash-tts"
 TTS_MAX_BYTES = 8192
 TTS_MAX_TOKENS = 4096
@@ -262,12 +269,14 @@ def bridge_vol_path(rel, root="/jobs"):
     return Path(root) / rel
 
 
-def bridge_drive_path(rel, prefixes=DRIVE_PREFIXES):
+def bridge_drive_path(rel, prefixes=DRIVE_PREFIXES, allow_root=False):
     safe_rel(rel, "drive")
+    if SECRET_NAME.search(rel.rstrip("/")):
+        raise ValueError(f"gizli dosya kopruden okunmaz/yazilmaz: {rel!r}")
     for pre in prefixes:
-        if rel.startswith(pre) and rel[len(pre):].strip("/"):
+        if (rel.startswith(pre) and rel[len(pre):].strip("/")) or (allow_root and rel.rstrip("/") == pre.rstrip("/")):
             return rel.rstrip("/")
-    raise ValueError(f"drive yolu izinli kokun altinda bir proje klasoru olmali: {rel!r}")
+    raise ValueError(f"drive yolu izinli koklerin altinda olmali ({', '.join(prefixes)}): {rel!r}")
 
 
 def _walk_files(base):
@@ -349,12 +358,51 @@ def bridge_dispatch(req, ctx=None):
         if op == "drive_get":
             src, dest = bridge_drive_path(req.get("src", "")), bridge_vol_path(req.get("dest", ""), root)
             dest.mkdir(parents=True, exist_ok=True)
-            p = run(["rclone", "copy", f"gdrive:{src}", str(dest), "--checksum"], env, 600)
+            p = run(["rclone", "copy", f"gdrive:{src}", str(dest), "--checksum", *RCLONE_SECRET_EXCLUDES], env, 600)
             files = _walk_files(dest)
             if p.returncode or not files:
                 return {"ok": False, "error": "drive okuma basarisiz ya da bos"}
             ctx["commit"]()
             return {"ok": True, "src": src, "volume": req["dest"], "files": _describe(dest, files)}
+        if op == "drive_ls":
+            path = bridge_drive_path(req.get("path", ""), allow_root=True)
+            depth = max(1, min(int(req.get("depth", 1)), 4))
+            p = run(["rclone", "lsf", f"gdrive:{path}", "--max-depth", str(depth), *RCLONE_SECRET_EXCLUDES], env, 300)
+            if p.returncode:
+                return {"ok": False, "error": "drive listeleme basarisiz"}
+            entries = [x for x in p.stdout.splitlines() if x.strip()]
+            return {"ok": True, "path": path, "entries": entries[:1000], "truncated": len(entries) > 1000}
+        if op == "drive_cat":
+            path = bridge_drive_path(req.get("path", ""))
+            p = run(["rclone", "cat", f"gdrive:{path}", "--count", str(CAT_MAX_BYTES)], env, 300)
+            if p.returncode:
+                return {"ok": False, "error": "drive dosyasi okunamadi"}
+            return {"ok": True, "path": path, "text": p.stdout, "truncated": len(p.stdout.encode("utf-8")) >= CAT_MAX_BYTES}
+        if op == "brain_search":
+            import re as _re
+            import tempfile
+            words = [w for w in _re.findall(r"[\w]{3,}", str(req.get("query", "")).lower())][:20]
+            if not words:
+                return {"ok": False, "refused": "arama kelimesi yok"}
+            limit = max(1, min(int(req.get("limit", 8)), 20))
+            base = bridge_drive_path(req.get("root", BRAIN_ROOT), allow_root=True)
+            with tempfile.TemporaryDirectory() as tmp:
+                p = run(["rclone", "copy", f"gdrive:{base}", tmp, "--include", "*.md", *RCLONE_SECRET_EXCLUDES], env, 280)
+                if p.returncode:
+                    return {"ok": False, "error": "AI Brain okunamadi"}
+                hits = []
+                for f in Path(tmp).rglob("*.md"):
+                    try:
+                        text = f.read_text(encoding="utf-8", errors="ignore")
+                    except OSError:
+                        continue
+                    hay = (f.name + " " + text).lower()
+                    score = sum(hay.count(w) for w in words) + 5 * sum(w in f.name.lower() for w in words)
+                    if score:
+                        body = _re.sub(r"^---[\s\S]*?---", "", text).strip()
+                        hits.append({"path": f"{base}/{f.relative_to(tmp).as_posix()}", "score": score, "head": " ".join(body.split())[:400]})
+            hits.sort(key=lambda h: -h["score"])
+            return {"ok": True, "root": base, "query": words, "results": hits[:limit]}
         # tts: the caller already passed the cost gate; hard limits repeated here.
         import uuid
         call_id = str(uuid.UUID(str(req.get("call_id", ""))))

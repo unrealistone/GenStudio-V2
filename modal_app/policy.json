@@ -92,13 +92,18 @@
   },
   "drive": {
     "allowed_root_prefixes": [
-      "Projects/",
-      "GenStudio/Projects/"
+      "GenStudio/",
+      "Obsidian/AI Brain/",
+      "Projects/"
     ],
     "operations": [
-      "copy"
+      "copy",
+      "list",
+      "read",
+      "search"
     ],
-    "secret_name": "genstudio-drive"
+    "secret_name": "genstudio-drive",
+    "brain_root": "Obsidian/AI Brain"
   },
   "cost_evidence_max_days": 31
 }

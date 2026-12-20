@@ -10,6 +10,9 @@ token is ever needed in the shell. Nothing here prints or stores a secret.
 
   guide                              short how-to for agents
   snippet ping                       Drive + Gemini auth check (free, no generation)
+  snippet ls --src PATH [--depth N]  list a Drive folder (GenStudio/..., Obsidian/AI Brain/...)
+  snippet cat --src PATH             read one Drive text file (secrets are never returned)
+  snippet brain --query "..."        search AI Brain notes, best matches with their start
   snippet url --dir up|down --id ID  bash snippet that prints a one-time URL
   send --url URL --src DIR           upload a folder (tar.gz) to that URL
   fetch --url URL --dest DIR [--manifest result.json]
@@ -175,7 +178,9 @@ GUIDE = """GenStudio Modal köprüsü (bulut sohbetinde rclone/anahtar yokken)
    ok=true, drive_ok=true, gemini_http=200 beklenir.
 2. Drive'a dosya: `put --project <klasör>` adımlarını izle (URL al -> send -> snippet put -> confirm).
 3. Drive'dan dosya: `snippet get --src GenStudio/Projects/<klasör> --id <kimlik>` + `snippet url --dir down` + `fetch`.
-4. Ses: production_run voice anahtar yoksa isteği hazırlar; maliyet kapısı yerelde kalır, köprü tek kullanımlık call_id ile en çok bir çağrı yapar.
+4. Ses: production_run voice anahtar yoksa isteği hazırlar; köprü tek kullanımlık call_id ile en çok bir çağrı yapar.
+5. Drive'da gezinme ve okuma (GenStudio/ ve Obsidian/AI Brain/ tamamı): `snippet ls --src <klasör> [--depth N]`, `snippet cat --src <dosya>`.
+6. AI Brain'de konu arama: `snippet brain --query "<konu>"` -> en uygun notlar ve başları; tamamı için `snippet cat --src <yol>`.
 Sonuç MCP'de `ok=false` görünebilir; GS-RESULT sonrasındaki JSON'daki ok alanına bak.
 """
 
@@ -185,7 +190,9 @@ def main(argv=None) -> int:
     sub = p.add_subparsers(dest="cmd", required=True)
     sub.add_parser("guide")
     s = sub.add_parser("snippet")
-    s.add_argument("what", choices=["ping", "url", "put", "get", "tts"])
+    s.add_argument("what", choices=["ping", "url", "put", "get", "tts", "ls", "cat", "brain"])
+    s.add_argument("--depth", type=int, default=1)
+    s.add_argument("--query")
     s.add_argument("--dir", choices=["up", "down"])
     s.add_argument("--id")
     s.add_argument("--project")
@@ -201,6 +208,16 @@ def main(argv=None) -> int:
         elif a.cmd == "snippet":
             if a.what == "ping":
                 print(call_snippet({"op": "ping"}))
+            elif a.what == "ls":
+                print(call_snippet({"op": "drive_ls", "path": a.src or "GenStudio", "depth": a.depth}))
+            elif a.what == "cat":
+                if not a.src:
+                    raise BridgeError("--src gerekli")
+                print(call_snippet({"op": "drive_cat", "path": a.src}))
+            elif a.what == "brain":
+                if not a.query:
+                    raise BridgeError("--query gerekli")
+                print(call_snippet({"op": "brain_search", "query": a.query}))
             elif a.what == "url":
                 print(url_snippet(a.dir or "", a.id or ""))
             elif a.what == "put":

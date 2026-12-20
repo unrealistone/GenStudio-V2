@@ -176,6 +176,16 @@ function decide({ name, input = {}, root, cwd, active, repoGranted, userText = "
     if (writes.some(t => absOf(cwd, t).startsWith(brain)) || (shellWrite && shellTokens(c).some(t => /[\\/]/.test(t) && absOf(cwd, t).startsWith(brain))))
       return "AI Brain'e yalnız kullanıcı istediğinde yazılır; bu görevde istenmedi. Notu proje klasörüne yaz ve devam et.";
   }
+  // madde 8 over the Modal bridge: writing into AI Brain only when the user asked for it
+  if (/^mcp__Modal__modal_exec_(?:python|bash)$/.test(name) && !active.brainWrite && /drive_put/.test(String(input.code ?? input.command ?? "")) && /Obsidian\/AI Brain/.test(String(input.code ?? input.command ?? "")))
+    return "AI Brain'e yalnız kullanıcı istediğinde yazılır; bu görevde istenmedi. Notu proje klasörüne yaz ve devam et.";
+  // madde 8: a production job uses AI Brain knowledge; look it up before the first production step
+  if (active.production && !brainLooked(active, seen) && productionStep(name, c)) {
+    const q = String(active.text).replace(/["`$\\]/g, " ").slice(0, 80);
+    return active.brainRoot
+      ? "Üretime geçmeden önce AI Brain'de bu konuyla ilgili notları oku (" + path.join(active.brainRoot, "wiki") + "); bulduğunu kararlarına uygula. Sonra aynı çağrıyı tekrarla."
+      : "Üretime geçmeden önce AI Brain'de bu konuyu ara: `python tools/modal_bridge.py snippet brain --query \"" + q + "\"` çıktısını modal_exec_python (ortam genstudio) ile çalıştır, uygun notları `snippet cat --src <yol>` ile oku ve kararlarına uygula. Sonra aynı çağrıyı tekrarla.";
+  }
   // madde 5
   if (seen.failed.has(callKey(name, input))) return "Bu çağrı az önce aynı haliyle başarısız oldu. Hatayı gideren bir değişiklikle veya başka bir yolla dene.";
   // madde 4
@@ -192,6 +202,14 @@ function decide({ name, input = {}, root, cwd, active, repoGranted, userText = "
   return null;
 }
 
+function brainLooked(active, seen) {
+  if (seen.ran.some(x => /brain_search|modal_bridge\.py["']?\s+snippet\s+brain\b/.test(x))) return true;
+  if (active.brainRoot) { const b = path.resolve(active.brainRoot); return [...seen.read].some(p => path.resolve(p).startsWith(b)); }
+  return false;
+}
+function productionStep(name, c) {
+  return SHELLS.has(name) && /production_run\.py["']?\s+(?:execute|voice|assemble|finish)\b|render_webgl\.mjs|render_webcodecs\.mjs|hyperframes\s+render|remotion\s+render|\bblender\b[^\n]*\s-a\b/.test(c);
+}
 function nextStageBlocked(root, name, input, cwd, unmet) {
   const c = cmdOf(input), skills = new Set(unmet.map(u => u.skill)), outs = new Set(unmet.map(u => u.out));
   const intoExports = p => /[\\/]exports[\\/]/.test(absOf(cwd, p)) && !outs.has(absOf(cwd, p));
