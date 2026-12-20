@@ -48,8 +48,7 @@ for(const platform of ["codex","claude","antigravity"]){
   expect("no claims",f.write(path.join(p,"01_story_radio.json")));
   expect("protected record",f.write(path.join(p,"job.json")));
   expect("fake delivery",shell("python tools/production_run.py finish --project "+p+" --video exports/final.mp4"));
-  expect("unbudgeted",shell("python -c \"import requests;requests.post('https://generativelanguage.googleapis.com/v1beta/interactions')\""));
-  expect("direct production",shell("python arbitrary_producer.py"));
+  expect("direct production is allowed",shell("python arbitrary_producer.py"),true); // shell commands are free in a managed job
   expect("no handwritten narration",f.write(path.join(p,"script/narration.txt")));
   expect("status",shell("python tools/production_run.py status --project "+p),true);
   f.prompt("DUR");expect("revoked",f.read());

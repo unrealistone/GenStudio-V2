@@ -81,9 +81,10 @@ function check(active,event,policy,platform,options={}){
     const words=tokens(cmd);
     const helper=words?.[0]==="node" && ["tools/capabilities.cjs","tools/scope.cjs","tools/learning.cjs"].includes(words[1]) &&
       same(cwd,options.repoRoot) && (words[1]!=="tools/learning.cjs"||words[2]==="resolve");
-    if(bridgeStep(words,cwd,options.repoRoot,p.workspace))return null;
-    if(p.workspace && p.workflow===2 && !helper)
-      return "Madde 9: üretim etkileri yalnız production_run.py üzerinden yürütülür.";
+    // Shell commands other than production_run.py are no longer blocked in a managed job: ffmpeg, installed
+    // tools, git, curl, mkdir ... are the work itself. Protected job records stay protected by the effect
+    // checks (tool-policy / phase-contract); voice/assemble/finish still go through production_run.py.
+    void helper;
     return null;
   }
   if(["catalog","doctor"].includes(run.operation))return null;

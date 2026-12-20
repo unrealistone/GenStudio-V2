@@ -48,9 +48,8 @@ async function main(){
   assert.equal(call(bridge("guide"),vid),null);
   assert.equal(call(bridge('snippet tts --project "'+job.workspace+'"'),vid),null);
   assert.equal(call(bridge('fetch --url https://x.example/a.wav --dest "'+job.workspace+'/audio/bridge_download" --manifest "'+job.workspace+'/audio/m.json"'),vid),null);
-  assert.match(call(bridge('fetch --url https://x.example/a.wav --dest /tmp/elsewhere'),vid),/Madde 9/);
-  assert.match(call(bridge('put --project /tmp/other'),vid),/Madde 9/);
-  assert.match(call("python tools/other.py guide",vid),/Madde 9/);
+  // Other shell commands are free in a managed job (the executor still owns voice/assemble/finish).
+  for(const c of ["ffmpeg -i in.mp4 out.mp4","mkdir -p scenes","python tools/audio_master.py a.wav","git status"])assert.equal(call(c,vid),null,c);
   // Modal MCP tools carry the bridge snippets; they must be known tools, not "tanımsız üretim aracı".
   const mcp=(tool_name,tool_input)=>pre.check(vid,{hook_event_name:"PreToolUse",tool_name,tool_input,cwd:root},policy,"claude",options);
   for(const t of ["mcp__Modal__modal_exec_python","mcp__Modal__modal_exec_bash","mcp__Modal__modal_environment_info"])assert.equal(mcp(t,{}),null,t);
