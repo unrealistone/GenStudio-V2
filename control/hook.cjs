@@ -96,6 +96,26 @@ function claimHandOver(prompt) {
   } catch { return null; }
 }
 
+// What the hook saw: skills actually read, pages actually fetched, calls that failed or succeeded.
+function observe(file, id, e) {
+  const rec = (t, v) => task.record(file, { task: id, t, v });
+  const key = guard.callKey(e.tool, e.input);
+  if (e.type === "PostToolUseFailure") return rec("fail", key);
+  rec("ok", key);
+  const input = e.input ?? {}, cmd = String(input.command ?? input.CommandLine ?? "");
+  const skillOf = p => /(?:^|[\\/])skills[\\/]([A-Za-z0-9_.-]+)[\\/]SKILL\.md$/.exec(String(p ?? ""))?.[1];
+  for (const p of [input.file_path, input.path, input.Path, input.AbsolutePath]) { const s = skillOf(p); if (s) rec("skill", s); }
+  if (e.tool === "Skill" && typeof input.skill === "string") rec("skill", input.skill.split(":").pop());
+  if (guard.SHELLS.has(e.tool) && /\b(?:cat|head|tail|sed|less|more|type|Get-Content)\b/.test(cmd))
+    for (const m of cmd.matchAll(/(?:^|[\s"'])([^\s"']*skills[\\/][A-Za-z0-9_.-]+[\\/]SKILL\.md)/g)) { const s = skillOf(m[1]); if (s) rec("skill", s); }
+  const urls = new Set();
+  if (/fetch|browser|navigate|read_page|get_page_text|read_url|web_fetch|FetchURL/i.test(e.tool) || e.tool === "WebFetch")
+    for (const v of [input.url, input.Url, input.URL, e.response?.url, e.response?.final_url]) if (typeof v === "string" && /^https?:\/\//i.test(v)) urls.add(v);
+  if (guard.SHELLS.has(e.tool) && /\b(?:curl|wget|Invoke-WebRequest|iwr)\b/.test(cmd))
+    for (const m of cmd.matchAll(/https?:\/\/[^\s"'<>]+/g)) urls.add(m[0]);
+  for (const u of urls) rec("url", u);
+}
+
 function persistLessons() {
   try {
     const git = (...a) => spawnSync("git", ["-C", root, ...a], { encoding: "utf8", timeout: 25000, windowsHide: true });
@@ -142,14 +162,20 @@ function main() {
   }
 
   if (e.type === "PreToolUse") {
-    const reason = guard.check({ name: e.tool, input: e.input, root, cwd: e.cwd || root, active: state.active, repoGranted: state.repo === true });
-    if (reason) return deny(reason);
+    const seen = state.active ? task.ledger(file, state.active.id) : null;
+    const userText = state.active ? [state.active.text, ...(state.active.refinements ?? [])].join("\n") : "";
+    const reason = guard.check({ name: e.tool, input: e.input, root, cwd: e.cwd || root, active: state.active, repoGranted: state.repo === true, userText, seen });
+    if (reason) {
+      if (state.active) task.record(file, { task: state.active.id, t: "deny", v: guard.callKey(e.tool, e.input) });
+      return deny(reason);
+    }
     if (platform === "antigravity" && e.tool === "invoke_subagent" && state.active) handOver(e.input, state.active);
     return allow();
   }
 
   if (e.type === "PostToolUse" || e.type === "PostToolUseFailure") {
     if (!state.active) return out({});
+    observe(file, state.active.id, e);
     const lf = file.replace(/\.json$/, ".lessons.json");
     let pending = {};
     try { pending = JSON.parse(fs.readFileSync(lf, "utf8")); } catch {}

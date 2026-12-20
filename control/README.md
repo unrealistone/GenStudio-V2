@@ -4,13 +4,13 @@
 
 ## Nasıl çalışır
 
-Bu katman ajanı sonradan denetlemez; işi en baştan doğru kurar ve yalnız geri alınamaz hataları durdurur.
+Bu katman ajanı sonradan denetlemez: işi en baştan doğru kurar ve kuralları işlem anında zorlar.
 
 | Olay | Ne olur | Dosya |
 |---|---|---|
 | Kullanıcı mesajı | `-go` görevi başlatır (tek başına `go`, az önce konuşulan işi onaylar). Sonraki mesajlar aynı görevin devamıdır; `DUR`/`iptal` bitirir. `-repo` oturum boyunca kural/denetim dosyalarını açar. Alıntı ve kod bloğu komut sayılmaz. | `task.cjs` |
 | `-go` anı | Video/ses/metin işinde `production_run.py prepare` ile çalışma klasörü ve `job.json` hazırlanır. Sistem işi parçalara ayırır, her parça için gerçek envanterden en uygun hazır araç/skill/playbook adaylarını bulur, geçmiş hatalardan dersleri ve AI Brain notlarını ekler; hepsi tek bir kısa özetle (≤6,5 KB) ajana verilir. Bağlam sıkışması veya devam etmede aynı özet yeniden verilir. | `brief.cjs`, `candidates.cjs` |
-| Araç çağrısı | `-go`'dan önce yalnız okuma. `-go`'dan sonra her şey çalışır; yalnız kural/denetim dosyalarına `-repo` olmadan yazma, force push ve kök/ev/repo silme durdurulur. Kullanıcıya hiç soru sorulmaz. | `guard.cjs` |
+| Araç çağrısı | Kurallar işlem anında zorlanır; her ret doğru adımı söyler, iş durmaz, kullanıcıya soru sorulmaz. Madde 1: `-go`'dan önce yalnız okuma, kural/denetim dosyaları yalnız `-repo` ile. Madde 2: başka sohbete mesaj yalnız kullanıcının verdiği hedefe. Madde 3: eleştiri görevinde dosya değişmez. Madde 4: bir skill'in aracı ve metin/altyazı çıktısı o skill okunmadan çalışmaz. Madde 5: başarısız çağrı aynen tekrarlanmaz. Madde 6: haber metni `claims.json` kaynakları gerçekten açılmadan üretilmez. Madde 8: AI Brain'e yalnız istenince yazılır. Madde 9: sistem kayıtlarına ajan yazmaz. Force push ve kök/ev/repo silme yok. Aynı çağrı üçüncü kez reddedilirse geçer; yanlış bir kural işi kilitleyemez. | `guard.cjs` |
 | Araç sonucu | Bir adım hata verip sonra başka biçimde başarılı olursa sistem bunu ders olarak `knowledge/lessons.jsonl`'e yazar; sonraki işlerin özetine girer. | `lessons.cjs` |
 | Yanıt sonu | Hiçbir zaman engellemez, tekrar yaptırmaz. Yeni dersler commit edilip push edilir. | `hook.cjs` |
 

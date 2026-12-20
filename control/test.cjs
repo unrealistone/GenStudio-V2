@@ -156,6 +156,66 @@ try {
     assert.deepEqual(ag("p", "Stop", {}).json, {});
   });
 
+  test("madde 4: a skill's tool runs after the skill was read; script/subtitle output too", () => {
+    const s = claude("skill");
+    s.prompt("Bu ses kaydına altyazı hazırla -go");
+    const run = "python engine/subtitle-kit/make_ass.py w.json o.ass --aspect 9:16";
+    const r = s.tool("Bash", { command: run });
+    assert(denied(r) && /genstudio-subtitles\/SKILL\.md/.test(r.stderr));
+    assert(denied(s.tool("Write", { file_path: path.join(root, "out", "a.srt"), content: "x" })));
+    s.post("Read", { file_path: path.join(root, ".agents/skills/genstudio-subtitles/SKILL.md") });
+    assert(ok(s.tool("Bash", { command: run })));
+    assert(ok(s.tool("Write", { file_path: path.join(root, "out", "a.srt"), content: "x" })));
+    assert(denied(s.tool("Bash", { command: "python tools/audio_master.py a.wav" })));
+    s.post("Skill", { skill: "genstudio-audio-edit" });
+    assert(ok(s.tool("Bash", { command: "python tools/audio_master.py a.wav" })));
+    assert(ok(s.tool("Bash", { command: "python tools/production_run.py catalog" })), "executor is free");
+  });
+
+  test("madde 5: the identical failed call is not repeated; a changed call runs", () => {
+    const s = claude("repeat");
+    s.prompt("Bağımlılıkları kur -go");
+    s.post("Bash", { command: "pip install nope-pkg" }, "No matching distribution");
+    assert(denied(s.tool("Bash", { command: "pip install nope-pkg" })));
+    assert(ok(s.tool("Bash", { command: "pip install nope-pkg==1.0" })));
+  });
+
+  test("madde 6: news script only after every claims.json source was actually fetched", () => {
+    const s = claude("news");
+    const brief = ctx(s.prompt("Sahi Teknoloji için gündem haberi videosu yapacağız, konu seedance 2.6 -go"));
+    const ws = /Çalışma: (\S+?)\./.exec(brief)?.[1];
+    assert(ws, "workspace");
+    s.post("Read", { file_path: path.join(root, ".agents/skills/genstudio-script/SKILL.md") });
+    const story = () => s.tool("Write", { file_path: path.join(ws, "01_story_radio.json"), content: "{}" });
+    assert(denied(story()), "no claims yet");
+    fs.writeFileSync(path.join(ws, "claims.json"), JSON.stringify([{ text: "16 Aralık'ta tanıtıldı", sources: [{ url: "https://technode.com/a" }] }]));
+    assert(denied(story()) , "source not fetched");
+    s.post("WebFetch", { url: "https://technode.com/a", prompt: "x" });
+    assert(ok(story()));
+  });
+
+  test("madde 3, 8, 9 and 2", () => {
+    const r = claude("review");
+    r.prompt("Yazdığın metni oku ve eleştir -go");
+    assert(denied(r.tool("Write", { file_path: path.join(root, "a.md"), content: "x" })));
+    assert(ok(r.tool("Read", { file_path: path.join(root, "README.md") })));
+    const s = claude("records");
+    s.prompt("Bir şey yap -go");
+    assert(denied(s.tool("Write", { file_path: path.join(home, ".genstudio", "sessions", "x.json"), content: "{}" })));
+    assert(denied(s.tool("Write", { file_path: path.join(root, "knowledge", "lessons.jsonl"), content: "x" })));
+    assert(denied(s.tool("mcp__claude-code-remote__send_message", { session_id: "session_x", message: "hi" })));
+    const m = claude("msg");
+    m.prompt("session_abc oturumuna durumu yaz -go");
+    assert(ok(m.tool("mcp__claude-code-remote__send_message", { session_id: "session_abc", message: "durum" })));
+  });
+
+  test("a wrongly refused identical call goes through on the third try", () => {
+    const s = claude("valve");
+    s.prompt("Bir şey yap -go");
+    const call = () => s.tool("Write", { file_path: path.join(root, "knowledge", "lessons.jsonl"), content: "x" });
+    assert(denied(call())); assert(denied(call())); assert(ok(call()));
+  });
+
   test("a broken event never stops work", () => {
     const r = spawnSync(process.execPath, [hook, "claude"], { input: "{bozuk", env, encoding: "utf8" });
     assert.equal(r.status, 0);

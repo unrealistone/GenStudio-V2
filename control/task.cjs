@@ -38,6 +38,13 @@ function commands(text) {
 }
 const body = text => String(text ?? "").replace(/(?:^|\s)-(?:go|repo|learn|uzun)(?=$|\s|[.,!?;:])/gi, " ").replace(/\s+/g, " ").trim();
 
+// Critique-only requests ("metni oku, eleştir") must not turn into edits or production (madde 3).
+function review(text) {
+  const s = String(text).toLocaleLowerCase("tr");
+  return /\b(?:eleştir\w*|elestir\w*|kritik|değerlendir\w*|degerlendir\w*|yorumla\w*|incele\w*)\b/.test(s)
+    && !/\b(?:düzelt\w*|duzelt\w*|yeniden yaz\w*|değiştir\w*|degistir\w*|uygula\w*|üret\w*|uret\w*|yap\b|yapın|oluştur\w*|ekle\w*|sil\w*|güncelle\w*)\b/.test(s);
+}
+
 // Returns {state, started:boolean, continued:boolean}
 function onPrompt(state, text, describe) {
   const next = { ...state };
@@ -58,9 +65,32 @@ function onPrompt(state, text, describe) {
     return { state: { ...next, pending: [] }, started: false, continued: true };
   }
   if (!request) return { state: next, started: false, continued: false };
-  next.active = { id: crypto.randomUUID(), text: request, learn: c.learn, started: Date.now(), production: spec ?? null };
+  next.active = { id: crypto.randomUUID(), text: request, learn: c.learn, started: Date.now(), production: spec ?? null,
+    review: !spec && review(request), brainWrite: /\b(?:ai brain|brain|wiki|obsidian)\b[^.!?\n]{0,60}\b(?:kaydet|ekle|yaz|güncelle|guncelle|not al)/i.test(request) };
   next.pending = [];
   return { state: next, started: true, continued: false };
 }
 
-module.exports = { hash, dir, fileFor, load, save, ownText, commands, onPrompt };
+// What the hook itself saw during the task (skills read, pages fetched, failed calls, refusals).
+// Append-only so parallel tool calls cannot overwrite each other. The agent cannot write it (guard.cjs).
+const ledgerFile = file => file.replace(/\.json$/, ".ledger.jsonl");
+function record(file, rec) {
+  try { fs.mkdirSync(path.dirname(file), { recursive: true, mode: 0o700 }); fs.appendFileSync(ledgerFile(file), JSON.stringify({ ...rec, at: Date.now() }) + "\n", { mode: 0o600 }); } catch {}
+}
+function ledger(file, taskId) {
+  const out = { skills: new Set(), urls: new Set(), failed: new Set(), denied: new Map() };
+  let lines = [];
+  try { lines = fs.readFileSync(ledgerFile(file), "utf8").split("\n"); } catch {}
+  for (const l of lines) {
+    let r; try { r = JSON.parse(l); } catch { continue; }
+    if (r.task !== taskId) continue;
+    if (r.t === "skill") out.skills.add(r.v);
+    else if (r.t === "url") out.urls.add(r.v);
+    else if (r.t === "fail") out.failed.add(r.v);
+    else if (r.t === "ok") out.failed.delete(r.v);
+    else if (r.t === "deny") out.denied.set(r.v, (out.denied.get(r.v) ?? 0) + 1);
+  }
+  return out;
+}
+
+module.exports = { hash, dir, fileFor, load, save, ownText, commands, onPrompt, record, ledger, ledgerFile };

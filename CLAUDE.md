@@ -10,6 +10,7 @@
 - Seslendirme metni, senaryo ve haber anlatımı `genstudio-script` skill'iyle yazılır; haberde her iddia kaynağıyla `claims.json`'a girer.
 - Bulutta Gemini anahtarı veya rclone yoksa Gemini sesi ve Drive erişimi Modal `genstudio-drive` köprüsüdür: `python tools/modal_bridge.py guide`, Modal MCP (ortam `genstudio`). Yeni anahtar, OAuth veya ücretli servis isteme; anahtar yazdırma.
 - Drive proje klasörü `GenStudio/Projects`. AI Brain, Drive'daki mevcut Obsidian kasasıdır ve okuma kaynağıdır; ikinci kasa açma.
+- Sistem kuralları işlem anında zorlar ve doğru adımı aynı mesajda söyler: bir skill'e ait araç (ve metin/altyazı çıktısı) o skill okunmadan çalışmaz; başarısız çağrı aynen tekrarlanmaz; haber metni `claims.json` kaynakları gerçekten açılmadan üretilmez; eleştiri görevinde dosya değişmez; AI Brain'e yalnız istenince yazılır; sistem kayıtlarına (`~/.genstudio`, `job.json`, `knowledge/lessons.jsonl`) ajan yazmaz.
 - Kural ve denetim dosyaları (`RULES.md`, `CLAUDE.md`, `AGENTS.md`, `control/`, `.claude/`, `.codex/`) yalnız kullanıcının `-repo` komutuyla değişir. Diğer repo dosyalarına yazma, commit ve push `-go` ile serbesttir; force push yapma.
 - `-learn`: inceleme ve taslak; kalıcı bilgi veya yetenek değişikliği yalnız kullanıcının açık isteğiyle (`knowledge/LEARNING.md`).
 - Alt ajana iş verirken görevi, kapsamı ve RULES.md'nin bağlayıcı olduğunu aktar.
