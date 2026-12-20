@@ -52,3 +52,11 @@ GenStudio'da tek bir stil veya tek bir motor dayatılmaz; ancak **"pikselli kü�
 - **Motor ve araç seçimi (cihaz bağımsız):** İşe en uygun kurulu kompozisyon motorunu, görüntü üreticisini veya NLE aracını kullan. Motor eksikse yetkilendirilmiş görevde ücretsiz ve güvenilir kurulumu değerlendir; ek ücret veya kalıcı davranış değişikliği gerekiyorsa ilgili özel kurala uy. Nitelikli görseli ham şekil çizimiyle ikame etme. Harita gereken sahnelerde gerçek coğrafi veri (`MapLibre GL JS` + yükselti verisi), katmanlı objelerde arka planı temizlenmiş şeffaf kesimler (`rembg` ile `u2net` CPU modeli) kullan. Blender, MCP, yerel GPU veya tarayıcı/WebGL seçeneklerinden gerçek iş için en uygunu seç; sırf motor türü nedeniyle eleme.
 - **Bağlam ve kesim doğrulaması:** Dış kaynaklı görsellerde konuya veya döneme aykırı yabancı unsurlar varsa ham hâliyle kullanma; görseli ele veya kesimle temizleyip gözle doğrula.
 - **Hız ve revizyon disiplini:** Aşırı büyük görselleri render öncesi ekrandaki hedef boyutuna ölçekle, hareket bulanıklığını yalnızca hızlı geçiş anlarında kullan, revizyonlarda tüm video yerine yalnızca değişen bölümleri yeniden render et. Motor hız ölçümleri ve teknik notlar için gerekirse `knowledge/README.md` üzerinden `AI Brain` uzmanlık arşivine bak.
+
+## Uygulama kontrolü
+Bu skill'i uygularken, her adımdan önce ve adımı yaptıktan hemen sonra kendine sor. Bir maddeye "hayır" diyorsan devam etmeden o anda düzelt.
+- `brands/<marka>/BRAND.md` okundu ve görsel dil ona uyuyor mu?
+- Görsel kaynağı konuya uygun mu (tarihi konuda tam çözünürlüklü arşiv `media_fetch.py --min-width 1920`; modern konuda resmi/gerçek görsel veya `image_cloud.py`)?
+- Küçük görseli büyütme, boş HTML kartı, ilkel şekil/uydurma harita, marka dışı süs yok mu?
+- Render öncesi `asset_gate.py` (doğru `--aspect`) ve `preview_frames.py` önizlemesinden geçirdin mi?
+- Motor işe göre mi seçildi (HyperFrames/motion-kit, map-kit, Manim, Remotion, render_webgl), alışkanlıkla değil?

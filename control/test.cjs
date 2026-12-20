@@ -216,6 +216,30 @@ try {
     assert(denied(call())); assert(denied(call())); assert(ok(call()));
   });
 
+  test("self-check: before applying a skill and right after its tool runs, once each", () => {
+    const s = claude("selfcheck");
+    s.prompt("Bu sese altyazı hazırla -go");
+    const read = ctx(s.post("Read", { file_path: path.join(root, ".agents/skills/genstudio-subtitles/SKILL.md") }));
+    assert.match(read, /öz-kontrol \(başlamadan\) — genstudio-subtitles/);
+    assert.match(read, /diğer hazır adaylar/);
+    const after = ctx(s.post("Bash", { command: "python engine/subtitle-kit/make_ass.py w.json o.ass --aspect 9:16" }));
+    assert.match(after, /öz-kontrol \(az önce make_ass\.py\)/);
+    assert.equal(ctx(s.post("Bash", { command: "python engine/subtitle-kit/make_ass.py w2.json o2.ass --aspect 9:16" })), "", "not repeated");
+    assert.equal(ctx(s.post("Bash", { command: "ls" })), "", "unrelated calls stay quiet");
+    const w = ctx(s.post("Write", { file_path: path.join(root, "out", "final.srt"), content: "x" }));
+    assert.match(w, /az önce final\.srt/);
+    for (const f of fs.readdirSync(path.join(root, ".agents/skills")).filter(n => fs.existsSync(path.join(root, ".agents/skills", n, "SKILL.md"))))
+      assert.match(fs.readFileSync(path.join(root, ".agents/skills", f, "SKILL.md"), "utf8"), /## Uygulama kontrolü\n/, f);
+  });
+
+  test("antigravity gets the self-check at its next model call", () => {
+    const ag = (hookEventName, extra = {}) => run("antigravity", { conversationId: "agsc", hookEventName, cwd: root, ...extra });
+    ag("PreInvocation", { lastUserInput: "Ses miksajını yap -go", invocationNum: 0 });
+    assert.deepEqual(ag("PostToolUse", { toolCall: { name: "view_file", args: { AbsolutePath: path.join(root, ".agents/skills/genstudio-audio-edit/SKILL.md") } } }).json, {});
+    assert.match(ctx(ag("PreInvocation", { lastUserInput: "Ses miksajını yap -go", invocationNum: 1 })), /öz-kontrol \(başlamadan\) — genstudio-audio-edit/);
+    assert.deepEqual(ag("PreInvocation", { lastUserInput: "x", invocationNum: 2 }).json, {});
+  });
+
   test("a broken event never stops work", () => {
     const r = spawnSync(process.execPath, [hook, "claude"], { input: "{bozuk", env, encoding: "utf8" });
     assert.equal(r.status, 0);

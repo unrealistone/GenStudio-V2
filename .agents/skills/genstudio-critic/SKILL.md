@@ -37,3 +37,11 @@ Tasarım odaklı kompozisyonlarda (marka, ürün, lansman, showreel, motion grap
 - Herhangi bir kriter **3 veya altındaysa** ya da `report.json` içinde teknik uyarı (`warnings`) varsa çıktı **KALDI** sayılır; sorunlar maddelenip kökünden düzeltilir.
 - Dinleyemediğin ses hissiyatını dinlemiş gibi iddia etme; teknik ölçümleri verip kulak kontrolü gerektiğini açıkça söyle.
 - Aynı sahne 2 denemede düzelmiyorsa körlemesine tekrar render alma; mevcut görev kapsamında daha uygun, doğrulanmış ücretsiz yönteme geç. Yalnız çözüm kapsam dışı, maliyetli veya yaratıcı karar gerektiriyorsa kullanıcıya sor.
+
+## Uygulama kontrolü
+Bu skill'i uygularken, her adımdan önce ve adımı yaptıktan hemen sonra kendine sor. Bir maddeye "hayır" diyorsan devam etmeden o anda düzelt.
+- Render öncesi `asset_gate.py` (doğru `--aspect`) ve `preview_frames.py` önizlemesini çalıştırıp gözle baktın mı?
+- Render sonrası `critic_pack.py` ile kareleri ve `report.json`'u ürettin mi; uyarı varsa işi geçmiş saymıyor musun?
+- 8 kriterden (ilk kare, netlik, okunabilirlik, marka, ritim, anlatım-görsel eşleşmesi, ses, slayt şablonu) 3 ve altı olan var mı? Varsa kökünden düzelt.
+- Dinlemediğin sesi dinlemiş gibi, görmediğin kareyi görmüş gibi yazmıyor musun?
+- Aynı sahne iki denemede düzelmediyse körlemesine tekrar render yerine başka yönteme geçtin mi?

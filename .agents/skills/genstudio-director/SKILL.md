@@ -48,3 +48,11 @@ Yeni yönetilen görevde mevcut bağlam otomatik yüklenir. Aşağıdaki adımla
 - **Araç seçimi:** Kurulu ve uygun Blender, ComfyUI, Stable Diffusion, Adobe uygulaması, yerel GPU motoru, MCP, CLI veya yerleşik görsel üreticisi sırf araç türü yüzünden elenmez. Kalite, gerçek çalışabilirlik, maliyet, süre ve göreve uyumu karşılaştır; gereksiz kurulum yapma. Cihaz bağımsızlığı her cihazda aynı motoru kullanma zorunluluğu değildir.
 - **Sade ve kısa iletişim:** Kullanıcıya iç sistem terimleriyle uzun soru listeleri (hangi teknik tür etiketi, `PROJECT.md` yazılsın mı vb.) yığma. İç teknik kararlar için en uygun varsayılanı önerip yalnızca gerçekten netleştirilmesi gereken yaratıcı/içerik kararlarını kısa ve sade Türkçe ile sor.
 - **Google Drive + `PROJECT.md`:** Ham medya, sesler, onaylı görseller ve bitmiş çıktılar Google Drive proje klasöründe kalır; her aşama sonunda `PROJECT.md` güncellenir ki başka cihaz veya başka ajan (Claude, Codex, Antigravity, Kimi) kaldığı yerden devam etsin.
+
+## Uygulama kontrolü
+Bu skill'i uygularken, her adımdan önce ve adımı yaptıktan hemen sonra kendine sor. Bir maddeye "hayır" diyorsan devam etmeden o anda düzelt.
+- `route_project.py` ile tür rotasını çıkardın ve marka profilini okudun mu?
+- Yalnız bu videoya gereken playbook'ları mı okudun (bağlamı şişirmeden)?
+- Her sahne/vuruş için motor, anlattığı şeye göre mi seçildi (gerçek haber → gerçek klip, mekanizma → 3D/şema, sayı → veri grafiği)?
+- Metin `genstudio-script`, görsel `genstudio-visuals`+`genstudio-motion-craft`, altyazı `genstudio-subtitles`, ses `genstudio-audio-edit` yolundan mı geçiyor?
+- Bitmiş dosya `production_run.py finish` ile ölçülüp teslim ediliyor mu?

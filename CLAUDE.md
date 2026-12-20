@@ -14,5 +14,6 @@
 - Kural ve denetim dosyaları (`RULES.md`, `CLAUDE.md`, `AGENTS.md`, `control/`, `.claude/`, `.codex/`) yalnız kullanıcının `-repo` komutuyla değişir. Diğer repo dosyalarına yazma, commit ve push `-go` ile serbesttir; force push yapma.
 - `-learn`: inceleme ve taslak; kalıcı bilgi veya yetenek değişikliği yalnız kullanıcının açık isteğiyle (`knowledge/LEARNING.md`).
 - Alt ajana iş verirken görevi, kapsamı ve RULES.md'nin bağlayıcı olduğunu aktar.
+- Bir skill'i okuduğun an ve o skill'in aracını çalıştırdığın ya da çıktısını yazdığın an, sistem skill'in "Uygulama kontrolü" listesini ve o parçanın diğer hazır adaylarını önüne koyar. Listeyi o anda kendine sor; "hayır" dediğin maddeyi devam etmeden düzelt, daha uygun aday varsa ona geç.
 - Hata alıp başka yoldan çözdüğün adımlar sistemce ders olarak kaydedilir (`knowledge/lessons.jsonl`) ve sonraki işlerin özetine girer.
 - Teslim gerçek çıktıdır. Yanıtların kısa ve sade olsun.

@@ -93,3 +93,11 @@ Doğrulama ve görsel denetim geçtikten sonra yalnızca temiz, doğrulanmış d
 - Kanıt ve ölçü doğrulama kayıtları (`evidence.json`, `verify_report.json`)
 - Görsel inceleme panosu (`cad_sheet.png`) ve varsa detay makroları
 - Kısa, dürüst teslim özeti: doğrulanan ölçüler, `inferred`/`unknown` kalan noktalar ve test edilmemiş ortam/yazıcı sınırları.
+
+## Uygulama kontrolü
+Bu skill'i uygularken, her adımdan önce ve adımı yaptıktan hemen sonra kendine sor. Bir maddeye "hayır" diyorsan devam etmeden o anda düzelt.
+- Modellemeden önce `evidence.json` yazıldı mı; her ölçü verified/derived/inferred/unknown olarak etiketli, unknown uydurulmadı mı?
+- Önce ana siluet, sonra özellikler mi; topoloji `1 solid / 1 shell` (hedef buysa) sağlanıyor mu?
+- `cad_verify.py` ile STEP round-trip, ölçü toleransı ve 6 görünüm + kesit render alındı mı?
+- Renderları gerçek ürün referanslarıyla yan yana koyup siluet, kanal, kaburga, yazı ve simetriyi karşılaştırdın mı?
+- venv ve geçici çıktılar Drive/Git dışında mı?

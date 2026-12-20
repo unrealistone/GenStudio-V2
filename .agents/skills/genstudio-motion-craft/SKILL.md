@@ -44,3 +44,11 @@ Projeye göre `route_project.py` yönlendirmesiyle şu kurulu kılavuzları aç:
 - `playbooks/motion-design/shot-composition.md`
 - `playbooks/kinetic-typography/kinetic-typography.md`
 - `playbooks/design-craft/better-motion.md` & `better-typography.md`
+
+## Uygulama kontrolü
+Bu skill'i uygularken, her adımdan önce ve adımı yaptıktan hemen sonra kendine sor. Bir maddeye "hayır" diyorsan devam etmeden o anda düzelt.
+- Her anda tek ana odak ve çerçevede en az %30–40 boşluk var mı?
+- Yazı girişleri düz opacity değil, `maskedWordReveal`/`maskedClipWipe` gibi maskeli mi?
+- Giriş/çıkışlar ağırlıklı easing (`power3.out`, `expo.out`) ve 40–80 ms stagger ile mi; linear yalnız sürekli kaymada mı?
+- Her görsel o anda söylenen cümleyle birebir örtüşüyor mu; tam ekran foto + dev sayı + küçük etiket şablonu yok mu?
+- Geçişler aynı eksende hareket ortasında mı bağlanıyor; ses ritmiyle birlikte izleyerek kontrol ettin mi?

@@ -51,3 +51,11 @@ Ek ücretli servis kullanılmaz. MCP, ComfyUI, Stable Diffusion, Blender ve diğ
 - Sıfırdan basit geometrilerle karmaşık gerçek dünya objesi/yüzeyi taklit etmeye çalışmak yerine ücretsiz ve telifsiz (**CC0 / kamu malı**) kaynaklardan yararlanılır: **Poly Haven API** (PBR dokular, HDRI, `.glb` modeller), **ambientCG**, **NASA 3D**, **Smithsonian 3D**, **Quaternius**.
 - Büyük ortam görselleri, hedef yerleşim ve bellek gereksinimine göre ölçeklenir; detay ihtiyacı varsa 2K'ya körlemesine indirilmez.
 - Final çıktı kullanıcıya sunulmadan önce gömülü 2x2 önizleme görseli (veya `tools/critic_pack.py`) mutlaka gözle kontrol edilir; teknik veya görsel hata gizlenmez.
+
+## Uygulama kontrolü
+Bu skill'i uygularken, her adımdan önce ve adımı yaptıktan hemen sonra kendine sor. Bir maddeye "hayır" diyorsan devam etmeden o anda düzelt.
+- 3D gerçekten gerekli mi (derinlik/bakış açısı/uzamsal ilişki); aynı etki 2D veya gerçek görüntüyle daha iyi verilemiyor mu?
+- Karmaşık obje sıfırdan basit geometriyle değil, CC0 kaynaktan (Poly Haven, ambientCG, NASA) mı geliyor?
+- Tam render öncesi tek/4 kare önizlemeyi gözle doğruladın mı?
+- Blender'da renk yönetimi AgX, şeffaflık ayarları doğru mu; kalite gerekiyorsa Cycles mi?
+- Teslim öncesi 2x2 önizleme veya `critic_pack.py` çıktısına bizzat baktın mı?

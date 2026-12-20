@@ -47,3 +47,11 @@ Bu araç şunları teknik olarak garanti eder:
 ## 3. Final Birleştirme ve Düzenlenebilir Çıktı
 - Video + `master_48k.wav` birleştirirken her zaman `-c:a aac -b:a 256k -ar 48000 -ac 2` kullan.
 - Kullanıcı kurgu programında elle ince ayar isterse `python tools/export_timeline.py <plan.json> <exports/timeline>` ile DaVinci Resolve Free (`.fcpxml`), `.otio` ve `.edl` çıkar.
+
+## Uygulama kontrolü
+Bu skill'i uygularken, her adımdan önce ve adımı yaptıktan hemen sonra kendine sor. Bir maddeye "hayır" diyorsan devam etmeden o anda düzelt.
+- Ses efekti gerçek, ticari güvenli kaynaktan mı (Sonniss/Freesound CC0/Kenney); sinüs dalgasıyla sahte efekt yok mu?
+- Ham ses çok kısıksa önce LUFS ölçüp ön kazanç/temizlik yaptın mı?
+- Miksi `audio_master.py --polish` ile mi yapıyorsun (sidechain ducking, -14 LUFS / -1.5 dBTP, 48 kHz stereo)?
+- Birleştirmede `-c:a aac -b:a 256k -ar 48000 -ac 2` kullanıyor musun?
+- Türkçe telaffuzu, harf yutmayı, dip gürültüsünü ve sondaki tıkı gerçekten kontrol ettin mi; edge-tts gibi robotik ses yok mu?

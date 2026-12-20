@@ -78,7 +78,7 @@ function record(file, rec) {
   try { fs.mkdirSync(path.dirname(file), { recursive: true, mode: 0o700 }); fs.appendFileSync(ledgerFile(file), JSON.stringify({ ...rec, at: Date.now() }) + "\n", { mode: 0o600 }); } catch {}
 }
 function ledger(file, taskId) {
-  const out = { skills: new Set(), urls: new Set(), failed: new Set(), denied: new Map() };
+  const out = { skills: new Set(), urls: new Set(), failed: new Set(), denied: new Map(), checked: new Set() };
   let lines = [];
   try { lines = fs.readFileSync(ledgerFile(file), "utf8").split("\n"); } catch {}
   for (const l of lines) {
@@ -89,6 +89,7 @@ function ledger(file, taskId) {
     else if (r.t === "fail") out.failed.add(r.v);
     else if (r.t === "ok") out.failed.delete(r.v);
     else if (r.t === "deny") out.denied.set(r.v, (out.denied.get(r.v) ?? 0) + 1);
+    else if (r.t === "checked") out.checked.add(r.v);
   }
   return out;
 }

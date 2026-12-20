@@ -59,3 +59,11 @@ Detaylı 12 kurgu doğruluk kuralı için: `playbooks/b-roll-talking-head/video-
    python tools/export_timeline.py <scenes/sync_plan.json> <exports/timeline>
    ```
    Aynı anda `.otio`, DaVinci Resolve Free uyumlu `.fcpxml` ve `.edl` üretir.
+
+## Uygulama kontrolü
+Bu skill'i uygularken, her adımdan önce ve adımı yaptıktan hemen sonra kendine sor. Bir maddeye "hayır" diyorsan devam etmeden o anda düzelt.
+- Görüntüyü birkaç kareye bakıp değil, `footage_sync.py analyze`/`transcribe` çıktısıyla mı anlıyorsun?
+- Kesimler kelime sınırında, 30–200 ms tamponla ve 30 ms ses crossfade ile mi?
+- Önemli tıklama/yazım adımı kesilmedi mi; sessizlik kesimi türe uygun mu (Shorts 0.12s, eğitim 0.18s, belgeselde agresif kesim yok)?
+- Kesim noktalarını `cut_boundary_check.py` ile siyah kare ve ses için kontrol ettin mi?
+- Altyazı en sonda mı ekleniyor?

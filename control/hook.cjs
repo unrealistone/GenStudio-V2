@@ -100,20 +100,73 @@ function claimHandOver(prompt) {
 function observe(file, id, e) {
   const rec = (t, v) => task.record(file, { task: id, t, v });
   const key = guard.callKey(e.tool, e.input);
-  if (e.type === "PostToolUseFailure") return rec("fail", key);
+  const read = [];
+  if (e.type === "PostToolUseFailure") { rec("fail", key); return { read }; }
   rec("ok", key);
   const input = e.input ?? {}, cmd = String(input.command ?? input.CommandLine ?? "");
   const skillOf = p => /(?:^|[\\/])skills[\\/]([A-Za-z0-9_.-]+)[\\/]SKILL\.md$/.exec(String(p ?? ""))?.[1];
-  for (const p of [input.file_path, input.path, input.Path, input.AbsolutePath]) { const s = skillOf(p); if (s) rec("skill", s); }
-  if (e.tool === "Skill" && typeof input.skill === "string") rec("skill", input.skill.split(":").pop());
+  for (const p of [input.file_path, input.path, input.Path, input.AbsolutePath]) { const s = skillOf(p); if (s) read.push(s); }
+  if (e.tool === "Skill" && typeof input.skill === "string") read.push(input.skill.split(":").pop());
   if (guard.SHELLS.has(e.tool) && /\b(?:cat|head|tail|sed|less|more|type|Get-Content)\b/.test(cmd))
-    for (const m of cmd.matchAll(/(?:^|[\s"'])([^\s"']*skills[\\/][A-Za-z0-9_.-]+[\\/]SKILL\.md)/g)) { const s = skillOf(m[1]); if (s) rec("skill", s); }
+    for (const m of cmd.matchAll(/(?:^|[\s"'])([^\s"']*skills[\\/][A-Za-z0-9_.-]+[\\/]SKILL\.md)/g)) { const s = skillOf(m[1]); if (s) read.push(s); }
+  for (const s of read) rec("skill", s);
   const urls = new Set();
   if (/fetch|browser|navigate|read_page|get_page_text|read_url|web_fetch|FetchURL/i.test(e.tool) || e.tool === "WebFetch")
     for (const v of [input.url, input.Url, input.URL, e.response?.url, e.response?.final_url]) if (typeof v === "string" && /^https?:\/\//i.test(v)) urls.add(v);
   if (guard.SHELLS.has(e.tool) && /\b(?:curl|wget|Invoke-WebRequest|iwr)\b/.test(cmd))
     for (const m of cmd.matchAll(/https?:\/\/[^\s"'<>]+/g)) urls.add(m[0]);
   for (const u of urls) rec("url", u);
+  return { read };
+}
+
+// Self-check at the moment of work: when a skill is read (before applying it) and right after one of
+// its tools runs or its output is written, the skill's own "Uygulama kontrolü" list is put in front of
+// the agent with the part's best ready-made candidates. Once per skill/tool per task, kept short.
+function skillChecklist(name) {
+  for (const base of [".agents/skills", ".claude/skills"]) {
+    try {
+      const text = fs.readFileSync(path.join(root, base, name, "SKILL.md"), "utf8");
+      const m = /## Uygulama kontrolü\n[^\n]*\n([\s\S]*?)(?=\n## |$)/.exec(text);
+      if (m) return m[1].trim();
+    } catch {}
+  }
+  return "";
+}
+function skillDescription(name) {
+  try { return /description:\s*>?-?\s*\n?([\s\S]*?)\n---/.exec(fs.readFileSync(path.join(root, ".agents/skills", name, "SKILL.md"), "utf8"))?.[1].replace(/\s+/g, " ").trim() ?? name; } catch { return name; }
+}
+function selfCheck(file, active, e, seenNow) {
+  const once = k => {
+    const done = task.ledger(file, active.id).checked;
+    if (done.has(k)) return false;
+    task.record(file, { task: active.id, t: "checked", v: k });
+    return true;
+  };
+  const parts = [];
+  for (const s of seenNow.read) {
+    const list = skillChecklist(s);
+    if (!list || !once("before:" + s)) continue;
+    const alts = require("./candidates.cjs").candidates(root, skillDescription(s), 5).filter(c => !c.path.includes("/" + s + "/")).slice(0, 3);
+    parts.push("GenStudio öz-kontrol (başlamadan) — " + s + ":\n" + list
+      + (alts.length ? "\nBu parça için diğer hazır adaylar: " + alts.map(c => c.path).join(", ") + ". Seçtiğin yol bunların içinde en uygunu mu? Değilse şimdi değiştir." : ""));
+  }
+  if (e.type === "PostToolUse") {
+    const input = e.input ?? {}, cmd = String(input.command ?? input.CommandLine ?? "");
+    const owners = [];
+    if (guard.SHELLS.has(e.tool)) for (const tok of cmd.split(/[\s;&|<>()"'`=]+/)) { const set = guard.skillMap(root).get(path.basename(tok)); if (set) owners.push([...set][0] + "|" + path.basename(tok)); }
+    if (guard.WRITES.has(e.tool)) {
+      const t = String(input.file_path ?? input.path ?? input.TargetFile ?? "");
+      if (/01_story_radio\.json$|[\\/]script[\\/][^\\/]+$/.test(t) && !/narration\.txt$/.test(t)) owners.push("genstudio-script|" + path.basename(t));
+      if (/\.(?:ass|srt|vtt)$/i.test(t)) owners.push("genstudio-subtitles|" + path.basename(t));
+    }
+    for (const o of owners) {
+      const [s, what] = o.split("|");
+      const list = skillChecklist(s);
+      if (!list || !once("after:" + o)) continue;
+      parts.push("GenStudio öz-kontrol (az önce " + what + ") — " + s + ":\n" + list + "\nBirine \"hayır\" diyorsan devam etmeden şimdi düzelt.");
+    }
+  }
+  return parts.join("\n\n");
 }
 
 function persistLessons() {
@@ -175,7 +228,9 @@ function main() {
 
   if (e.type === "PostToolUse" || e.type === "PostToolUseFailure") {
     if (!state.active) return out({});
-    observe(file, state.active.id, e);
+    const seenNow = observe(file, state.active.id, e);
+    let check = "";
+    try { check = selfCheck(file, state.active, e, seenNow); } catch {}
     const lf = file.replace(/\.json$/, ".lessons.json");
     let pending = {};
     try { pending = JSON.parse(fs.readFileSync(lf, "utf8")); } catch {}
@@ -183,7 +238,16 @@ function main() {
       { lessonPending: pending, request: { text: state.active.text } });
     try { fs.writeFileSync(lf, JSON.stringify(seen.active.lessonPending ?? {}), { mode: 0o600 }); } catch {}
     if (seen.lesson) lessons.append(root, seen.lesson);
-    return out({});
+    if (check && platform === "antigravity") { task.save(file, { ...task.load(file), pendingCheck: [task.load(file).pendingCheck, check].filter(Boolean).join("\n\n") }); return out({}); }
+    return context("PostToolUse", check);
+  }
+
+  if (e.type === "Invocation") {
+    // Antigravity has no context channel after a tool; the self-check goes in at the next model call.
+    if (!state.pendingCheck) return out({});
+    const msg = state.pendingCheck;
+    task.save(file, { ...state, pendingCheck: "" });
+    return context("UserPromptSubmit", msg);
   }
 
   if (e.type === "Stop") { persistLessons(); return out({}); }
