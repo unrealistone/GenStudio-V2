@@ -322,6 +322,36 @@ ROUTES = {
             "Keep B-roll tightly relevant to the exact words spoken; avoid random generic stock footage.",
         ],
     },
+    "pixel-art": {
+        "label": "HD-2D Pixel-Art Video / 16-Bit & Retro Sprite Animation (1:1, 9:16, 16:9)",
+        "primary_engines": [
+            "Pixel-Kit (engine/pixel-kit/starter_scene.html — Integer Pixel Grid + WebGL2 GLSL ES 3.0 HDR Bloom & Bayer Dither)",
+            "WebCodecs GPU Renderer (tools/render_webcodecs.mjs --file-url)",
+            "FFmpeg Master Assembly",
+        ],
+        "optional_engines": [
+            "Pixel sprite sheets / quantized transparent PNG layers on pxCanvas",
+            "Playwright offline capture (tools/.runtime/motion-tools)",
+        ],
+        "playbooks": [
+            "playbooks/pixel-art/pixel-art-video.md",
+            "playbooks/motion-design/shot-composition.md",
+            "playbooks/design-craft/better-colors.md",
+            "playbooks/design-craft/better-typography.md",
+        ],
+        "tools_sequence": [
+            "Copy engine/pixel-kit/starter_scene.html to projects/<slug>/index.html and build topic-specific pixel choreography",
+            "node tools/render_webcodecs.mjs --html projects/<slug>/index.html --out projects/<slug>/silent.mp4 --sheet projects/<slug>/sheet.png --fps 30 --duration 10.0 --width <W> --height <H> --bitrate 8000000 --file-url",
+            "python tools/audio_master.py --voice <premix.wav> --target-lufs -14.0 --target-tp -1.5 --out <master_48k.wav>",
+            "python tools/critic_pack.py <final.mp4> <critic_dir>",
+        ],
+        "risks": [
+            "Keep integer pixel scaling (PS=4, imageSmoothingEnabled=false) before WebGL2 post-processing; never stretch blurry canvases.",
+            "Avoid binary slope shading on procedural hills/dunes (causes vertical seams); interpolate slope RGB smoothly.",
+            "Clip eclipse/shadow overlays to their target shape and keep additive flares tight so pixel silhouettes stay readable.",
+            "Do not install heavy game engines (Godot/Unity/Blender) for pixel-art videos when Pixel-Kit + WebCodecs renders natively on GPU.",
+        ],
+    },
     "hybrid": {
         "label": "Hybrid Multi-Technique Video (Combine Engines Scene-by-Scene; 16:9 or 9:16)",
         "primary_engines": ["FFmpeg Master Assembly", "HyperFrames + Motion-Kit", "Select per scene: Archives / Verified Media / Charts / 2D Illustration / Manim / Map / Screen Recording"],
@@ -422,6 +452,8 @@ def parse_genre(value: str) -> str:
     words = set(plain.split())
     if "showreel" in words or words in ({"kinetik", "marka", "filmi"}, {"motion", "design", "marka", "filmi"}):
         return "motion-showreel"
+    if words & {"pixel", "piksel", "pixelart", "hd2d", "16bit", "8bit", "sprite", "retro"}:
+        return "pixel-art"
     raise argparse.ArgumentTypeError(f"Unknown category {value!r}. Use --list for supported categories.")
 
 

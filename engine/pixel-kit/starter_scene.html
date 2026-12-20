@@ -1,0 +1,222 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8" />
+<title>GenStudio HD-2D Pixel-Art Starter Scene</title>
+<style>
+  * { margin: 0; padding: 0; box-sizing: border-box; }
+  html, body { width: 100%; height: 100%; overflow: hidden; background: #0a080c; }
+  canvas { display: block; }
+</style>
+</head>
+<body>
+<canvas id="gl-canvas"></canvas>
+<script>
+(() => {
+  // Configurable via query string (?w=1080&h=1080&dur=10&ps=4) or edit constants directly.
+  const qs = new URLSearchParams(location.search);
+  const W = parseInt(qs.get('w') || '1080', 10);
+  const H = parseInt(qs.get('h') || '1080', 10);
+  const PS = parseInt(qs.get('ps') || '4', 10); // Integer pixel scale (4 -> 270x270 at 1080x1080)
+  const PW = Math.floor(W / PS);
+  const PH = Math.floor(H / PS);
+  const DURATION = parseFloat(qs.get('dur') || '10.0');
+
+  const glCanvas = document.getElementById('gl-canvas');
+  glCanvas.width = W; glCanvas.height = H;
+  glCanvas.style.width = W + 'px'; glCanvas.style.height = H + 'px';
+  const gl = glCanvas.getContext('webgl2', { alpha: false, antialias: false, preserveDrawingBuffer: true });
+
+  const srcC = document.createElement('canvas');
+  srcC.width = W; srcC.height = H;
+  const ctx = srcC.getContext('2d', { alpha: false });
+
+  const pxC = document.createElement('canvas');
+  pxC.width = PW; pxC.height = PH;
+  const px = pxC.getContext('2d');
+  px.imageSmoothingEnabled = false;
+
+  // --- WEBGL2 GLSL ES 3.0 HD-2D POST-PROCESSING (HDR Bloom + Shimmer + Bayer 4x4 Dither + Vignette) ---
+  const VS = `#version 300 es
+  in vec2 a_pos;
+  out vec2 v_uv;
+  void main() {
+    v_uv = vec2(a_pos.x * 0.5 + 0.5, 0.5 - a_pos.y * 0.5);
+    gl_Position = vec4(a_pos, 0.0, 1.0);
+  }`;
+
+  const FS = `#version 300 es
+  precision highp float;
+  in vec2 v_uv;
+  out vec4 fragColor;
+  uniform sampler2D u_tex;
+  uniform vec2 u_res;
+  uniform float u_time;
+  uniform float u_shimmer;
+  uniform float u_bloom;
+
+  float bayer4(vec2 p) {
+    ivec2 c = ivec2(mod(p, 4.0));
+    int idx = c.y * 4 + c.x;
+    float m[16] = float[16](
+      0.0, 8.0, 2.0,10.0,
+     12.0, 4.0,14.0, 6.0,
+      3.0,11.0, 1.0, 9.0,
+     15.0, 7.0,13.0, 5.0
+    );
+    return (m[idx] / 16.0) - 0.5;
+  }
+
+  void main() {
+    vec2 pxSz = 1.0 / u_res;
+    float mask = smoothstep(0.25, 0.72, v_uv.y) * smoothstep(0.95, 0.65, v_uv.y);
+    vec2 uv = v_uv;
+    uv.x += sin(v_uv.y * 55.0 + u_time * 6.0) * 0.0010 * mask * u_shimmer;
+
+    vec3 base = texture(u_tex, uv).rgb;
+    vec3 bloom = vec3(0.0);
+    float totalW = 0.0;
+    for (int y = -3; y <= 3; y++) {
+      for (int x = -3; x <= 3; x++) {
+        vec2 off = vec2(float(x), float(y)) * pxSz * 6.0;
+        vec3 s = texture(u_tex, uv + off).rgb;
+        float lum = dot(s, vec3(0.299, 0.587, 0.114));
+        vec3 hi = max(s - vec3(0.55), vec3(0.0)) * smoothstep(0.50, 0.96, lum);
+        float w = exp(-(float(x*x + y*y)) / 7.5);
+        bloom += hi * w;
+        totalW += w;
+      }
+    }
+    bloom /= totalW;
+
+    float dith = bayer4(gl_FragCoord.xy * 0.25) * 0.014;
+    vec3 col = base + bloom * u_bloom + vec3(dith);
+    vec2 vigUV = v_uv * 2.0 - 1.0;
+    float vig = 1.0 - dot(vigUV * 0.60, vigUV * 0.60);
+    col *= clamp(vig, 0.50, 1.0);
+    fragColor = vec4(clamp(col, 0.0, 1.0), 1.0);
+  }`;
+
+  function compile(type, src) {
+    const s = gl.createShader(type); gl.shaderSource(s, src); gl.compileShader(s);
+    if (!gl.getShaderParameter(s, gl.COMPILE_STATUS)) throw new Error(gl.getShaderInfoLog(s));
+    return s;
+  }
+  const prog = gl.createProgram();
+  gl.attachShader(prog, compile(gl.VERTEX_SHADER, VS));
+  gl.attachShader(prog, compile(gl.FRAGMENT_SHADER, FS));
+  gl.linkProgram(prog); gl.useProgram(prog);
+
+  const vbo = gl.createBuffer();
+  gl.bindBuffer(gl.ARRAY_BUFFER, vbo);
+  gl.bufferData(gl.ARRAY_BUFFER, new Float32Array([-1,-1, 1,-1, -1,1, -1,1, 1,-1, 1,1]), gl.STATIC_DRAW);
+  const aPos = gl.getAttribLocation(prog, 'a_pos');
+  gl.enableVertexAttribArray(aPos);
+  gl.vertexAttribPointer(aPos, 2, gl.FLOAT, false, 0, 0);
+
+  const tex = gl.createTexture();
+  gl.bindTexture(gl.TEXTURE_2D, tex);
+  gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MIN_FILTER, gl.LINEAR);
+  gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MAG_FILTER, gl.LINEAR);
+  gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_S, gl.CLAMP_TO_EDGE);
+  gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_T, gl.CLAMP_TO_EDGE);
+
+  const U = {
+    res: gl.getUniformLocation(prog, 'u_res'),
+    time: gl.getUniformLocation(prog, 'u_time'),
+    shimmer: gl.getUniformLocation(prog, 'u_shimmer'),
+    bloom: gl.getUniformLocation(prog, 'u_bloom'),
+  };
+
+  // --- REUSABLE PIXEL-ART HELPERS ---
+  const clamp = (v, a = 0, b = 1) => Math.max(a, Math.min(b, v));
+  const lerp = (a, b, t) => a + (b - a) * t;
+  const easeOut = (t) => 1 - Math.pow(1 - clamp(t), 3);
+  const hash = (n) => { const x = Math.sin(n * 127.1 + 311.7) * 43758.5453123; return x - Math.floor(x); };
+  const hexToRgb = (h) => { const v = parseInt(h.slice(1), 16); return [(v >> 16) & 255, (v >> 8) & 255, v & 255]; };
+
+  function drawDitherSky(palette, camY) {
+    for (let y = 0; y < PH; y++) {
+      const sy = clamp((y + camY * 0.25) / PH, 0, 0.999);
+      const fi = sy * (palette.length - 1);
+      const i0 = Math.floor(fi), i1 = Math.min(palette.length - 1, i0 + 1);
+      const frac = fi - i0;
+      for (let x = 0; x < PW; x += 2) {
+        const b = ((x % 4) + (y % 4) * 2) / 10.0;
+        px.fillStyle = frac > b ? palette[i1] : palette[i0];
+        px.fillRect(x, y, 2, 1);
+      }
+    }
+  }
+
+  // Smooth terrain layer (no vertical shading seams)
+  function drawSmoothRidge(baseY, amp, freq, phase, colLit, colShade, rimHex, camX, camY, parallax) {
+    const ox = camX * parallax, oy = camY * parallax;
+    const cL = hexToRgb(colLit), cS = hexToRgb(colShade);
+    for (let x = 0; x < PW; x++) {
+      const wx = x + ox;
+      const ridgeY = Math.round(baseY + oy + Math.sin(wx * freq + phase) * amp + Math.sin(wx * freq * 2.1 - phase) * amp * 0.3);
+      const slope = clamp((Math.cos(wx * freq + phase) + 1) * 0.5, 0, 1);
+      const m = Math.pow(slope, 1.3);
+      px.fillStyle = `rgb(${Math.round(lerp(cS[0], cL[0], m))},${Math.round(lerp(cS[1], cL[1], m))},${Math.round(lerp(cS[2], cL[2], m))})`;
+      px.fillRect(x, ridgeY, 1, PH - ridgeY + 20);
+      if (slope > 0.58) {
+        px.fillStyle = rimHex;
+        px.fillRect(x, ridgeY, 1, 2);
+      }
+    }
+  }
+
+  const SKY = ['#0b1026', '#152042', '#263a66', '#4a5c8a', '#8c7aa8', '#d99a7e', '#ffcf87'];
+
+  // Replace renderScene() with your topic-specific pixel-art choreography
+  function renderFrame(tSec) {
+    const t = clamp(tSec, 0, DURATION);
+    const camX = t * 8.0, camY = 0;
+
+    // 1. Pixel-Art Pass (PW x PH)
+    drawDitherSky(SKY, camY);
+    for (let i = 0; i < 40; i++) {
+      const tw = 0.4 + 0.6 * Math.sin(t * 4 + i * 2.3);
+      px.fillStyle = `rgba(255,245,220,${tw * 0.7})`;
+      px.fillRect(Math.floor(hash(i * 7.1) * PW), Math.floor(hash(i * 11.3) * (PH * 0.4)), 1, 1);
+    }
+    const sunX = Math.round(PW * 0.5), sunY = Math.round(PH * 0.44);
+    px.fillStyle = '#ffe599';
+    px.beginPath(); px.arc(sunX, sunY, Math.round(Math.min(PW, PH) * 0.16), 0, Math.PI * 2); px.fill();
+
+    drawSmoothRidge(PH * 0.68, 16, 0.02, 0.4, '#4b4573', '#231f3b', '#ffb88c', camX, camY, 0.3);
+    drawSmoothRidge(PH * 0.80, 14, 0.028, 2.2, '#2e294e', '#141126', '#ffd29d', camX, camY, 0.7);
+
+    // 2. Crisp Nearest-Neighbor Upscale to W x H
+    ctx.fillStyle = '#0a080c'; ctx.fillRect(0, 0, W, H);
+    ctx.imageSmoothingEnabled = false;
+    ctx.drawImage(pxC, 0, 0, W, H);
+    ctx.imageSmoothingEnabled = true;
+
+    // 3. Optional High-Res Overlay / Fade
+    const fade = Math.min(clamp(t / 0.35), clamp((DURATION - t) / 0.35));
+    if (fade < 1) {
+      ctx.fillStyle = `rgba(8,6,12,${1 - fade})`;
+      ctx.fillRect(0, 0, W, H);
+    }
+
+    // 4. WebGL2 HD-2D Shader Pass
+    gl.viewport(0, 0, W, H);
+    gl.bindTexture(gl.TEXTURE_2D, tex);
+    gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA, gl.RGBA, gl.UNSIGNED_BYTE, srcC);
+    gl.uniform2f(U.res, W, H);
+    gl.uniform1f(U.time, t);
+    gl.uniform1f(U.shimmer, 0.45);
+    gl.uniform1f(U.bloom, 1.15);
+    gl.drawArrays(gl.TRIANGLES, 0, 6);
+  }
+
+  window.__gsCanvas = glCanvas;
+  window.__gsSeek = (tSec) => renderFrame(tSec);
+  window.__gsReady = Promise.resolve();
+  renderFrame(0);
+})();
+</script>
+</body>
+</html>
