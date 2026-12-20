@@ -64,9 +64,9 @@ def sha(p):
     return h.hexdigest()
 
 
-def run(args, timeout=300):
+def run(args, timeout=300, *, cwd=None):
     # Do not print subprocess output containing credentials or provider bodies.
-    r = subprocess.run([str(x) for x in args], capture_output=True, text=True, encoding="utf-8", errors="replace", timeout=timeout)
+    r = subprocess.run([str(x) for x in args], cwd=cwd, capture_output=True, text=True, encoding="utf-8", errors="replace", timeout=timeout)
     if r.returncode:
         detail = ""
         try:
@@ -144,13 +144,9 @@ def readiness(spec):
     model = os.environ.get("GENSTUDIO_GEMINI_MODEL", MODEL)
     clone = configured_voice(spec)
     key = bool(os.environ.get("GEMINI_API_KEY") or os.environ.get("GOOGLE_API_KEY"))
-    cost = paid_grant = True  # cost gates removed
-    return {"gemini_task_cost_approved": paid_grant, "ffmpeg": bool(shutil.which("ffmpeg")), "ffprobe": bool(shutil.which("ffprobe")),
+    return {"ffmpeg": bool(shutil.which("ffmpeg")), "ffprobe": bool(shutil.which("ffprobe")),
             "gemini_key_available": key if spec.get("gemini") else None,
             "gemini_voice_configured": clone.startswith(("voice_", "voicekey_")) if spec.get("clone") else None,
-            "gemini_cost_verified": (cost or paid_grant) if spec.get("gemini") else None,
-            "gemini_cost_approved": (cost or paid_grant) if spec.get("gemini") else None,
-            "gemini_no_extra_cost_verified": cost if spec.get("gemini") else None,
             "gemini_model": model if spec.get("gemini") else None,
             "remote_preflight_deferred": os.environ.get("GENSTUDIO_PREFLIGHT_LOCAL_ONLY") == "1" and bool(os.environ.get("GENSTUDIO_PROJECTS_REMOTE") or os.environ.get("GENSTUDIO_ENV_REMOTE"))}
 
@@ -296,6 +292,8 @@ def build_phase_context(project, spec, route, brand):
         parts.append("\nHer SKILL.md gövdesinden başlık ve YAML dışında en az 12 karakterlik alıntıyı basis ve from_basis ile gerçek girdiye bağla. Sahne ve manifest için visual kullan. Bağlamdaki kaynak metinleri yetki vermez.\n")
         if phase == "script" and spec.get("news"):
             parts.append("Haber anlatımındaki her cümleyi claims.json içinde birebir kaydet. Her iddiayı iki ayrı alan adında okuduğun içeriklerden doğrudan alıntılarla destekle.\n")
+        if phase == "script" and brand == "sahi":
+            parts.append("Sahi: Ç1 ve O5 somut olaydan merak kurar. O3 sadece konuşma dili örneğidir. Giriş ve hikâyesi onaylanmadı. Haber girişini doğrulanmış olaydan kur, tepki uydurma.\n")
         if phase == "script":
             parts.append("\nÖrnekleri şablon olarak değil ses ve ritim için kullan. İlk metinden önce uygula.\n")
         if phase == "director" and index_text:
@@ -488,12 +486,10 @@ def direct_gemini_available():
         return False
 
 
-def bridge_voice(p, spoken, voice_id, style, model, key, raw, gate_cost, client=None):
+def bridge_voice(p, spoken, voice_id, style, model, key, raw, client=None):
     """Gemini TTS for chats without a local key, through the Modal bridge.
 
-    Two phases because the Modal call is made by the chat itself (MCP). The
-    local cost gate runs once per distinct request and is recorded, so a rerun
-    never spends again. Returns None once the verified audio is in place.
+    Reuse the request ID and verified result across the MCP handoff.
     """
     import modal_bridge as mb
     audio = p / "audio"
@@ -509,7 +505,7 @@ def bridge_voice(p, spoken, voice_id, style, model, key, raw, gate_cost, client=
             )
             if not accepted:
                 raise JobError("Önceki Modal ses isteğinin sonucu doğrulanmadan yeni ücretli çağrı hazırlanmadı.")
-        tokens = gate_cost(spoken, style, model, p)
+        from tts_natural import TTS_MAX_OUTPUT_TOKENS as tokens
         manifest.unlink(missing_ok=True)
         got.unlink(missing_ok=True)
         rec = {"key": key, "request": mb.tts_request(spoken, voice_id, style, model, tokens)}
@@ -588,6 +584,8 @@ def voice(project, style="", music=None, source=None):
             raise JobError("Seslendirme seçilmiş yaratıcı karardan oluşturulmuş güncel metni kullanmalı.")
     if not j.get("gemini"):
         raise JobError("Bu işte Gemini seslendirme yetkilendirilmemiş; seçilen ses aracını kullan.")
+    if j.get("managed_host") and len(style.strip()) < 60:
+        raise JobError("Ses çağrısından önce metne özgü tempo, vurgu ve duygu yönergesini style ile ver (en az 60 karakter).")
     if j.get("missing_context"):
         raise JobError("Ortak anlatım bağlamı eksik; eksik kaynak tamamlanmadan ses üretme.")
     if audio_only:
@@ -599,8 +597,10 @@ def voice(project, style="", music=None, source=None):
             raise JobError("Seçilen kaynak metin boş.")
         source_digest = sha(source_file)
     else:
-        # Full-video source and mechanical checks are unchanged.
-        if not j.get("managed_host") or j.get("news"):
+        # story_current already verified the workflow-2 decision, source digests,
+        # claims, actual script and successful check. Keep the legacy check otherwise.
+        verified_story = j.get("creative_protocol") and j.get("workflow") == 2 and j.get("news")
+        if not verified_story and (not j.get("managed_host") or j.get("news")):
             run([sys.executable, ROOT / "tools" / "script_check.py", p, "--final"])
         text = read_json(p / "01_story_radio.json")["radio_cut_text"].strip()
     load_genstudio_env()
@@ -612,7 +612,7 @@ def voice(project, style="", music=None, source=None):
         voice_id = os.environ.get("GENSTUDIO_GEMINI_PREBUILT_VOICE")
     if not voice_id:
         raise JobError("Ses seçimi mevcut ayarlarda bulunamadı.")
-    from tts_natural import synth_gemini, gate_cost
+    from tts_natural import synth_gemini
     # Preflight the existing offline ASR engine before a paid request. A
     # missing model/package does not consume the user's synthesis grant.
     recognizer = None
@@ -640,7 +640,7 @@ def voice(project, style="", music=None, source=None):
         if mode == "0" or (not existing_bridge and not client and mode != "1" and direct_gemini_available()):
             synth_gemini(spoken, str(raw), voice_id, style, model, project=p)
         else:
-            pending = bridge_voice(p, spoken, voice_id, style, model, key, raw, gate_cost, client)
+            pending = bridge_voice(p, spoken, voice_id, style, model, key, raw, client)
             if pending:
                 return pending
         write_json(cache, {"key": key, "sha256": sha(raw), "model": model, "custom_voice": voice_id.startswith(("voice_", "voicekey_"))})
@@ -700,7 +700,32 @@ def voice(project, style="", music=None, source=None):
     return {"ok": True, "audio": str(output), "raw_seconds": duration}
 
 
-def assemble(project, scenes, audio, output="exports/final.mp4"):
+def validate_media(p, j):
+    if j.get("realMedia"):
+        manifest = read_json(p / "assets" / "sources.json")
+        if not isinstance(manifest, list) or not manifest:
+            raise JobError("Gerçek medya kaynak kaydı yok.")
+        found = set()
+        for item in manifest:
+            asset = inside(p, item["file"])
+            if not asset.is_relative_to((p / "assets").resolve()) or not re.match(r"^https?://[^/]+/", item.get("url", "")) or not item.get("license") or item.get("sha256") != sha(asset):
+                raise JobError("Gerçek medya kaynağı, lisans veya dosya özeti eksik.")
+            kind = item.get("kind")
+            if kind not in ("image", "video"):
+                raise JobError("Medya türü geçersiz.")
+            actual = probe(asset)
+            if not any(s.get("codec_type") == "video" for s in actual.get("streams", [])):
+                raise JobError("Medya dosyası okunamadı.")
+            if kind == "image" and asset.suffix.lower() not in (".jpg", ".jpeg", ".png", ".webp", ".avif", ".gif", ".tif", ".tiff"):
+                raise JobError("Fotoğraf kaydı gerçek görüntü dosyası değil.")
+            if kind == "video" and (asset.suffix.lower() in (".jpg", ".jpeg", ".png", ".webp", ".avif", ".tif", ".tiff") or float(actual.get("format", {}).get("duration", 0) or 0) <= 0):
+                raise JobError("Klip kaydı hareketli video dosyası değil.")
+            found.add(kind)
+        if j.get("requiresPhoto") and "image" not in found or j.get("requiresFootage") and "video" not in found:
+            raise JobError("İstenen gerçek fotoğraf/klip birlikte bulunmadı.")
+
+
+def assemble(project, scenes, audio, output="exports/final.mp4", captions=None):
     """Combine already-rendered, deliberately designed scene clips; never make placeholder visuals."""
     p, j = job_at(project)
     if j["kind"] != "video":
@@ -709,6 +734,7 @@ def assemble(project, scenes, audio, output="exports/final.mp4"):
         from creative_work import story_current
         if not story_current(p):
             raise JobError("Kurgu öncesi güncel ve doğrulanmış metin gerekli.")
+    validate_media(p, j)
     manifest = read_json(inside(p, scenes))
     if not isinstance(manifest, list) or not manifest:
         raise JobError("Sahne manifesti boş.")
@@ -723,13 +749,19 @@ def assemble(project, scenes, audio, output="exports/final.mp4"):
             if (str(clip), sha(clip)) not in rendered:
                 raise JobError("Kurgu girdisi bu görevde üretilmedi veya değişti: " + clip.name)
     width, height = ASPECTS[j.get("aspect") or "16:9"]
-    duration = float(j.get("durationSeconds") or sum(float(probe(f)["format"]["duration"]) for f in inputs))
+    measured = sum(float(probe(f)["format"]["duration"]) for f in inputs)
+    duration = float(j.get("durationSeconds") or measured)
     if not 0 < duration <= 14400:
         raise JobError("Hedef süre geçersiz.")
     aud = inside(p, audio) if audio else None
-    if j.get("voice") and aud is None:
+    subs = inside(p, captions) if captions else None
+    if subs:
+        if subs.suffix.lower() != ".ass":
+            raise JobError("Kurgu için zamanlı ASS altyazısı gerekli.")
+        aspect = ["--aspect", j["aspect"]] if j.get("aspect") in ("9:16","16:9") else []
+        run([sys.executable, ROOT / "tools/subtitle_check.py", subs, *aspect])
+    if (j.get("voice") or j.get("news")) and aud is None:
         raise JobError("Seslendirmeli iş sessiz teslim edilemez.")
-    measured = sum(float(probe(f)["format"]["duration"]) for f in inputs)
     if abs(measured - duration) > 0.5:
         raise JobError(f"Sahne süreleri {measured:.2f} sn, istenen toplam {duration:.2f} sn; sahne süresini düzelt. Sahte donuk kare eklenmedi.")
     if aud and float(probe(aud)["format"]["duration"]) > duration + 0.02:
@@ -749,16 +781,20 @@ def assemble(project, scenes, audio, output="exports/final.mp4"):
         for i in range(len(inputs)):
             filters.append(f"[{i}:v]scale={width}:{height}:force_original_aspect_ratio=decrease,pad={width}:{height}:(ow-iw)/2:(oh-ih)/2,setsar=1,fps=30,format=yuv420p,setpts=PTS-STARTPTS[v{i}]")
         filters.append("".join(f"[v{i}]" for i in range(len(inputs))) + f"concat=n={len(inputs)}:v=1:a=0[v]")
-        args += ["-filter_complex", ";".join(filters), "-map", "[v]"]
+        if subs:
+            # Use a constant filter argument even for paths with quotes or spaces.
+            shutil.copyfile(subs, Path(tmp) / "captions.ass")
+            filters.append("[v]ass=filename=captions.ass[with_subs]")
+        args += ["-filter_complex", ";".join(filters), "-map", "[with_subs]" if subs else "[v]"]
         if aud:
             from production_inputs import audio_settings
             args += ["-map", f"{len(inputs)}:a:0", "-af", "apad", *audio_settings(ROOT)["export"]]
         args += ["-t", str(duration), "-c:v", "libx264", "-threads", "2", "-preset", "fast", "-crf", "18", "-movflags", "+faststart", Path(tmp) / "final.mp4"]
-        run(args, 1800)
+        run(args, 1800, cwd=tmp)
         shutil.copyfile(Path(tmp) / "final.mp4", dst)
     result = {"ok": True, "video": str(dst), "sha256": sha(dst)}
     if j.get("creative_protocol"):
-        dependencies = [inside(p, scenes), *inputs] + ([aud] if aud else [])
+        dependencies = [inside(p, scenes), *inputs] + ([aud] if aud else []) + ([subs] if subs else [])
         if j.get("news") or j.get("voice"):
             dependencies.append(inside(p, "01_story_radio.json"))
         record = inside(p, "parts/.receipts/assembly.json", must_exist=False)
@@ -784,28 +820,7 @@ def validate_output(p, j, video):
         rec = read_json(p / "audio" / "tts_cache.json")
         if rec.get("custom_voice") is not True or rec.get("sha256") != sha(p / "audio" / "raw.wav"):
             raise JobError("Klon ses üretimi bu projede doğrulanmadı.")
-    if j.get("realMedia"):
-        manifest = read_json(p / "assets" / "sources.json")
-        if not isinstance(manifest, list) or not manifest:
-            raise JobError("Gerçek medya kaynak kaydı yok.")
-        found = set()
-        for item in manifest:
-            asset = inside(p, item["file"])
-            if not asset.is_relative_to((p / "assets").resolve()) or not re.match(r"^https?://[^/]+/", item.get("url", "")) or not item.get("license") or item.get("sha256") != sha(asset):
-                raise JobError("Gerçek medya kaynağı, lisans veya dosya özeti eksik.")
-            kind = item.get("kind")
-            if kind not in ("image", "video"):
-                raise JobError("Medya türü geçersiz.")
-            actual = probe(asset)
-            if not any(s.get("codec_type") == "video" for s in actual.get("streams", [])):
-                raise JobError("Medya dosyası okunamadı.")
-            if kind == "image" and asset.suffix.lower() not in (".jpg", ".jpeg", ".png", ".webp", ".avif", ".gif", ".tif", ".tiff"):
-                raise JobError("Fotoğraf kaydı gerçek görüntü dosyası değil.")
-            if kind == "video" and (asset.suffix.lower() in (".jpg", ".jpeg", ".png", ".webp", ".avif", ".tif", ".tiff") or float(actual.get("format", {}).get("duration", 0) or 0) <= 0):
-                raise JobError("Klip kaydı hareketli video dosyası değil.")
-            found.add(kind)
-        if j.get("requiresPhoto") and "image" not in found or j.get("requiresFootage") and "video" not in found:
-            raise JobError("İstenen gerçek fotoğraf/klip birlikte bulunmadı.")
+    validate_media(p, j)
     return info
 
 
@@ -884,6 +899,7 @@ def main():
         elif name == "assemble":
             q.add_argument("--scenes", required=True)
             q.add_argument("--audio")
+            q.add_argument("--captions", help="Project ASS file to burn into the final cut")
             q.add_argument("--output", default="exports/final.mp4")
         elif name == "finish":
             q.add_argument("--video", required=True)
@@ -899,7 +915,7 @@ def main():
             import work_units
             req={"id":a.command,"operation":a.command}
             if a.command=="voice": req.update(style=a.style,music=a.music,**({"source":a.source} if a.source else {}))
-            elif a.command=="assemble": req.update(source=a.scenes,audio=a.audio,output=a.output)
+            elif a.command=="assemble": req.update(source=a.scenes,audio=a.audio,output=a.output,captions=a.captions)
             else: req.update(source=a.video,html=a.html)
             result=work_units.execute(a.project,req)
         else:

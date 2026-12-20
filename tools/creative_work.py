@@ -206,6 +206,12 @@ def prepare(project, request):
             required_sources = {required["path"]} if required else {"BRIEF.md"}
             if phase == "script" and j.get("news"):
                 required_sources.add("script/material.md")
+                # A citation hidden in the body cannot support an unrelated lede.
+                if item and item["format"] == "story":
+                    opening = option["artifact"]["segments"][0]
+                    opening_sources = {anchors[i]["source"] for i in opening.get("from_basis", [])}
+                    if not required_sources <= opening_sources:
+                        fail("Haber girişinin kendisini malzeme ve anlatım bağlamına from_basis ile bağla.")
             used = {anchors[i]["source"] for i in bound}
             if not required_sources <= used:
                 fail("İlgili dayanak gerçek üretim girdisine bağlanmalı: " + ", ".join(sorted(required_sources - used)))
@@ -222,7 +228,7 @@ def prepare(project, request):
     # For the existing news-writing skill the comparison is real openings,
     # not three arbitrary labels. An explicit user-supplied opening is fixed.
     if phase == "script" and chosen.get("artifact", {}).get("format") == "story":
-        openings = {o["artifact"]["segments"][0]["literal"].strip() for o in compiled
+        openings = {tuple(re.findall(r"\w+", o["artifact"]["segments"][0]["literal"].casefold())) for o in compiled
                     if o.get("artifact", {}).get("format") == "story"}
         fixed = request.get("fixed_opening")
         if j.get("news") and len(openings) < 3 and not (

@@ -72,6 +72,10 @@ class ProductionTests(unittest.TestCase):
             bad[1]["basis"][1]["quote"]=header
             with self.assertRaisesRegex(pr.JobError, "uzmanlık metninden"):
                 wu.prepare(p,{"id":"story","operation":"creative","phase":"script","goal":"Doğal anlatım","candidates":bad,"selected":"b"})
+            detached=copy.deepcopy(options)
+            detached[1]["artifact"]["segments"]=[{"id":"opening","literal":"Başka bir olay."},{"id":"body","from_basis":[0,1]}]
+            with self.assertRaisesRegex(pr.JobError, "girişinin kendisini"):
+                wu.prepare(p,{"id":"story","operation":"creative","phase":"script","goal":"Doğal anlatım","candidates":detached,"selected":"b"})
             decision=wu.prepare(p,{"id":"story","operation":"creative","phase":"script","goal":"Doğal anlatım","candidates":options,"selected":"b"})
             self.assertEqual(decision["producer_input"]["id"],"b")
             with self.assertRaises(pr.JobError):
@@ -131,6 +135,41 @@ class ProductionTests(unittest.TestCase):
             self.assertIn('Dialogue:',Path(wu.execute(p,q2)['output']).read_text(encoding='utf-8'))
             for bad in ({**q,'source':'script/words.json'},{**q,'duration':3},{**q,'output':'parts/.receipts/fake.mp4'},{**q,'output':'scenes/wrong.wav'}):
                 with self.assertRaises(pr.JobError):wu.execute(p,bad)
+
+    def test_mix_and_captions_reach_final(self):
+        import work_units as wu
+        with tempfile.TemporaryDirectory() as tmp, patch.dict(os.environ, {"GENSTUDIO_JOB_HOME":tmp,"GENSTUDIO_PROJECTS_DIR":"","GENSTUDIO_PROJECTS_REMOTE":""}):
+            p=Path(pr.prepare(dict(kind="video",id=str(uuid.uuid4()),brief="Assembly regression",genre="hybrid",aspect="9:16",durationSeconds=2))["workspace"])
+            for name,hz in [("speech",330),("bed",440),("effect",880)]:
+                pr.run(["ffmpeg","-v","error","-f","lavfi","-i",f"sine=f={hz}:d=2:r=48000",p/f"audio/{name}.wav"])
+            plan=p/"audio/events.json"
+            q=dict(id="mix",operation="audio",source="audio/speech.wav",music="audio/bed.wav",sfx_plan="audio/events.json",output="audio/mixed.wav")
+            pr.write_json(plan,[dict(file="../../outside.wav",at_sec=0.5)])
+            with self.assertRaisesRegex(pr.JobError,"Proje dışı"):
+                wu.execute(p,q)
+            pr.write_json(plan,[dict(file="effect.wav",at_sec=0.5,gain_db=-4)])
+            mixed=wu.execute(p,q)["output"]
+            pr.run(["ffmpeg","-v","error","-f","lavfi","-i","color=c=black:s=270x480:r=30:d=2","-threads","1",p/"scenes/clip.mp4"])
+            pr.write_json(p/"scenes/list.json",[dict(file="scenes/clip.mp4")])
+            pr.write_json(p/"script/w.json",dict(words=[dict(word="Merhaba",start=0.1,end=1.2)]))
+            sub=wu.execute(p,dict(id="titles",operation="subtitles",source="script/w.json",output="scenes/text.ass"))["output"]
+            v=wu.execute(p,dict(id="cut",operation="assemble",source="scenes/list.json",audio="audio/mixed.wav",captions="scenes/text.ass",output="exports/final.mp4"))["video"]
+            self.assertTrue(any(x["codec_type"]=="audio" for x in pr.probe(v)["streams"]))
+            import subprocess
+            import numpy as np
+            samples = np.frombuffer(subprocess.check_output(["ffmpeg","-v","error","-i",v,"-vn","-ac","1","-ar","48000","-f","f32le","-"]),dtype="<f4")
+            def amplitude(at, hz):
+                section = samples[int(at*48000):int(at*48000)+12000]
+                spectrum = np.abs(np.fft.rfft(section * np.hanning(len(section)))) / len(section)
+                return max(spectrum[round(hz/4)-1:round(hz/4)+2])
+            for hz in (330,440,880):
+                self.assertGreater(amplitude(0.7,hz),0.0001)
+            self.assertGreater(amplitude(0.7,880), 10*amplitude(0.1,880))
+            def bright(t):
+                data=subprocess.check_output(["ffmpeg","-v","error","-ss",t,"-i",v,"-frames:v","1","-pix_fmt","gray","-f","rawvideo","-"])
+                return sum(b>100 for b in data)
+            self.assertGreater(bright("0.6"),100)
+            self.assertEqual(bright("1.8"),0)
 
     def test_voice_floor_measured_without_padding(self):
         import numpy as np

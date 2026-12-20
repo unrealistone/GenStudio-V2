@@ -4,7 +4,7 @@
 // it is paid for in tokens on every following turn.
 const fs = require("node:fs");
 const path = require("node:path");
-const { candidates } = require("./candidates.cjs");
+const { candidates, scan } = require("./candidates.cjs");
 const lessons = require("./lessons.cjs");
 
 const MAX = 6500;
@@ -27,6 +27,8 @@ const STAGES = {
 
 function partsFor(active) {
   const kind = active.production?.kind;
+  if (kind === "video" && !require("./checks.cjs").videoNeeds(active).captions)
+    return STAGES.video.filter(([stage]) => stage !== "Altyazı");
   if (STAGES[kind]) return STAGES[kind];
   return [["İş", active.text]];
 }
@@ -63,18 +65,25 @@ function build({ root, active, jobPrompt, brainRoot }) {
   out.push("İş: " + one(active.text, 300));
   out.push("Çalışma biçimi: İşi şimdi baştan sona yap. Kullanıcıya soru, onay veya ara durum sorma. Bir yol çalışmazsa aşağıdaki diğer adayla veya başka bir yöntemle devam et; bağımsız parçaları bekletme. Her parçada o parçanın skill'ini en baştan uygula (sonradan düzeltme turu yok). Teslim gerçek çıktıdır. Yanıtların kısa ve sade olsun.");
   out.push("Sistem şunları işlem anında zorlar: bir skill'e ait aracı (ve metin/altyazı çıktısını) o skill'in SKILL.md'sini okumadan çalıştıramazsın; az önce başarısız olan çağrıyı aynen tekrarlayamazsın; haber metni claims.json'daki kaynaklar gerçekten açılmadan üretilmez; kural/denetim dosyaları -repo olmadan, sistem kayıtları hiç değişmez. Bir skill adımının ölçülebilir kontrolü geçmezse sonraki aşama kapanır; düzeltip aynı adımı yeniden çalıştır.");
-  if (active.production?.kind === "video") out.push("Bu video teslim edilmeden önce sistem şu parçaların gerçekten yapıldığını görür, eksikse sonraki adım kapanır — baştan planla: marka profilindeki AI Brain notlarını ve konunun AI Brain aramasını oku; metinden önce genstudio-script'in okunacaklar listesinin tamamı (anlatim-ornekleri, turkce-cumle-kurulusu, anlatim-ve-izleyici-tutma, kullanici-itirazlari); seslendirmeyi --style ile ifadeli ve tek akışta üret (cümle arası ölü boşluk ölçülür); konunun gerçek görüntüsü (footage_fetch.py / media_fetch.py / resmi örnek klipler); kurulu motorla motion graphics ve kinetik tipografi; make_ass.py ile kinetik altyazı; audio_master.py ile müzik ve ses efektli miks.");
+  if (active.production?.kind === "video") {
+    const needs = require("./checks.cjs").videoNeeds(active);
+    const names = {music:"müzik",sfx:"ses efektleri",captions:"zamanlı altyazı (assemble --captions ile bağla)",motion:"anlatımla eşleşen hareket",footage:"gerçek görüntü"};
+    out.push("Bu işte gerekli parçalar: " + Object.keys(needs).filter(k=>needs[k]).map(k=>names[k]).join(", ") + ". Sahneye işlevine göre dağıt. Her parçanın çıktısını sonraki adıma bağla.");
+  }
+  if (active.production?.brand === "sahi" && active.production.kind !== "audio")
+    out.push("Sahi: Açılışı kaynakta doğrulanan somut olaydan kur. Ç1 ve O5’in merak uyandıran olay örgüsüne bak. O3 yalnız ağız örneği, giriş ve hikâye onaylanmadı. Örnek cümleleri kopyalama. Kesik özet ve uydurma tepki kullanma.");
   if (active.learn) out.push("-learn: yalnız inceleme ve taslak hazırla; kalıcı bilgi veya yetenek değişikliği yapma (knowledge/LEARNING.md).");
   if (jobPrompt) out.push("\n## İş kaydı\n" + one(jobPrompt, 1400));
 
   const seen = new Set();
   const lines = [];
+  const catalog = scan({root, cwd: root});
   for (const [part, query] of partsFor(active)) {
-    const list = candidates(root, query, 6).filter(c => !seen.has(c.path)).slice(0, 3);
+    const list = candidates(root, query, 6, catalog).filter(c => !seen.has(c.path)).slice(0, 3);
     list.forEach(c => seen.add(c.path));
     if (list.length) lines.push("- " + part + ": " + list.map(c => c.path + " (" + one(c.description, 70) + ")").join("; "));
   }
-  if (active.production) lines.push("- Araştırmanın kendisi: platformun web araçları; her iddia kaynağıyla claims.json'a (genstudio-script/references/dogruluk-kontrolu.md).");
+  if (active.production?.news) lines.push("- Araştırmanın kendisi: platformun web araçları; her iddia kaynağıyla claims.json'a (genstudio-script/references/dogruluk-kontrolu.md).");
   if (lines.length) out.push("\n## Parçalar ve sistemin bulduğu en uygun hazır araçlar\nHer parçaya başlamadan o parçanın adaylarını karşılaştır, işe en uygun olanı seç ve kullan; skill ise SKILL.md'yi oku ve kurallarını üretim girdisine uygula. Varsayılana veya kendi yazacağın koda kaçma; hazır araç yetmiyorsa bunu karşılaştırmayla gör. Daha fazla aday: node tools/plan_parts.cjs candidates \"ihtiyaç\".\n" + lines.join("\n"));
 
   const ls = lessons.relevant(root, active.text, 5);

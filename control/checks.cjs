@@ -1,8 +1,7 @@
 "use strict";
 // Skill checks: each skill can carry checks.json — after which step, which command proves the
 // skill's measurable rules. The hook runs the check itself right after that step; while a check
-// is failing the next stage is closed (fixing and retrying stay open). Same check failing three
-// times is released and kept as a lesson, so work never halts.
+// is failing the next stage is closed (fixing and retrying stay open). Only a successful validation clears a failure.
 const fs = require("node:fs");
 const path = require("node:path");
 const { spawnSync } = require("node:child_process");
@@ -38,6 +37,63 @@ function outputOf(command, cwd) {
 
 // Checks triggered by a successful step. Returns [{check, out, cmd}]
 // Conditions a check can carry: jobs (job kinds), genresExcept (job genres it does not apply to), news.
+// Apply the same selection in the brief and in the actual step guard.
+function videoNeeds(active) {
+  const p = active?.production;
+  if (p?.kind !== "video") return {};
+  const text = [active.text, ...(active.refinements ?? [])].join(" ").toLocaleLowerCase("tr")
+    .replace(/ı/g,"i").normalize("NFD").replace(/\p{M}/gu,"");
+  const short = p.genre === "shorts-kinetic";
+  const editorial = p.news || (short && p.brand === "sahi");
+  const silent = /\bsessiz\b|ses olmasin/.test(text);
+  const wants = (term, fallback) => {
+    const pattern = new RegExp("\\b(?:" + term + ")(siz|suz|\\w*)\\b(?:\\s+(istemiyorum|olmasin|kullanma|ekleme|yok))?", "g");
+    let value = fallback;
+    for (const m of text.matchAll(pattern)) value = !m[2] && !/^(siz|suz)$/.test(m[1]);
+    return !!value;
+  };
+  return {
+    music: !silent && wants("muzik", editorial),
+    sfx: !silent && wants("ses efekt|sfx", editorial),
+    captions: wants("altyazi|subtitle", short || p.news),
+    motion: wants("motion|animasyon", short || p.news || p.genre === "motion-showreel"),
+    footage: wants("gercek (?:goruntu|video|klip|gorsel)", p.realMedia || editorial || p.genre === "documentary-history")
+  };
+}
+// The executor runs tools internally, so there may be no shell event with the tool name.
+// Only consider outputs from this job which still exist and match the recorded bytes.
+function completedParts(active) {
+  const result = new Set();
+  const p = active?.production;
+  if (!p?.workspace || !p.id) return result;
+  const dir = path.join(p.workspace, "parts", ".receipts");
+  if (!fs.existsSync(dir)) return result;
+  for (const f of fs.readdirSync(dir)) {
+    if (!/^operation-[a-zA-Z0-9_-]+\.json$/.test(f)) continue;
+    try {
+      const r = JSON.parse(fs.readFileSync(path.join(dir, f), "utf8"));
+      if (!r.ok || r.job !== p.id || !r.output || !r.sha256) continue;
+      const file = fs.realpathSync(r.output);
+      if (!file.startsWith(fs.realpathSync(p.workspace) + path.sep)) continue;
+      if (!["audio","render","subtitles"].includes(r.operation)) continue;
+      if (r.operation === "render" && !["web-page","web-canvas"].includes(r.selected)) continue;
+      const hash = require("node:crypto").createHash("sha256");
+      const fd = fs.openSync(file, "r"), buf = Buffer.allocUnsafe(65536);
+      try {
+        let n;
+        while ((n = fs.readSync(fd, buf, 0, buf.length, null))) hash.update(buf.subarray(0, n));
+      } finally { fs.closeSync(fd); }
+      if (hash.digest("hex") !== r.sha256) continue;
+      if (r.operation === "subtitles") result.add("captions");
+      if (r.operation === "render") result.add("motion");
+      if (r.operation === "audio") {
+        if (r.music) result.add("music");
+        if (r.sfx) result.add("sfx");
+      }
+    } catch { /* stale or incomplete result */ }
+  }
+  return result;
+}
 function applies(c, active) {
   const p = active?.production;
   if (Array.isArray(c.jobs) && !c.jobs.includes(p?.kind)) return false;
@@ -85,9 +141,9 @@ function commandFor(check, target, active) {
 function run(root, command) {
   const r = spawnSync(command, { cwd: root, shell: true, encoding: "utf8", timeout: 150000, maxBuffer: 2 * 1024 * 1024, windowsHide: true,
     env: { ...process.env, PYTHONIOENCODING: "utf-8" } });
-  if (r.error?.code === "ETIMEDOUT" || r.signal) return { ok: true, note: "zaman aşımı; geçti sayıldı" };
+  if (r.error?.code === "ETIMEDOUT" || r.signal) return { ok: false, text: "Kontrol tamamlanmadı (zaman aşımı veya kesinti)" };
   const text = (String(r.stdout ?? "") + "\n" + String(r.stderr ?? "")).split("\n").filter(l => /FAIL|fail|hata|error|Error|uyar|WARN|<|>|yok|değil/.test(l)).slice(-6).join(" | ").slice(0, 600);
-  if (r.status === 127 || /No such file or directory: '.*\.py'|can't open file/.test(String(r.stderr))) return { ok: true, note: "kontrol aracı çalışmadı" };
+  if (r.status === 127 || /No such file or directory: '.*\.py'|can't open file/.test(String(r.stderr))) return { ok: false, text: "Kontrol aracı çalışmadı: " + command.split(" ").slice(0,2).join(" ") };
   return { ok: r.status === 0, text: text || String(r.stdout ?? "").trim().slice(-300) };
 }
 
@@ -95,6 +151,7 @@ function run(root, command) {
 function prerequisite(root, name, input, active, seen, cwd = root) {
   const cmd = String(input?.command ?? input?.CommandLine ?? "");
   const written = [input?.file_path, input?.path, input?.Path, input?.TargetFile].find(v => typeof v === "string") ?? "";
+  let produced;
   for (const c of all(root)) {
     if (!c.before || !Array.isArray(c.requires)) continue;
     if (!applies(c, active)) continue;
@@ -102,11 +159,13 @@ function prerequisite(root, name, input, active, seen, cwd = root) {
       || (c.before.script === true && scriptStep(input, cwd));
     if (!hit) continue;
     for (const r of c.requires) {
+      if (r.need && !videoNeeds(active)[r.need]) continue;
       const done = r.ran ? seen.ran.some(x => new RegExp(r.ran, "i").test(x)) : r.read ? [...seen.read].some(x => new RegExp(r.read, "i").test(x)) : true;
+      if (!done && r.need && (produced ??= completedParts(active)).has(r.need)) continue;
       if (!done) return { skill: c.skill, rule: c.rule, say: r.say };
     }
   }
   return null;
 }
 
-module.exports = { all, triggered, commandFor, run, outputOf, prerequisite };
+module.exports = { videoNeeds, all, triggered, commandFor, run, outputOf, prerequisite };

@@ -42,16 +42,13 @@ def interaction_audio(response: dict) -> bytes:
     return result
 
 
-def gate_cost(text: str, style_prompt: str, model: str, project=None) -> int:
-    """Returns the max output tokens for one TTS request (no cost gate)."""
-    return 4096
+TTS_MAX_OUTPUT_TOKENS = 4096
 
 
 def request_gemini_wav(api_key: str, text: str, voice_name: str, style_prompt: str, model: str, max_tokens: int, raw_wav: str) -> None:
     """One Gemini TTS request that writes the provider WAV to raw_wav.
 
-    No cost decision here: callers (synth_gemini locally, the Modal bridge
-    remotely) must already have passed gate_cost. Never retries.
+    The caller chooses the output token limit. Never retries.
     """
     if model.startswith("gemini-3.8-"):
         req = urllib.request.Request("https://generativelanguage.googleapis.com/v1beta/interactions",
@@ -90,7 +87,7 @@ def synth_gemini(text: str, out_path: str, voice_name: str, style_prompt: str, m
         raise RuntimeError("Gemini API anahtarı mevcut güvenli ortamda bulunamadı.")
     if not voice_name or not text.strip():
         raise RuntimeError("Ses ve metin açıkça belirlenmeli.")
-    max_tokens = gate_cost(text, style_prompt, model, project)
+    max_tokens = TTS_MAX_OUTPUT_TOKENS
     os.makedirs(os.path.dirname(os.path.abspath(out_path)), exist_ok=True)
     with tempfile.TemporaryDirectory(prefix="gs_gemini_tts_") as tmp:
         raw_wav = os.path.join(tmp, "raw.wav")

@@ -21,7 +21,7 @@ function reviewOnly(text){
 function refinement(text){
   const s=tr(text);
   if(isVideoRequest(text)||/\b(?:yeni gorev|baska gorev|baska konu|baska video)\b/.test(s))return false;
-  return voiceApproval(text)||reviewOnly(text)||/\b(?:metn\w*|seslendirme\w*|ses maliyeti|gorsel\w*|goruntu\w*|klip\w*|anlatim\w*|taslag\w*|senaryo\w*|kurgu\w*|sahne\w*|onceki|devam|bu video|bu is|repoda|ai brain)\b/.test(s);
+  return reviewOnly(text)||/\b(?:metn\w*|seslendirme\w*|ses maliyeti|gorsel\w*|goruntu\w*|klip\w*|anlatim\w*|taslag\w*|senaryo\w*|kurgu\w*|sahne\w*|onceki|devam|bu video|bu is|repoda|ai brain)\b/.test(s);
 }
 function describe(text,profile=intent.profile(text)){
   const audio=intent.voiceOnly(text),script=intent.scriptOnly(text);
@@ -33,7 +33,7 @@ function describe(text,profile=intent.profile(text)){
   const brand=profile.brand??null;
   const channel=profile.channel??null;
   const genre=/\b(?:tutorial|ekran kaydi|egitim videosu)\b/.test(s)?"tutorial-screen":/\bbelgesel\b/.test(s)?"documentary-history":/\b(?:roportaj|talking head)\b/.test(s)?"talking-head-broll":/\bshowreel\b/.test(s)?"motion-showreel":aspect==="9:16"?"shorts-kinetic":"hybrid";
-  const voice=/\b(?:seslendirme|ses klon\w*|tts)\b/.test(s),clone=/\b(?:ses klon\w*|kendi sesim\w*)\b/.test(s),gemini=/\bgemini\b/.test(s)||(audio&&profile.voiceProvider==="gemini")||(audio&&profile.brand==="sahi"&&!/\belevenlabs\b/.test(s));
+  const voice=/\b(?:seslendirm\w*|ses klon\w*|tts)\b/.test(s),clone=/\b(?:ses klon\w*|kendi sesim\w*)\b/.test(s),gemini=/\bgemini\b/.test(s)||(audio&&profile.voiceProvider==="gemini")||(audio&&profile.brand==="sahi"&&!/\belevenlabs\b/.test(s));
   return {schema:1,id:crypto.randomUUID(),kind:audio?"audio":script?"script":"video",creative_protocol:!audio,managed_host:true,native_host:true,durationSeconds:duration,aspect,brand,channel,genre,voice:audio||(!script&&voice),clone:!script&&(clone||(audio&&profile.clone===true)),gemini:!script&&gemini,
     requiresPhoto:/\bgercek\s+(?:gorsel\w*|fotograf\w*)/.test(s),requiresFootage:/\bgercek\s+(?:video\w*|klip\w*|gorsel\w*\s+ve\s+video\w*)/.test(s),
     news:!audio&&(profile.news===true||/\b(?:gundem|haber)\b/.test(s)),realMedia:/\bgercek\s+(?:gorsel\w*|goruntu\w*|video\w*|klip\w*)/.test(s),
@@ -53,61 +53,15 @@ function prepare(active,root,home=os.homedir()){
   }
   return {...active,production:{...p,prepareAttempted:true,prepareError:failure}};
 }
-// A direct user's affirmative, operation-specific statement can authorize one
-// priced speech request. Quoted text and negation cannot create that grant.
-function voiceApproval(text){
-  const s=tr(String(text??"").replace(/```[\s\S]*?(?:```|$)|`[^`\n]*`|"[^"\n]*"|“[^”\n]*”/gu," ").replace(/^\s*>[^\n]*/gm," "));
-  if(/\b(?:onaylamiyorum|onaylamadim|onayim yok|onay verme|izin vermiyorum|ucret cikarma|para harcama)\b/.test(s))return false;
-  return /\b(?:ses(?:lendirme)? maliyeti(?:ni)?|ses(?:lendirme)? ucreti(?:ni)?|gemini (?:tts )?(?:maliyeti(?:ni)?|ucreti(?:ni)?))\s+(?:icin\s+)?(?:onayim var|onay veriyorum|onayliyorum|izin veriyorum)\b/.test(s);
-}
-// Accept an explicit affirmative answer to a recorded, operation-specific
-// question from the same session/job. Generic acknowledgements grant nothing.
-function affirmativeReply(text){
-  return /^(?:evet[, ]+)?(?:onayliyorum|onay veriyorum|izin veriyorum|veriyorum)(?:[.! ]*|[ ]+-go[.! ]*)$/.test(tr(text).trim());
-}
-function voiceApprovalReply(active,text){
-  return !!active?.production?.pendingVoiceApproval&&!active.production.voiceApprovalIssued&&affirmativeReply(text);
-}
-function recordVoiceQuestion(active,message){
-  const p=active?.production;if(!p||!p.gemini||!p.voice||p.voiceApprovalIssued||active.turnMode!=="work")return active;
-  const s=tr(message).replace(/```[\s\S]*?(?:```|$)|`[^`\n]*`/g," ");
-  // A request is only pending when the actual assistant output asks about
-  // the specific Gemini speech cost. No new authority until the user answers.
-  const asked=s.split(/(?<=\?)|\n/).some(q=>q.includes("?")&&/\bgemini\b/.test(q)&&/\b(?:tts|ses|seslendirm\w*)\b/.test(q)&&/\b(?:maliyet\w*|ucret\w*|harcama\w*)\b/.test(q)&&/\b(?:onayliyor musun|onayliyor musunuz|onay veriyor musun|onay veriyor musunuz)\b/.test(q));
-  return asked?{...active,production:{...p,pendingVoiceApproval:true}}:active;
-}
-function explicitGeminiUse(text){
-  const s=tr(String(text??"").replace(/```[\s\S]*?(?:```|$)|"[^"\n]*"|“[^”\n]*”/gu," ").replace(/^\s*>[^\n]*/gm," "));
-  if(/\b(?:kullanma|kullanilmasin|ucret cikarma|para harcama|onaylamiyorum|istemiyorum|sadece ucretsiz)\b/.test(s))return false;
-  return s.split(/[.!?\n]+/).some(line=>/\bgemini\b/.test(line)&&/\b(?:tts|seslendirme|ses klon\w*)\b/.test(line)&&/\b(?:kullan|kullanin|kullanacagiz|kullanilacak|yapilacak|yapacaksin|yapacagiz|yap)\b/.test(line));
-}
-function issueVoiceApproval(active,event,home=os.homedir(),sessionFile){
-  // Cost gates are removed: a Gemini voice work turn needs no separate approval or grant file.
-  const p=active?.production;if(!sessionFile||!p?.workspace||!p.gemini||!p.voice||active.turnMode!=="work"||p.voiceApprovalIssued||event.delegated||event.agent_id)return active;
-  // Keep the initial preparation snapshot visibly distinct from live status;
-  // persist the recorded grant alongside it so the agent cannot mistake the
-  // pre-approval snapshot for a missing approval on this user turn.
-  const jobPath=path.join(p.workspace,"job.json");
-  try{
-    const job=JSON.parse(fs.readFileSync(jobPath,"utf8"));
-    if(job.id===p.id&&job.workspace===p.workspace){
-      job.preflight={...job.preflight,gemini_task_cost_approved:true,gemini_cost_approved:true};
-      const tmp=jobPath+"."+crypto.randomUUID()+".tmp";
-      try{fs.writeFileSync(tmp,JSON.stringify(job,null,2)+"\n",{mode:0o600,flag:"wx"});fs.renameSync(tmp,jobPath);}finally{fs.rmSync(tmp,{force:true});}
-    }
-  }catch{} // The live grant is authoritative, never a project-authored snapshot.
-  return {...active,production:{...p,pendingVoiceApproval:false,voiceApprovalIssued:true}};
-}
 function prompt(active){
   const p=active?.production;if(!p)return "";
   if(active.turnMode!=="work")return "Mevcut video görevi beklemede. Kullanıcının yalnız istediği incelemeyi/eleştiriyi ver; yeni metin, yeni dosya, araştırma veya üretim başlatma.";
   if(p.kind==="audio"&&!p.gemini)return "Yalnız seslendirme görevi. Kullanıcının mevcut seçilmiş ses aracını kullan; başka sağlayıcıya geçme veya yeni ücret onayı uydurma. Gemini seçilmemişse ilgili mevcut araç yolunu değerlendir."; 
-  if(p.kind==="audio")return p.workspace?`Yalnız seslendirme görevi. Çalışma: ${p.workspace}. ${p.voiceApprovalIssued?"Gemini ses çağrısı için ayrıca onay veya ücretsiz kullanım kanıtı gerekmez.":""} Kullanıcının seçtiği son metni aynen mevcut Drive/yerel kaynaktan al ve bu göreve script/narration.txt olarak koy; yeni metin, haber araştırması, video veya denetmen üretme. python tools/production_run.py voice --project "${p.workspace}" --source script/narration.txt mevcut Gemini klonu ve Modal köprüsünü kullanır. Kelime sınırları ve işlenmiş ses kontrolü aynı yürütücüde otomatik çalışır; ham kaydı veya ses seviyesine göre kesilmiş başka çıktıyı teslim etme. Gerçek ses dosyasını teslim et. Modal SDK yoksa komutun mevcut köprü adımlarını uygula; yeni API anahtarı/izin istemeden mevcut Modal erişimini dene.`:"Yalnız seslendirme görevi; mevcut hazırlığı kullan, video başlatma.";
+  if(p.kind==="audio")return p.workspace?`Yalnız seslendirme görevi. Çalışma: ${p.workspace}.  Kullanıcının seçtiği son metni aynen mevcut Drive/yerel kaynaktan al ve bu göreve script/narration.txt olarak koy; yeni metin, haber araştırması, video veya denetmen üretme. python tools/production_run.py voice --project "${p.workspace}" --source script/narration.txt --style "<metne özgü tempo, vurgu, duygu ve akış>" mevcut Gemini klonu ve Modal köprüsünü kullanır. Kelime sınırları ve işlenmiş ses kontrolü aynı yürütücüde otomatik çalışır; ham kaydı veya ses seviyesine göre kesilmiş başka çıktıyı teslim etme. Gerçek ses dosyasını teslim et. Modal SDK yoksa komutun mevcut köprü adımlarını uygula; yeni API anahtarı/izin istemeden mevcut Modal erişimini dene.`:"Yalnız seslendirme görevi; mevcut hazırlığı kullan, video başlatma.";
   if(p.kind==="script")return p.workspace?`Yalnız metin/senaryo teslimi; ses, görsel veya video üretme. Çalışma: ${p.workspace}. Mevcut örnek ve uzmanlık bağlamı otomatik yüklendi. Gerçek malzeme ve onaylı örnekleri karşılaştır, seçilen giriş/akışı doğrudan creative part/execute ile 01_story_radio.json olarak oluştur. Araştırılmış malzemeyi yeniden üretme. Yalnız istenen metni teslim et. Ayrı üslup denetmeni yok.`:"Yalnız metin görevi; hazırlık erişimini düzelt, video başlatma.";
   if(!p.workspace)return "Hedef bitmiş video; metin teslimi değildir. Hazırlık çalışmadıysa tools/production_run.py ve gerçek ortam erişimini kontrol et; görevi metne indirgeme.";
-  const approval=p.voiceApprovalIssued?" Ses çağrısı için ayrıca onay gerekmez.":"";
   const constraints=[p.aspect,p.durationSeconds?`${p.durationSeconds} sn`:null,p.clone?"kullanıcının ses klonu":null,p.realMedia?"gerçek medya":null].filter(Boolean).join(", ");
-  return `Bitmiş video görevi (${constraints||"brief"}). Çalışma: ${p.workspace}. ${p.workflow===2?"Mevcut uzmanlık bağlamı sistem tarafından yüklenir. Her yaratıcı iş parçasının hedefini, girdi/çıktısını ve gerekiyorsa özelliklerini belirle; araç seçimi ve yürütme için production_run.py part/execute kullan. catalog gerçek kayıtlı işlem türlerini verir. Yaratıcı karar gereken parçayı creative part/execute ile oluştur: seçilen somut akış ve araç doğrudan yürütme girdisidir. Hazır işlevi yeniden yazma. ":"İlgili aşama bağlamını işlemden önce oku. "}Metin alt aşamadır. Araştırma, medya ve sahneler ses erişiminden bağımsız ilerler. Gemini için production_run.py voice, sahneler için assemble, teslim için finish --project "${p.workspace}" --video exports/final.mp4. Aynı yetkiyi kullan; teknik kontrol için kullanıcıdan izin isteme.${approval}`;
+  return `Bitmiş video görevi (${constraints||"brief"}). Çalışma: ${p.workspace}. ${p.workflow===2?"Mevcut uzmanlık bağlamı sistem tarafından yüklenir. Her yaratıcı iş parçasının hedefini, girdi/çıktısını ve gerekiyorsa özelliklerini belirle; araç seçimi ve yürütme için production_run.py part/execute kullan. catalog gerçek kayıtlı işlem türlerini verir. Yaratıcı karar gereken parçayı creative part/execute ile oluştur: seçilen somut akış ve araç doğrudan yürütme girdisidir. Hazır işlevi yeniden yazma. ":"İlgili aşama bağlamını işlemden önce oku. "}Metin alt aşamadır. Araştırma, medya ve sahneler ses erişiminden bağımsız ilerler. Gemini için production_run.py voice, sahneler için assemble, teslim için finish --project "${p.workspace}" --video exports/final.mp4. Aynı yetkiyi kullan; teknik kontrol için kullanıcıdan izin isteme.`;
 }
 function observe(active,event,success){
   if(!active?.production||!success)return active;
@@ -155,7 +109,7 @@ function preTool(active,event,policy){
     const cmd=String(input.command??input.CommandLine??"");
     // Known direct speech helpers are subprocesses of the common runner,
     // not alternative entrypoints for the native conversational agent.
-    if(/\b(?:tts_natural|voice_pipeline|voice_integrity)\.py\b/i.test(cmd)&&!/\b(?:production_run\.py|test\.py)\b/.test(cmd))return "Mevcut ücret ve kelime bütünlüğü denetimini koruyan production_run.py voice yolunu kullan. Yeni onay gerekmez.";
+    if(/\b(?:tts_natural|voice_pipeline|voice_integrity)\.py\b/i.test(cmd)&&!/\b(?:production_run\.py|test\.py)\b/.test(cmd))return "Mevcut kelime bütünlüğü denetimini koruyan production_run.py voice yolunu kullan. Yeni onay gerekmez.";
   }
   // Read context BEFORE the first authored script, not a retrospective tick.
   if(!p.phaseContexts&&p.workspace&&!p.styleRead&&(p.voice||p.news)){
@@ -212,4 +166,4 @@ function finishIssues(active){
     return issues;
   }catch{return ["Video teslim edilmedi. Metin/plan değil, gerçek video ve production_run.py finish çıktısı gerekli."];}
 }
-module.exports={explicitGeminiUse,isAudioRequest:intent.voiceOnly,describe,isVideoRequest,reviewOnly,refinement,prepare,prompt,observe,preTool,finishIssues,voiceApproval,affirmativeReply,voiceApprovalReply,recordVoiceQuestion,issueVoiceApproval};
+module.exports={isAudioRequest:intent.voiceOnly,describe,isVideoRequest,reviewOnly,refinement,prepare,prompt,observe,preTool,finishIssues};

@@ -83,7 +83,7 @@ function createBackend(){
   check(allowed.includes(r.operation),"Unknown production operation");
   check(jobRecord.kind==="video"||jobRecord.kind==="audio"&&r.operation==="voice","Operation outside task");
   if(jobRecord.kind==="audio")check(Object.keys(r).every(k=>["id","operation","source","style"].includes(k)),"Unsupported voice field");
-  for(const k of ["source","audio","music","html"])if(r[k])inside(project,r[k],existing);
+  for(const k of ["source","audio","music","html","captions","sfx_plan"])if(r[k])inside(project,r[k],existing);
   if(r.output){
    check(/^(assets|scenes|audio|exports|build)\//.test(r.output)&&!/(?:^|\/)(?:job\.json|plan\.json|sources\.json|.*_context\.md|voice_delivery\.json|tts_cache\.json|voice_report\.json|bridge_tts_request\.json|bridge_tts_result\.json)$/.test(r.output),"Protected output");
    inside(project,r.output,false);
@@ -210,15 +210,11 @@ function createBackend(){
    const dir=path.join(os.homedir(),".genstudio","sessions");fs.mkdirSync(dir,{recursive:true,mode:0o700});
    sessionFile=path.join(dir,crypto.randomBytes(32).toString("hex")+".json");
    persist();
-   // The original task-cost controller uses this same authoritative
-   // local session and a one-use grant. No new API or payment path.
-   active=production.issueVoiceApproval(active,{prompt:brief},os.homedir(),sessionFile);
-   persist();
    const contexts={};
    for(const phase of Object.keys(active.production.phaseContexts??{}))contexts[phase]=contextFor(phase);
    const operations=invoke(["catalog"],{timeout:30000}).filter(o=>o.available&&(spec.kind==="video"||spec.kind==="audio"&&o.operation==="voice")).filter(o=>o.id!=="web-canvas");
    return {kind:spec.kind,context:contexts,operations,brain:prepared.brain,inputs:clip?[clip]:[],
-    narration:requestedSource,voiceApproval:!!active.production.voiceApprovalIssued,
+    narration:requestedSource,
     research:spec.kind!=="audio",limits:{canvasFastEncoder:false,cloudBridgeNeedsExistingSDK:true}};
   },
   async context(phase){

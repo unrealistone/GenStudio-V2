@@ -3,7 +3,7 @@
 //   UserPromptSubmit -> task start/continue; at -go the system prepares the job and gives the brief (control/brief.cjs)
 //   PreToolUse       -> control/guard.cjs (pre-go, rule/control files without -repo, irreversible damage); nothing else
 //   PostToolUse(Failure) -> automatic lessons (control/lessons.cjs)
-//   Stop             -> never blocks; new lessons are committed and pushed
+//   Stop             -> closes the turn without publishing repository changes
 // The hook never asks the user and never makes the agent redo finished work.
 const fs = require("node:fs");
 const path = require("node:path");
@@ -104,7 +104,8 @@ function observe(file, id, e) {
   if (e.type === "PostToolUseFailure") { rec("fail", key); return { read }; }
   rec("ok", key);
   const input = e.input ?? {}, cmd = String(input.command ?? input.CommandLine ?? "");
-  if (guard.SHELLS.has(e.tool) && cmd) rec("ran", cmd.slice(0, 500));
+  if (guard.SHELLS.has(e.tool) && cmd && !/^\s*(?:echo|cat|head|tail|grep|rg|printf)\b/.test(cmd) && !/\s--help\b/.test(cmd))
+    rec("ran", cmd.slice(0, 500));
   if (/^mcp__Modal__modal_exec_(?:python|bash)$/.test(e.tool)) {
     const code = String(input.code ?? input.command ?? "");
     if (/brain_search/.test(code)) rec("ran", "brain_search");
@@ -117,9 +118,9 @@ function observe(file, id, e) {
   if (guard.SHELLS.has(e.tool) && /^\s*(?:cat|type|Get-Content)\s/.test(cmd) && !/\|\s*(?:head|tail|sed|grep)/.test(cmd))
     for (const m of cmd.matchAll(/"([^"]+)"|'([^']+)'|(\S+)/g)) { const t = m[1] ?? m[2] ?? m[3]; if (/\.(?:md|txt|json)$/i.test(t)) rec("read", t); }
   const skillOf = p => /(?:^|[\\/])skills[\\/]([A-Za-z0-9_.-]+)[\\/]SKILL\.md$/.exec(String(p ?? ""))?.[1];
-  for (const p of [input.file_path, input.path, input.Path, input.AbsolutePath]) { const s = skillOf(p); if (s) read.push(s); }
+  for (const p of [input.file_path, input.path, input.Path, input.AbsolutePath]) { const s = skillOf(p); if (s && !partial && guard.READ_ONLY.has(e.tool)) read.push(s); }
   if (e.tool === "Skill" && typeof input.skill === "string") read.push(input.skill.split(":").pop());
-  if (guard.SHELLS.has(e.tool) && /\b(?:cat|head|tail|sed|less|more|type|Get-Content)\b/.test(cmd))
+  if (guard.SHELLS.has(e.tool) && /^\s*(?:cat|type|Get-Content)\s/.test(cmd) && !/[|;&]|-(?:Head|Tail|TotalCount)\b/i.test(cmd))
     for (const m of cmd.matchAll(/(?:^|[\s"'])([^\s"']*skills[\\/][A-Za-z0-9_.-]+[\\/]SKILL\.md)/g)) { const s = skillOf(m[1]); if (s) read.push(s); }
   for (const s of read) rec("skill", s);
   const urls = new Set();
@@ -148,9 +149,11 @@ function skillDescription(name) {
   try { return /description:\s*>?-?\s*\n?([\s\S]*?)\n---/.exec(fs.readFileSync(path.join(root, ".agents/skills", name, "SKILL.md"), "utf8"))?.[1].replace(/\s+/g, " ").trim() ?? name; } catch { return name; }
 }
 function selfCheck(file, active, e, seenNow) {
+  let done;
   const once = k => {
-    const done = task.ledger(file, active.id).checked;
+    done ??= task.ledger(file, active.id).checked;
     if (done.has(k)) return false;
+    done.add(k);
     task.record(file, { task: active.id, t: "checked", v: k });
     return true;
   };
@@ -190,33 +193,17 @@ function verify(file, active, e) {
   const seen = task.ledger(file, active.id);
   const cmd = String(e.input?.command ?? e.input?.CommandLine ?? "").replace(/\s+/g, " ").trim().replace(/^python3?\s/, "");
   // The agent ran the check itself and it passed.
-  for (const [k, u] of seen.unmet) if (cmd && cmd === String(u.run).replace(/^python3?\s/, "")) rec({ t: "met", v: k });
+  for (const [k, u] of seen.unmet) if (guard.SHELLS.has(e.tool) && path.resolve(cwd) === root && cmd && cmd === String(u.run).replace(/^python3?\s/, "")) rec({ t: "met", v: k });
   const msgs = [];
   for (const { check, out } of checks.triggered(root, e, cwd, active)) {
     const key = check.skill + "|" + check.id + "|" + out;
     const run = checks.commandFor(check, out, active);
     const r = checks.run(root, run);
     if (r.ok) { if (seen.unmet.has(key)) rec({ t: "met", v: key }); continue; }
-    if ((seen.fails.get(key) ?? 0) >= 2) {
-      // Third failure of the same check: release it so the work goes on, and keep it as a lesson.
-      rec({ t: "met", v: key });
-      lessons.append(root, { tool: check.skill + " kontrolü", failed: run, error: r.text || check.rule, fixed: "3 denemede geçmedi; iş durmasın diye açıldı", task: String(active.text).slice(0, 120), ts: new Date().toISOString() });
-      msgs.push("GenStudio: " + check.skill + " kontrolü 3 denemede geçmedi; iş durmasın diye açıldı ve ders olarak kaydedildi. Son hata: " + (r.text || check.rule));
-      continue;
-    }
     rec({ t: "unmet", v: key, skill: check.skill, id: check.id, rule: check.rule, run, out, msg: r.text });
     msgs.push("GenStudio kontrolü geçmedi — " + check.skill + " (" + check.rule + "): " + (r.text || "ayrıntı yok") + "\nBir sonraki aşama bu düzelene kadar kapalı. Şimdi düzelt ve aynı adımı yeniden çalıştır (ya da `" + run + "`).");
   }
   return msgs.join("\n\n");
-}
-
-function persistLessons() {
-  try {
-    const git = (...a) => spawnSync("git", ["-C", root, ...a], { encoding: "utf8", timeout: 25000, windowsHide: true });
-    if (!git("status", "--porcelain", "--", "knowledge/lessons.jsonl").stdout.trim()) return;
-    git("add", "knowledge/lessons.jsonl");
-    if (git("-c", "user.name=GenStudio", "-c", "user.email=genstudio@users.noreply.github.com", "commit", "-m", "Add automatic lessons", "--", "knowledge/lessons.jsonl").status === 0) git("push", "origin", "HEAD");
-  } catch {}
 }
 
 function main() {
@@ -224,6 +211,17 @@ function main() {
   try { raw = JSON.parse(fs.readFileSync(0, "utf8") || "{}"); } catch { return out({}); }
   const e = normalize(raw);
   if (typeof e.session !== "string" || !e.session.trim()) return out({});
+  if (e.type === "PostToolUse") {
+    const response = e.response ?? {};
+    const complete = require("./native-evidence.cjs").outcomeSucceeded({
+      ...raw, hook_event_name: e.type, tool_name: e.tool, tool_response: e.response, error: e.error
+    }, platform);
+    if (!complete || response.ok === false) {
+      if (response.process_id || response.session_id || response.backgroundTaskId) return out({});
+      e.type = "PostToolUseFailure";
+      e.error ||= response.error || "İşlem başarısız";
+    }
+  }
   const file = task.fileFor(platform, root, e.session);
   let state = task.load(file);
 
@@ -247,29 +245,26 @@ function main() {
     }
     task.save(file, state);
     if (r.continued) return context("UserPromptSubmit", "GenStudio: görev sürüyor — " + String(state.active.text).slice(0, 120) + ". Bu mesaj onun devamıysa işi sürdür; yeni bir işse yalnız konuş ve -go bekle.");
-    if (state.active?.closed) return context("UserPromptSubmit", "GenStudio: önceki -go işi teslim edildi ve kapandı. Bu mesajda -go yok: yalnız konuş, araç çalıştırma. Düzeltme veya yeni iş için kullanıcı -go demeli.");
+    if (state.active?.closed) return context("UserPromptSubmit", "GenStudio: önceki çalışma turu kapandı. Bu mesajda -go yok: yalnız konuş, araç çalıştırma. Düzeltme veya yeni iş için kullanıcı -go demeli.");
     return context("UserPromptSubmit", "GenStudio: bu mesajda -go yok. Yalnız konuş ve işi netleştir; araç çalıştırma.");
   }
 
   if (e.type === "SessionStart") {
     // After compaction or resume the brief is given again; a fresh session gets nothing extra.
-    return state.active?.brief ? context("SessionStart", state.active.brief) : out({});
+    return !state.active?.closed && state.active?.brief ? context("SessionStart", state.active.brief) : out({});
   }
 
   if (e.type === "PreToolUse") {
     const seen = state.active ? task.ledger(file, state.active.id) : null;
     const userText = state.active ? [state.active.text, ...(state.active.refinements ?? [])].join("\n") : "";
     const reason = guard.check({ name: e.tool, input: e.input, root, cwd: e.cwd || root, active: state.active, repoGranted: state.repo === true, userText, seen });
-    if (reason) {
-      if (state.active) task.record(file, { task: state.active.id, t: "deny", v: guard.denyKey(e.tool, e.input, reason) });
-      return deny(reason);
-    }
+    if (reason) return deny(reason);
     if (platform === "antigravity" && e.tool === "invoke_subagent" && state.active) handOver(e.input, state.active);
     return allow();
   }
 
   if (e.type === "PostToolUse" || e.type === "PostToolUseFailure") {
-    if (!state.active) return out({});
+    if (!state.active || state.active.closed) return out({});
     const seenNow = observe(file, state.active.id, e);
     let check = "";
     try { check = selfCheck(file, state.active, e, seenNow); } catch {}
@@ -296,7 +291,7 @@ function main() {
   if (e.type === "Stop") {
     // The authorized work turn is over; the job stays known so "düzelt -go" continues it.
     if (state.active && !raw.agent_id && raw.stop_hook_active !== true) task.save(file, { ...state, active: { ...state.active, closed: true } });
-    persistLessons();
+    // Never commit or push project files as a side effect of stopping a production turn.
     return out({});
   }
   return out({});
@@ -304,7 +299,7 @@ function main() {
 
 try { main(); }
 catch (err) {
-  // A broken hook must not stop the user's work: report it and let the call through.
+  if (!written && (raw?.hookEventName ?? raw?.hook_event_name) === "PreToolUse") deny("İşlem koşulları doğrulanamadı: " + String(err.message).slice(0, 160));
   process.stderr.write("GenStudio hook hatası: " + String(err?.message ?? err).slice(0, 200));
   if (!written) out(platform === "antigravity" && raw?.hookEventName === "PreToolUse" ? { decision: "allow" } : {});
   process.exitCode = 0;

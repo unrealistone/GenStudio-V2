@@ -13,7 +13,7 @@
 Her ilgili SKILL.md gövdesinden en az 12 karakterlik gerçek bir alıntıyı aynı bağlam yolundan ayrı bir basis öğesi olarak al. Başlık ve YAML geçmez. Her birini gerçek segment veya parametreye from_basis ile bağla. Haber anlatımının her cümlesini iki farklı alan adından okunmuş gerçek alıntılarla claims.json içinde birebir temellendir. Araştırma verisini script/material.md içinde, işlem taleplerini parts/ altında tut. Üretim dosyalarını yalnız ortak yürütücü oluştursun.
 
 1. Görevin otomatik bağlamını ve araştırma malzemesini kullan. Bir parçanın bağlamını tekrar gerektiğinde `production_run.py part --project <klasör> --request <json>` üzerinden `{"operation":"creative","phase":"script","context_only":true}` ile al.
-2. Önemli yaratıcı kararı alırken gerçek alternatifleri üret. Metin skill'inin haber açılarında üç somut açılış, mevcut örneklerle ve haber malzemesiyle karşılaştırılır. Diğer yaratıcı parçalarda sayı, biçim ve yöntem işe bağlıdır. Seçilen açılış, sahne kodu veya araç girdisi gerçekten kullanılmalıdır.
+2. Önemli yaratıcı kararı alırken gerçek alternatifleri üret. Metin skill'inin haber açılarında üç somut açılış, mevcut örneklerle ve haber malzemesiyle karşılaştırılır. Diğer yaratıcı parçalarda sayı, biçim ve yöntem işe bağlıdır. Her haber adayında doğrudan ilk segmentin `from_basis` alanını haber malzemesi ve anlatım kaynağına birlikte bağla. Seçilen açılış, sahne kodu veya araç girdisi gerçekten kullanılmalıdır.
 3. Aynı `part` komutuna aşağıdaki tipte proje içi karar dosyası ver. Kaynak alıntısı gerçek dönen bağlamdan alınır, uydurulmaz. Örnek alan yapısıdır; konu ve üslup kalıbı değildir.
 
 ```json
@@ -44,6 +44,12 @@ Her seçenekte ilgili uzmanlık bağlamından gelen somut değer, gerçek parça
 
 4. `part` dönüşündeki **producer_input** seçilmiş gerçek girdidir. Aynı model, yeni denetmen olmadan, yalnız seçilen değişken parçaları işin doğal akışı içinde yazar. `execute --project ... --request ...` çağrısına örneğin `{"id":"story","operation":"creative","fills":{"next":"İkinci bölümün gerçek içeriği."}}` ver. Sistem parçaları seçilen sırayla ve değiştirilemez literal açılışla birleştirir; seçilen operator varsa gerçek oluşturulan dosyayı ona aktarır. Seçim kimliği ve kaynaklar sonradan değiştirilemez. Sahne kodu/birleştirme parçaları ve araç seçenekleri işiyle birlikte değişir.
 5. Mevcut teknik ve kaynak doğrulamalarını yalnız kendi işlevleri için kullan. Okuma/doğruluk kontrolünün geçmesi üslup kanıtı değildir. Görsel/işitsel kaliteyi ancak gerçek ürünü değerlendirerek öğreniriz. Kullanıcıya üretim karar dosyası veya denetim raporu değil, istenen çıktı verilir.
+
+### Kurgu girdileri
+
+- Ses miksinde `operation: audio` için `source` temiz sestir. Gerekiyorsa `music` ve `sfx_plan` dosyalarını aynı işleme ver. Efekt planındaki `file` yolları plan dosyasına göre çözülür. Dosyalar proje içinde kalır.
+- Kurguya seçilen miksin gerçek yolunu `audio` olarak geçir. Zamanlı ASS altyazısı ayrı üretildiyse `operation: assemble` isteğinin `captions` alanına veya komutta `--captions` seçeneğine ver. Sahneye önceden işlenmiş yazıyı iki kez bindirme.
+- Sahi haberinde açılışı somut olaydan kur. O3 yalnız dil örneğidir. Örneklerin kelimelerini, iddialarını veya tepkilerini yeni habere taşıma. Seslendirme isteğinde metne özgü tempo, duygu ve vurgu yönergesini `style` alanında belirt.
 
 ## Test ve kapsam
 

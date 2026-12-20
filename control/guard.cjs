@@ -27,9 +27,9 @@ const READ_ONLY = new Set([
 const WRITES = new Set(["Write", "Edit", "MultiEdit", "NotebookEdit", "apply_patch", "write_file", "edit_file", "WriteFile",
   "StrReplaceFile", "write_to_file", "replace_file_content", "multi_replace_file_content"]);
 const SHELLS = new Set(["Bash", "PowerShell", "exec_command", "shell_command", "run_command", "Shell"]);
-const PROTECTED = ["RULES.md", "CLAUDE.md", "AGENTS.md", "control", ".claude", ".codex", ".agents", ".git", "brands", "modal_app",
+const PROTECTED = ["RULES.md", "CLAUDE.md", "AGENTS.md", "control", ".claude", ".codex", ".agents", ".git", "brands", "modal_app", "managed",
   // the executor and every checker: an agent must not loosen the test its own output has to pass
-  ...["production_run.py", "production_gate.py", "voice_integrity.py", "voice_pipeline.py", "script_check.py", "asset_gate.py",
+  ...["production_run.py", "production_gate.py", "tts_natural.py", "audio_master.py", "voice_integrity.py", "voice_pipeline.py", "script_check.py", "asset_gate.py",
     "subtitle_check.py", "motion_check.py", "speech_gap_check.py", "critic_pack.py", "cut_boundary_check.py", "cad_verify.py",
     "capabilities.cjs", "plan_parts.cjs", "brain_path.py", "modal_bridge.py", "modal_job.py", "creative_work.py", "work_units.py",
     "production_inputs.py", "input_contract.py", "learning.cjs", "route_project.py"].map(f => "tools/" + f)];
@@ -144,7 +144,7 @@ function claimsProblem(active, seen) {
   try { claims = JSON.parse(fs.readFileSync(path.join(active.production.workspace, "claims.json"), "utf8")); } catch { claims = null; }
   const list = Array.isArray(claims) ? claims : Array.isArray(claims?.claims) ? claims.claims : null;
   if (!list?.length) return "Haber metninden önce claims.json'u yaz: her iddia için okuduğun kaynağın adresi (sources[].url).";
-  const norm = u => String(u).replace(/[#?].*$/, "").replace(/\/+$/, "");
+  const norm = u => String(u).replace(/#.*$/, "").replace(/\/+$/, "");
   const fetched = new Set([...seen.urls].map(norm));
   const missing = [];
   for (const c of list) {
@@ -168,7 +168,10 @@ function shellDanger(c, root, cwd) {
 function recordTarget(root, cwd, p, active) {
   const abs = absOf(cwd, p);
   if (abs.startsWith(path.join(os.homedir(), ".genstudio") + path.sep)) return true;
-  if (active.production?.workspace && abs === path.join(active.production.workspace, "job.json")) return true;
+  if (active.production?.workspace) {
+    const rel = path.relative(active.production.workspace, abs).split(path.sep).join("/");
+    if (rel === "job.json" || rel.startsWith("parts/.receipts/") || rel === "critic/job_delivery.json") return true;
+  }
   return relInRoot(root, cwd, p) === "knowledge/lessons.jsonl";
 }
 
@@ -252,10 +255,15 @@ function brandNotes(root, active) {
 }
 function missingBrainNotes(root, active, seen) {
   const read = [...seen.read].map(p => String(p).replace(/\\/g, "/"));
-  return brandNotes(root, active).filter(n => !read.some(p => p.endsWith("/" + n) || p.endsWith(n)));
+  const p = active.production;
+  return brandNotes(root, active).filter(n => {
+    if (p.kind === "audio" && /Motion Graphics/.test(n)) return false;
+    if (p.kind === "script" && /Motion Graphics|Ses Tasarımı/.test(n)) return false;
+    return true;
+  }).filter(n => !read.some(p => p.endsWith("/" + n) || p.endsWith(n)));
 }
 function brainLooked(active, seen) {
-  if (seen.ran.some(x => /brain_search|modal_bridge\.py["']?\s+snippet\s+brain\b/.test(x))) return true;
+  if (seen.ran.includes("brain_search")) return true;
   if (active.brainRoot) { const b = path.resolve(active.brainRoot); return [...seen.read].some(p => path.resolve(p).startsWith(b)); }
   return false;
 }
@@ -268,10 +276,14 @@ function nextStageBlocked(root, name, input, cwd, unmet) {
   let next = name === "SendUserFile";
   if (WRITES.has(name)) next = writeTargets(name, input).some(intoExports);
   if (SHELLS.has(name) && !/(?:asset_gate|subtitle_check|script_check|cad_verify)\.py/.test(c)) {
-    if (/production_run\.py["']?\s+(?:voice|assemble|finish)\b|modal_bridge\.py["']?\s+put\b|\brclone\s+(?:copy|copyto|sync|move)\b/.test(c)) next = true;
+    if (/production_run\.py["']?\s+(?:assemble|finish)\b|modal_bridge\.py["']?\s+put\b|\brclone\s+(?:copy|copyto|sync|move)\b/.test(c)) next = true;
+    if (/production_run\.py["']?\s+voice\b/.test(c) && [...skills].some(s => /script|audio/.test(s))) next = true;
     for (const tok of shellTokens(c)) {
       const owner = skillMap(root).get(path.basename(tok));
-      if (owner && ![...owner].some(s => skills.has(s))) next = true;
+      // Independent preparation can continue. Block downstream use of this
+      // specific failed artifact, as well as assembly, export and delivery.
+      if (owner && ![...owner].some(s => skills.has(s)) &&
+          [...outs].some(out => c.includes(out) || c.includes(path.relative(cwd,out)))) next = true;
       if (/[\\/]exports[\\/][^\s]+\.(?:mp4|mov|webm)$/.test(tok) && intoExports(tok)) next = true;
     }
   }
@@ -280,13 +292,6 @@ function nextStageBlocked(root, name, input, cwd, unmet) {
   return u.skill + " kontrolü geçmedi (" + u.rule + "): " + (u.msg || "ayrıntı yok") + ". Bir sonraki aşama bu düzelene kadar kapalı; düzeltme ve aynı adımı yeniden çalıştırma açık. Kontrol: " + u.run;
 }
 
-function check(args) {
-  const reason = decide(args);
-  if (!reason || !args.active) return reason;
-  // Safety valve: the same rule refusing the very same call a third time is wrong for this case; let it through.
-  if ((args.seen.denied.get(denyKey(args.name, args.input, reason)) ?? 0) >= 2) return null;
-  return reason;
-}
-const denyKey = (name, input, reason) => callKey(name, input) + ":" + sha(reason);
+const check = decide;
 
-module.exports = { check, decide, callKey, denyKey, isProtected, relInRoot, READ_ONLY, WRITES, SHELLS, skillMap };
+module.exports = { check, decide, callKey, isProtected, relInRoot, READ_ONLY, WRITES, SHELLS, skillMap };

@@ -235,11 +235,11 @@ try {
     assert(ok(m.tool("mcp__claude-code-remote__send_message", { session_id: "session_abc", message: "durum" })));
   });
 
-  test("a wrongly refused identical call goes through on the third try", () => {
+  test("repeating a denied operation never grants access", () => {
     const s = claude("valve");
     s.prompt("Bir şey yap -go");
     const call = () => s.tool("Write", { file_path: path.join(root, "knowledge", "lessons.jsonl"), content: "x" });
-    assert(denied(call())); assert(denied(call())); assert(ok(call()));
+    for (let i=0;i<4;i++) assert(denied(call()));
   });
 
   test("self-check: before applying a skill and right after its tool runs, once each", () => {
@@ -273,15 +273,19 @@ try {
     const next = s.tool("Bash", { command: "python tools/production_run.py finish --project " + dir + " --video exports/final.mp4" });
     assert(denied(next) && /genstudio-subtitles kontrolü geçmedi/.test(next.stderr), "next stage closed");
     assert(ok(s.tool("Bash", { command: step })), "fixing step stays open");
+    s.post("Read", { file_path: path.join(root,".agents/skills/genstudio-footage/SKILL.md") });
+    assert(ok(s.tool("Bash", {command:"python tools/footage_fetch.py telefon assets/clips"})), "independent footage can proceed");
     assert(ok(s.tool("Write", { file_path: ass, content: good })), "editing stays open");
     fs.writeFileSync(ass, good);
     assert.equal(ctx(s.post("Bash", { command: step })), "", "passes quietly");
     assert(ok(s.tool("Bash", { command: "python tools/production_run.py finish --project " + dir + " --video exports/final.mp4" })), "open again");
-    // a check that keeps failing is released on the third failure
     fs.writeFileSync(ass, "bozuk");
-    for (let i = 0; i < 2; i++) assert.match(ctx(s.post("Bash", { command: step })), /kontrolü geçmedi/);
-    assert.match(ctx(s.post("Bash", { command: step })), /3 denemede geçmedi; iş durmasın diye açıldı/);
-    assert(ok(s.tool("Bash", { command: "python tools/production_run.py finish --project " + dir + " --video exports/final.mp4" })));
+    for (let i = 0; i < 4; i++) assert.match(ctx(s.post("Bash", { command: step })), /kontrolü geçmedi/);
+    const finish = () => s.tool("Bash", { command: "python tools/production_run.py finish --project " + dir + " --video exports/final.mp4" });
+    assert(denied(finish()));
+    fs.writeFileSync(ass, good);
+    s.post("Bash", { command: step });
+    assert(ok(finish()));
   });
 
   test("every production skill is enforced: motion, 3D, footage, director", () => {
@@ -365,9 +369,63 @@ try {
   test("antigravity gets the self-check at its next model call", () => {
     const ag = (hookEventName, extra = {}) => run("antigravity", { conversationId: "agsc", hookEventName, cwd: root, ...extra });
     ag("PreInvocation", { lastUserInput: "Ses miksajını yap -go", invocationNum: 0 });
-    assert.deepEqual(ag("PostToolUse", { toolCall: { name: "view_file", args: { AbsolutePath: path.join(root, ".agents/skills/genstudio-audio-edit/SKILL.md") } } }).json, {});
+    assert.deepEqual(ag("PostToolUse", { result:"skill content", toolCall: { name: "view_file", args: { AbsolutePath: path.join(root, ".agents/skills/genstudio-audio-edit/SKILL.md") } } }).json, {});
     assert.match(ctx(ag("PreInvocation", { lastUserInput: "Ses miksajını yap -go", invocationNum: 1 })), /öz-kontrol \(başlamadan\) — genstudio-audio-edit/);
     assert.deepEqual(ag("PreInvocation", { lastUserInput: "x", invocationNum: 2 }).json, {});
+  });
+
+  test("delivery requirements are scoped, including explicit exclusions", () => {
+    const { videoNeeds } = require("./checks.cjs");
+    const job = {kind:"video",brand:"sahi",genre:"shorts-kinetic",news:true};
+    const needs = text => videoNeeds({text,production:job});
+    assert.deepEqual(needs("haber"),{captions:true,footage:true,motion:true,music:true,sfx:true});
+    assert.equal(needs("altyazısız ve müziksiz").captions,false);
+    assert.equal(needs("altyazısız ve müziksiz").music,false);
+    assert.equal(needs("sessiz animasyon").sfx,false);
+    assert.deepEqual(videoNeeds({production:{kind:"audio"}}),{});
+    assert.deepEqual(videoNeeds({text:"altyazısız sessiz animasyon",production:{kind:"video",genre:"motion-showreel"}}),
+      {captions:false,footage:false,motion:true,music:false,sfx:false});
+  });
+
+  test("review cannot inherit production writes and a correction keeps the project", () => {
+    const {onPrompt} = require("./task.cjs");
+    const initial = {active:{id:"original",closed:true,production:{kind:"video",workspace:"a"}}};
+    const review = onPrompt(initial,"metni eleştir -go",()=>null).state;
+    assert(review.active.review && !review.active.production);
+    const again = onPrompt(review,"sesi düzelt -go",()=>null).state;
+    assert.equal(again.active.id,"original");
+    assert.equal(again.active.production.workspace,"a");
+    assert.equal(onPrompt(again,"iptal",()=>null).state.suspended,null);
+  });
+
+  test("failed shell and partial skill reads are not production evidence", () => {
+    const s = claude("actual-result","codex");
+    s.prompt("Bir altyazı hazırla -go");
+    const file = path.join(root,".agents/skills/genstudio-subtitles/SKILL.md");
+    const call = () => s.tool("exec_command",{command:"python engine/subtitle-kit/make_ass.py a.json a.ass"});
+    s.post("Read",{file_path:file,limit:3});
+    assert(denied(call()));
+    run("codex",{cwd:root,session_id:"actual-result",hook_event_name:"PostToolUse",tool_name:"exec_command",
+      tool_input:{command:"cat "+file},tool_response:"Process exited with code 1"});
+    assert(denied(call()));
+    s.post("Read",{file_path:file});
+    assert(ok(call()));
+    assert.equal(require("./checks.cjs").run(root,"python3 tools/no_such_checker.py").ok,false);
+  });
+
+  test("typed subtitles satisfy the step only while the actual file matches", () => {
+    const ws = fs.mkdtempSync(path.join(home,"typed-"));
+    const dir = path.join(ws,"parts",".receipts");
+    fs.mkdirSync(dir,{recursive:true});
+    const output = path.join(ws,"timed.ass");
+    fs.writeFileSync(output,"Dialogue: current");
+    const sha256 = require("node:crypto").createHash("sha256").update(fs.readFileSync(output)).digest("hex");
+    fs.writeFileSync(path.join(dir,"operation-sub.json"),JSON.stringify({job:"job",operation:"subtitles",ok:true,output,sha256}));
+    const a = {text:"altyazı",production:{kind:"video",id:"job",workspace:ws,genre:"tutorial-screen"}};
+    const check = () => require("./checks.cjs").prerequisite(root,"Bash",{command:"python tools/production_run.py assemble"},a,{ran:["python tools/route_project.py"]});
+    assert.equal(check(), null);
+    fs.appendFileSync(output," changed");
+    assert.match(check().say,/make_ass/);
   });
 
   test("a broken event never stops work", () => {

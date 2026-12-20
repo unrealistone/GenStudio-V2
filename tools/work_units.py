@@ -101,7 +101,7 @@ def read_part(project, request):
     from production_run import inside, read_json
     if not isinstance(request, dict):
         request = read_json(inside(project, request))
-    allowed = {'id','operation','feature','source','output','query','duration','fps','music','audio','style','language','sources','limit','font','primary_hex','highlight_hex','outline_hex','max_words','mode','html','genre','technique','domain','inputs'}
+    allowed = {'id','operation','feature','source','output','query','duration','fps','music','audio','captions','sfx_plan','style','language','sources','limit','font','primary_hex','highlight_hex','outline_hex','max_words','mode','html','genre','technique','domain','inputs'}
     if not isinstance(request, dict) or set(request) - allowed:
         error('İş parçası alanları geçersiz.')
     if not re.fullmatch(r'[a-zA-Z0-9_-]{1,80}', str(request.get('id',''))):
@@ -243,7 +243,7 @@ def execute(project, request, *, _compiled=False):
     if op=='voice':
         result=pr.voice(p,q.get('style',''),str(src('music')) if q.get('music') else None,q.get('source'))
     elif op=='assemble':
-        result=pr.assemble(p,str(src()),str(src('audio')) if q.get('audio') else None,str(dst()))
+        result=pr.assemble(p,str(src()),str(src('audio')) if q.get('audio') else None,str(dst()),q.get('captions'))
     elif op=='finish':
         result=pr.finish(p,str(src()),str(src('html')) if q.get('html') else None)
     elif op=='media':
@@ -288,6 +288,16 @@ def execute(project, request, *, _compiled=False):
         standard=audio_settings(ROOT)
         output=dst(); argv=cmd('--voice',src(),'--out',output,'--target-lufs',standard['lufs'],'--target-tp',standard['peak'])
         if q.get('music'): argv+=['--music',src('music')]
+        if q.get('sfx_plan'):
+            plan = src('sfx_plan')
+            events = pr.read_json(plan)
+            if not isinstance(events, list) or not events:
+                error('Efekt planı boş veya geçersiz.')
+            for event in events:
+                if not isinstance(event, dict) or not isinstance(event.get('file'), str):
+                    error('Efekt dosyası eksik.')
+                pr.inside(p, plan.parent / event['file'])
+            argv += ['--sfx-plan', plan]
     elif op=='timeline':
         output=dst(); argv=cmd(src(),output)
     else: error('İşlem tanımsız.')
@@ -332,6 +342,8 @@ def execute(project, request, *, _compiled=False):
         result={'ok':True,'output':str(output)}
         if output.is_file(): result['sha256']=pr.sha(output)
         rec={**result,'job':j['id'],'part':q['id'],'operation':op,'selected':chosen['id'],'tool':tool,'key':key,'context_sources':ctx['sources']}
+        if op == "audio":
+            rec.update(music=bool(q.get("music")), sfx=bool(q.get("sfx_plan")))
         pr.write_json(recfile,rec)
         if cacheable: pr.write_json(cachefile,rec)
         return rec

@@ -246,9 +246,8 @@ def api(req: dict) -> dict:
 # `genstudio-drive` secret, the Gemini key is read inside the container from
 # GenStudio/.env and never returned. Files move through the `genstudio-jobs`
 # volume under bridge/ (shell <-> volume with modal-volume-url, no token).
-# Only `rclone copy` + `rclone check`: no delete, move or sync. Spending stays
-# gated by the caller (tts_natural.gate_cost); the server adds hard limits and
-# a one-use call_id so a request can never be replayed.
+# Only `rclone copy` + `rclone check`: no delete, move or sync. The server enforces request limits
+# and a one-use call_id to prevent duplicate synthesis.
 BRIDGE_OPS = ("ping", "drive_put", "drive_get", "drive_ls", "drive_cat", "brain_search", "tts")
 # Secrets never leave Drive through the bridge (the Gemini key lives in GenStudio/.env).
 SECRET_NAME = __import__("re").compile(r"(?:^|/)(?:\.env[^/]*|[^/]*(?:secret|credential|token|password)[^/]*)$", __import__("re").I)
@@ -403,7 +402,7 @@ def bridge_dispatch(req, ctx=None):
                         hits.append({"path": f"{base}/{f.relative_to(tmp).as_posix()}", "score": score, "head": " ".join(body.split())[:400]})
             hits.sort(key=lambda h: -h["score"])
             return {"ok": True, "root": base, "query": words, "results": hits[:limit]}
-        # tts: the caller already passed the cost gate; hard limits repeated here.
+        # tts: validate request format and provider limits.
         import uuid
         call_id = str(uuid.UUID(str(req.get("call_id", ""))))
         text, style, voice, model = req.get("text", ""), req.get("style", ""), req.get("voice", ""), req.get("model", "")

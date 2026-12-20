@@ -50,23 +50,31 @@ function onPrompt(state, text, describe) {
   const next = { ...state };
   const c = commands(text);
   if (c.repo) next.repo = true;
-  if (c.stop) return { state: { ...next, active: null, pending: [] }, started: false, continued: false };
+  if (c.stop) return { state: { ...next, active: null, suspended: null, pending: [] }, started: false, continued: false };
   if (!c.go) {
     // The -go work turn ended (agent stopped): a message without -go is conversation only (madde 1).
-    if (next.active && next.active.closed) return { state: next, started: false, continued: false };
+    if (next.active?.closed) {
+      next.pending = [...(next.pending ?? []), body(text)].filter(Boolean).slice(-3);
+      return { state: next, started: false, continued: false };
+    }
     if (next.active) return { state: next, started: false, continued: true };
     next.pending = [...(next.pending ?? []), body(text)].filter(Boolean).slice(-3);
     return { state: next, started: false, continued: false };
   }
   let request = body(text);
-  if (request.length < 12 && next.pending?.length) request = next.pending.join("\n");
+  if ((!request || /^go[.!]?$/i.test(request)) && next.pending?.length) request = next.pending.join("\n");
   const spec = request ? describe(request) : null;
-  // "devam -go", "metni düzelt -go" ... on a running job keep the same job and its workspace.
-  if (next.active && !spec) {
+  const critique = !spec && review(request);
+  const prior = next.active?.review ? next.suspended : next.active;
+  const resume = /^(?:devam|düzelt|go)$|(?:düzelt|değiştir|samimi yap|tekrar dene|kaldığımız yerden|devam et)/i.test(request);
+  if (prior && !spec && !critique && (resume || (!prior.closed && !next.active?.review))) {
+    next.active = prior;
+    next.suspended = null;
     next.active = { ...next.active, closed: false, refinements: [...(next.active.refinements ?? []), request].slice(-10), learn: next.active.learn || c.learn };
     return { state: { ...next, pending: [] }, started: false, continued: true };
   }
   if (!request) return { state: next, started: false, continued: false };
+  next.suspended = critique && prior?.production ? prior : null;
   next.active = { id: crypto.randomUUID(), text: request, learn: c.learn, started: Date.now(), production: spec ?? null,
     review: !spec && review(request), brainWrite: /\b(?:ai brain|brain|wiki|obsidian)\b[^.!?\n]{0,60}\b(?:kaydet|ekle|yaz|güncelle|guncelle|not al)/i.test(request) };
   next.pending = [];
@@ -80,7 +88,7 @@ function record(file, rec) {
   try { fs.mkdirSync(path.dirname(file), { recursive: true, mode: 0o700 }); fs.appendFileSync(ledgerFile(file), JSON.stringify({ ...rec, at: Date.now() }) + "\n", { mode: 0o600 }); } catch {}
 }
 function ledger(file, taskId) {
-  const out = { skills: new Set(), urls: new Set(), failed: new Set(), denied: new Map(), checked: new Set(), unmet: new Map(), ran: [], read: new Set() };
+  const out = { skills: new Set(), urls: new Set(), failed: new Set(), checked: new Set(), unmet: new Map(), ran: [], read: new Set() };
   let lines = [];
   try { lines = fs.readFileSync(ledgerFile(file), "utf8").split("\n"); } catch {}
   for (const l of lines) {
@@ -90,14 +98,12 @@ function ledger(file, taskId) {
     else if (r.t === "url") out.urls.add(r.v);
     else if (r.t === "fail") out.failed.add(r.v);
     else if (r.t === "ok") out.failed.delete(r.v);
-    else if (r.t === "deny") out.denied.set(r.v, (out.denied.get(r.v) ?? 0) + 1);
     else if (r.t === "checked") out.checked.add(r.v);
     else if (r.t === "ran") out.ran.push(r.v);
     else if (r.t === "read") out.read.add(r.v);
-    else if (r.t === "unmet") { const p = out.unmet.get(r.v); out.unmet.set(r.v, { ...r, fails: (p?.fails ?? 0) + 1 }); out.fails = out.fails ?? new Map(); out.fails.set(r.v, (out.fails.get(r.v) ?? 0) + 1); }
-    else if (r.t === "met") { out.unmet.delete(r.v); out.fails?.delete(r.v); }
+    else if (r.t === "unmet") out.unmet.set(r.v, r);
+    else if (r.t === "met") out.unmet.delete(r.v);
   }
-  out.fails = out.fails ?? new Map();
   return out;
 }
 
