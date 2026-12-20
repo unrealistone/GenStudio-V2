@@ -183,29 +183,8 @@ function fmt(stage, root, problems) {
 }
 
 // Returns null (allow) or a deny reason string.
-// Before the first real work action of a -go task the agent must have planned, per part of the job,
-// which ready-made tool/skill it uses and why not the alternatives (tools/plan_parts.cjs check).
-function planMissing(name, input, active) {
-  if (process.env.GENSTUDIO_NO_PLAN_GATE === "1") return null;
-  if (!active || active.planOk || active.production || active.turnMode !== "work" || !active.request?.text || active.learningMode === "review") return null;
-  const audit = require("./audit.cjs");
-  let work = false;
-  if (["Write", "Edit", "MultiEdit", "NotebookEdit", "apply_patch", "write_file", "edit_file"].includes(name)) {
-    work = path.basename(String(input.file_path ?? input.path ?? "")) !== "work-plan.json";
-  } else if (audit.SHELLS.has(name)) {
-    const c = String(input.command ?? input.CommandLine ?? "");
-    work = !!c && !/plan_parts\.cjs/.test(c) && !audit.FREE_SHELL.test(c) && !audit.FREE_NODE.test(c);
-  }
-  if (!work) return null;
-  return "GenStudio planı: işe başlamadan önce işi parçalara böl ve her parça için en uygun hazır aracı/skill'i seç. "
-    + "1) node tools/plan_parts.cjs candidates \"parça ihtiyacı\" ... (sistem envanterden adayları verir) "
-    + "2) work-plan.json yaz: {\"parts\":[{\"part\",\"need\",\"choice\",\"alternatives\":[...],\"why\"}]} "
-    + "3) node tools/plan_parts.cjs check. Hazır araç yetmiyorsa choice 'yeni: ...' yaz, ama önce sistemin en iyi adaylarını alternatiflerde reddet. Kolay/varsayılan olanı değil, işe en uygun olanı seç. Kullanıcıdan onay isteme.";
-}
 function check({ name, input = {}, cwd, ledger, active }) {
   try {
-    const missing = planMissing(name, input, active);
-    if (missing) return missing;
     if (name === "SendUserFile") {
       for (const f of Array.isArray(input.files) ? input.files : []) {
         if (typeof f !== "string" || !VIDEO_EXT.test(f)) continue;

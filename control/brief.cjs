@@ -1,0 +1,90 @@
+"use strict";
+// The -go brief: what the system itself found for this task, given to the agent once at the start so the
+// work is done right from the first step (no end-of-task inspection, no hunting). Kept small on purpose:
+// it is paid for in tokens on every following turn.
+const fs = require("node:fs");
+const path = require("node:path");
+const { candidates } = require("./candidates.cjs");
+const lessons = require("./lessons.cjs");
+
+const MAX = 6500;
+const one = (s, n) => String(s ?? "").replace(/\s+/g, " ").trim().slice(0, n);
+
+// Parts of the job and the inventory query for each. The system proposes the split; the agent may refine it.
+const STAGES = {
+  video: [
+    ["Araştırma ve kaynak", "research source fact check claims news archive fetch"],
+    ["Metin", "script narration writing story news text"],
+    ["Ses", "voice tts clone narration audio master loudness"],
+    ["Görsel ve sahne", "visual image archive motion graphics scene animation"],
+    ["Altyazı", "subtitle caption word timed kinetic"],
+    ["Kurgu ve render", "edit cut timeline render assemble ffmpeg"],
+    ["Kalite ve teslim", "quality gate delivery verify check"],
+  ],
+  audio: [["Ses", "voice tts clone narration audio master loudness"]],
+  script: [["Araştırma ve kaynak", "research source fact check claims news archive fetch"], ["Metin", "script narration writing story news text"]],
+};
+
+function partsFor(active) {
+  const kind = active.production?.kind;
+  if (STAGES[kind]) return STAGES[kind];
+  return [["İş", active.text]];
+}
+
+function brainNotes(brainRoot, text, limit = 3) {
+  if (!brainRoot) return [];
+  const words = [...new Set(String(text).toLocaleLowerCase("tr").match(/[\p{L}\p{N}]{4,}/gu) ?? [])];
+  if (!words.length) return [];
+  const out = [];
+  const walk = (d, depth) => {
+    if (depth > 4 || out.length > 400) return;
+    let entries = [];
+    try { entries = fs.readdirSync(d, { withFileTypes: true }); } catch { return; }
+    for (const e of entries) {
+      if (e.name.startsWith(".")) continue;
+      const full = path.join(d, e.name);
+      if (e.isDirectory()) walk(full, depth + 1);
+      else if (e.name.endsWith(".md")) out.push(full);
+    }
+  };
+  walk(path.join(brainRoot, "wiki"), 0);
+  return out.map(f => {
+    let head = "";
+    try { head = fs.readFileSync(f, "utf8").slice(0, 3000); } catch {}
+    const hay = (path.basename(f) + " " + head).toLocaleLowerCase("tr");
+    return { f, head, score: words.filter(w => hay.includes(w)).length };
+  }).filter(x => x.score > 0).sort((a, b) => b.score - a.score).slice(0, limit)
+    .map(x => "- " + path.relative(brainRoot, x.f) + ": " + one(x.head.replace(/^---[\s\S]*?---/, ""), 160));
+}
+
+function build({ root, active, jobPrompt, brainRoot }) {
+  const out = [];
+  out.push("# GenStudio görevi (-go)");
+  out.push("İş: " + one(active.text, 300));
+  out.push("Çalışma biçimi: İşi şimdi baştan sona yap. Kullanıcıya soru, onay veya ara durum sorma. Bir yol çalışmazsa aşağıdaki diğer adayla veya başka bir yöntemle devam et; bağımsız parçaları bekletme. Her parçada o parçanın skill'ini en baştan uygula (sonradan düzeltme turu yok). Teslim gerçek çıktıdır. Yanıtların kısa ve sade olsun.");
+  if (active.learn) out.push("-learn: yalnız inceleme ve taslak hazırla; kalıcı bilgi veya yetenek değişikliği yapma (knowledge/LEARNING.md).");
+  if (jobPrompt) out.push("\n## İş kaydı\n" + one(jobPrompt, 1400));
+
+  const seen = new Set();
+  const lines = [];
+  for (const [part, query] of partsFor(active)) {
+    const list = candidates(root, query, 6).filter(c => !seen.has(c.path)).slice(0, 3);
+    list.forEach(c => seen.add(c.path));
+    if (list.length) lines.push("- " + part + ": " + list.map(c => c.path + " (" + one(c.description, 70) + ")").join("; "));
+  }
+  if (active.production) lines.push("- Araştırmanın kendisi: platformun web araçları; her iddia kaynağıyla claims.json'a (genstudio-script/references/dogruluk-kontrolu.md).");
+  if (lines.length) out.push("\n## Parçalar ve sistemin bulduğu en uygun hazır araçlar\nHer parçaya başlamadan o parçanın adaylarını karşılaştır, işe en uygun olanı seç ve kullan; skill ise SKILL.md'yi oku ve kurallarını üretim girdisine uygula. Varsayılana veya kendi yazacağın koda kaçma; hazır araç yetmiyorsa bunu karşılaştırmayla gör. Daha fazla aday: node tools/plan_parts.cjs candidates \"ihtiyaç\".\n" + lines.join("\n"));
+
+  const ls = lessons.relevant(root, active.text, 5);
+  if (ls.length) out.push("\n## Geçmiş hatalardan dersler\n" + ls.map(l => "- `" + one(l.failed, 90) + "` → " + one(l.error, 90) + " → düzelten: `" + one(l.fixed, 110) + "`").join("\n"));
+
+  const notes = brainNotes(brainRoot, active.text);
+  if (brainRoot) out.push("\n## AI Brain (" + brainRoot + ")\n" + (notes.length ? notes.join("\n") + "\nİlgili notları oku ve kararlarına uygula." : "Konuyla eşleşen not bulunamadı; gerekirse wiki/Dizin.md'den bak."));
+  else out.push("\n## AI Brain ve Drive\nBu ortamda yerel yol yok. Drive ve Gemini erişimi mevcut Modal genstudio-drive köprüsüyle yapılır: python tools/modal_bridge.py guide.");
+
+  let text = out.join("\n");
+  if (text.length > MAX) text = text.slice(0, MAX - 20) + "\n[…]";
+  return text;
+}
+
+module.exports = { build, STAGES };

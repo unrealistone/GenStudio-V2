@@ -24,6 +24,17 @@ function scan({root=ROOT,home=os.homedir(),cwd=root,extraPaths=[],query="",env=p
     seen.add(kind+"\0"+key);items.push({kind,name:clean(name,100),entry,description:clean(description,320),source,availability:"discovered_not_tested"});
   };
   const dirs=p=>entries(p).filter(e=>e.isDirectory()||e.isSymbolicLink()).map(e=>path.join(p,e.name));
+  // A tool's own header says what it does; that text is what a task is matched against.
+  const summary=(file,fallback)=>{
+    const text=read(file).slice(0,4000).replace(/\r\n/g,"\n");
+    let m;
+    if(/\.md$/i.test(file)){const lines=text.replace(/^---[\s\S]*?\n---\n/,"").replace(/<!--[\s\S]*?(?:-->|$)/g,"").split("\n").map(x=>x.trim()).filter(Boolean);return clean(lines.slice(0,3).join(" ").replace(/^#+\s*/g,""),300)||fallback;}
+    if((m=/^(?:#![^\n]*\n)?(?:\s*#[^\n]*\n)*?\s*(?:"""|\x27\x27\x27)([\s\S]*?)(?:"""|\x27\x27\x27)/.exec(text)))return clean(m[1],300)||fallback;
+    const comments=text.split("\n").filter(l=>!/^#!/.test(l)&&!/^\s*["\x27]use strict["\x27];?\s*$/.test(l)).map(l=>l.trim()).filter(l=>l).slice(0,8);
+    const lead=[];for(const l of comments){if(/^(?:\/\/|#|\*|\/\*)/.test(l))lead.push(l.replace(/^(?:\/\/+|#+|\/\*+|\*+\/?)\s*/,""));else break;}
+    return clean(lead.join(" "),300)||fallback;
+  };
+  const isTest=n=>/(?:^test_|_test\.|-test\.|\.test\.)/i.test(n);
   function skills(p,source,depth=0){
     if(++visited>2000){truncated=true;return;}
     const skill=path.join(p,"SKILL.md");
@@ -51,9 +62,9 @@ function scan({root=ROOT,home=os.homedir(),cwd=root,extraPaths=[],query="",env=p
     }
   }catch{}
   for(const r of new Set([root,...extraPaths].filter(Boolean).map(p=>path.resolve(p)))){
-    for(const e of entries(path.join(r,"tools")))if(e.isFile()&&/\.(?:py|mjs|cjs|js|ps1|sh)$/i.test(e.name)&&!["capabilities.cjs"].includes(e.name))add("script",e.name,path.join(r,"tools",e.name),"Existing project tool","workspace");
-    for(const d of dirs(path.join(r,"engine")))add("engine",path.basename(d),d,"Existing project engine","workspace");
-    for(const d of dirs(path.join(r,"playbooks")))for(const e of entries(d))if(e.isFile()&&/\.md$/i.test(e.name))add("playbook",e.name,path.join(d,e.name),"Existing specialist guide","workspace");
+    for(const e of entries(path.join(r,"tools")))if(e.isFile()&&/\.(?:py|mjs|cjs|js|ps1|sh)$/i.test(e.name)&&!["capabilities.cjs"].includes(e.name)&&!isTest(e.name))add("script",e.name,path.join(r,"tools",e.name),summary(path.join(r,"tools",e.name),"Existing project tool"),"workspace");
+    for(const d of dirs(path.join(r,"engine"))){const files=entries(d).filter(e=>e.isFile()).map(e=>path.join(d,e.name));const readme=files.find(f=>/readme\.md$/i.test(f));add("engine",path.basename(d),d,(readme?summary(readme,""):"")||files.map(f=>summary(f,"")).find(Boolean)||"Existing project engine","workspace");}
+    for(const d of dirs(path.join(r,"playbooks")))for(const e of entries(d))if(e.isFile()&&/\.md$/i.test(e.name))add("playbook",e.name,path.join(d,e.name),summary(path.join(d,e.name),"Existing specialist guide"),"workspace");
     for(const pkgRoot of [r,...dirs(path.join(r,"tools",".runtime"))]){
       try{const pkg=JSON.parse(read(path.join(pkgRoot,"package.json")));for(const name of Object.keys({...pkg.dependencies,...pkg.devDependencies})){
         const entry=path.join(pkgRoot,"node_modules",name,"package.json");if(exists(entry))add("package",name,entry,"Local Node dependency","workspace");

@@ -15,7 +15,6 @@ tools/.runtime/
 !.env.example
 .genstudio/
 _scratch/
-work-plan.json
 tmp/
 *.mp4
 *.mov

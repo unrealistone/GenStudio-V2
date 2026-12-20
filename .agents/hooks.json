@@ -11,7 +11,7 @@
       {
         "type": "command",
         "command": "node ../control/hook.cjs antigravity",
-        "timeout": 10
+        "timeout": 30
       }
     ],
     "PreToolUse": [

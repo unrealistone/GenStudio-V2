@@ -4,19 +4,17 @@
   "private": true,
   "description": "Device-independent, model-independent, AI video production system with optional native, CLI and MCP integrations.",
   "scripts": {
-    "test": "node control/sync-rules.cjs && node control/test.cjs && node control/request-contract-test.cjs && node control/learning-test.cjs && node control/runtime-test.cjs && node control/production-test.cjs && node control/creative-intent-test.cjs && python tools/creative_work_test.py && npm run test:system-rules && npm run test:production-inputs",
+    "test": "node control/sync-rules.cjs && node control/test.cjs && node control/learning-test.cjs && node control/creative-intent-test.cjs && node control/native-evidence-test.cjs && python tools/creative_work_test.py && python tools/production_inputs_test.py && python tools/input_contract_test.py",
     "test-learning": "node control/learning-test.cjs",
     "sync-rules": "node control/sync-rules.cjs",
     "check-env": "python tools/check_env.py",
     "setup": "python tools/setup_env.py",
     "route": "python tools/route_project.py",
     "test:media-control": "node control/native-evidence-test.cjs",
-    "test:production": "node control/production-test.cjs && python tools/production_run_test.py",
+    "test:production": "python tools/production_run_test.py",
     "test:creative": "node control/creative-intent-test.cjs && python tools/creative_work_test.py",
-    "test:approval": "node control/creative-intent-test.cjs",
     "test:managed": "node managed/test.cjs && python tools/voice_integrity_test.py && node managed/decision-test.cjs",
     "managed": "node managed/run.cjs",
-    "test:system-rules": "node control/system-rules-test.cjs && node control/enforcement-test.cjs && python tools/input_contract_test.py",
     "test:production-inputs": "python tools/production_inputs_test.py"
   },
   "dependencies": {

@@ -7,6 +7,7 @@ const path = require("node:path");
 const crypto = require("node:crypto");
 
 const FILE = ["knowledge", "lessons.jsonl"];
+const fileOf = root => process.env.GENSTUDIO_LESSONS_FILE || path.join(root, ...FILE);
 const MAX_KEEP = 400;
 const one = (s, n) => String(s ?? "").replace(/\s+/g, " ").trim().slice(0, n);
 const cmdOf = e => one(e.tool_input?.command ?? e.tool_input?.CommandLine ?? e.tool_input?.file_path ?? e.tool_input?.url ?? "", 220);
@@ -37,7 +38,7 @@ function observe(event, active) {
 }
 function append(root, lesson) {
   try {
-    const file = path.join(root, ...FILE);
+    const file = fileOf(root);
     fs.mkdirSync(path.dirname(file), { recursive: true });
     const id = crypto.createHash("sha256").update(lesson.tool + lesson.failed + lesson.fixed).digest("hex").slice(0, 12);
     let lines = [];
@@ -51,7 +52,7 @@ function append(root, lesson) {
 function relevant(root, request, limit = 5) {
   try {
     const words = new Set((String(request ?? "").toLocaleLowerCase("tr").match(/[\p{L}\p{N}]{3,}/gu) ?? []));
-    const rows = fs.readFileSync(path.join(root, ...FILE), "utf8").split("\n").filter(Boolean).map(l => { try { return JSON.parse(l); } catch { return null; } }).filter(Boolean);
+    const rows = fs.readFileSync(fileOf(root), "utf8").split("\n").filter(Boolean).map(l => { try { return JSON.parse(l); } catch { return null; } }).filter(Boolean);
     const score = r => (String(r.task + " " + r.failed + " " + r.fixed + " " + r.error).toLocaleLowerCase("tr").match(/[\p{L}\p{N}]{3,}/gu) ?? []).filter(w => words.has(w)).length;
     return rows.map(r => ({ r, s: score(r) })).filter(x => x.s > 0).sort((a, b) => b.s - a.s || b.r.ts.localeCompare(a.r.ts)).slice(0, limit).map(x => x.r);
   } catch { return []; }
