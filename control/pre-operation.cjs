@@ -44,6 +44,22 @@ function inside(root,rel){
   if(typeof rel!=="string"||!rel||path.isAbsolute(rel)||rel.split(/[\\/]/).some(x=>!x||x==="."||x===".."))return null;
   try{const file=fs.realpathSync(path.resolve(root,rel));const prefix=fs.realpathSync(root)+path.sep;return file.startsWith(prefix)?file:null}catch{return null}
 }
+// production_run.py itself tells the agent to run these modal_bridge steps (guide, snippet, send, fetch,
+// put, confirm) when the Gemini clone voice must go through the Modal bridge. They are part of the
+// managed path, not a bypass: any file they touch must stay inside the task's own workspace.
+function bridgeStep(words,cwd,root,workspace){
+  if(!words||words.length<3||!root||!cwd||!workspace)return false;
+  if(!/^(?:python(?:3(?:\.\d+)?)?|py)(?:\.exe)?$/i.test(path.basename(words[0].replace(/\\/g,"/"))))return false;
+  if(!same(path.resolve(cwd,words[1]),path.join(root,"tools","modal_bridge.py")))return false;
+  const sub=words[2],args=words.slice(3);
+  if(!["guide","snippet","send","fetch","put","confirm"].includes(sub))return false;
+  const ws=path.resolve(workspace)+path.sep,within=v=>typeof v==="string"&&(path.resolve(cwd,v)+path.sep).startsWith(ws);
+  for(const key of ["--project","--dest","--src","--manifest","--result"]){
+    const v=option(args,key);
+    if(args.some(a=>a===key||a.startsWith(key+"="))&&!within(v))return false;
+  }
+  return true;
+}
 function check(active,event,policy,platform,options={}){
   if(!active)return null; // the shared GO gate owns this decision
   const n=event.hook_event_name==="PreSkillShellCommand"?(event.tool_name==="PowerShell"?"PowerShell":"Bash"):event.tool_name;
@@ -65,6 +81,7 @@ function check(active,event,policy,platform,options={}){
     const words=tokens(cmd);
     const helper=words?.[0]==="node" && ["tools/capabilities.cjs","tools/scope.cjs","tools/learning.cjs"].includes(words[1]) &&
       same(cwd,options.repoRoot) && (words[1]!=="tools/learning.cjs"||words[2]==="resolve");
+    if(bridgeStep(words,cwd,options.repoRoot,p.workspace))return null;
     if(p.workspace && p.workflow===2 && !helper)
       return "Madde 9: üretim etkileri yalnız production_run.py üzerinden yürütülür.";
     return null;

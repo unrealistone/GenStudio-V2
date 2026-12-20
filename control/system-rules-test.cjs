@@ -42,6 +42,15 @@ async function main(){
   assert.match(call(command.replace("voice --project","assemble --project")),/Madde 3/);
   assert.match(call(command,{...audio,turnMode:"review"}),/Madde 3/);
   assert.equal(call("cat README.md",{...audio,turnMode:"review"}),null);
+  // The Modal bridge steps production_run.py tells the agent to run must pass; anything outside the workspace must not.
+  const vid={...audio,production:{...job,kind:"video",workflow:2}};
+  const bridge=a=>"python tools/modal_bridge.py "+a;
+  assert.equal(call(bridge("guide"),vid),null);
+  assert.equal(call(bridge('snippet tts --project "'+job.workspace+'"'),vid),null);
+  assert.equal(call(bridge('fetch --url https://x.example/a.wav --dest "'+job.workspace+'/audio/bridge_download" --manifest "'+job.workspace+'/audio/m.json"'),vid),null);
+  assert.match(call(bridge('fetch --url https://x.example/a.wav --dest /tmp/elsewhere'),vid),/Madde 9/);
+  assert.match(call(bridge('put --project /tmp/other'),vid),/Madde 9/);
+  assert.match(call("python tools/other.py guide",vid),/Madde 9/);
   assert(phase.protectedRelative(job,"job.json"));
   assert(phase.protectedRelative(job,"plan.json"));
   assert(phase.protectedRelative(job,"cost_ledger.jsonl"));
