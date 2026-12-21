@@ -207,6 +207,12 @@ def context(project, job, request, chosen):
                 error('Zorunlu kaynak bulunamadı: ' + label)
             warnings.append(label + ': erişilemedi')
     add(ROOT/'.agents'/'skills'/('genstudio-'+skill)/'SKILL.md', 'Skill: '+skill)
+    from roadmap_guard import load_plan
+    if job.get('projectForm') and (project / 'roadmap.lock.json').is_file():
+        locked = load_plan(project, job)
+        for step in locked['steps']:
+            if any(op.endswith('@' + chosen['id']) for op in step['operations']):
+                add(project/'parts'/'.receipts'/('specialist-'+step['role']+'.json'), 'Onaylı uzman kararı: '+step['role'])
     if chosen['id'] in ('ft-motion', 'reelforge-gpu', 'ft-score', 'hyperframes'):
         engine = 'ft-motion' if chosen['id'] == 'ft-score' else chosen['id']
         add(ROOT/'engine'/engine/'README.md', 'Motor: '+engine)

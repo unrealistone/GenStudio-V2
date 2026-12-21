@@ -126,6 +126,11 @@ for(const step of videoPlan.steps){
  if(step.role==="editing"){step.operations=["assemble@assembly"];step.outputs=["exports/final.mp4"];}
  if(step.role==="quality"){step.operations=["finish@delivery"];step.outputs=["critic/job_delivery.json"];step.skills=[".agents/skills/genstudio-critic/SKILL.md"];}
 }
+const team=require("./team.cjs");
+for(const group of team.groups(roadmap.required(videoState.active.approval))){
+ const report={formId:videoState.active.approval.formId,group:group.id,roles:Object.fromEntries(group.roles.map(role=>[role,{decisions:["Synthetic specialist decision"],acceptance:["Synthetic measurable outcome"],sources:[],dependencies:[]}]))};
+ call("codex",session,{hook_event_name:"SubagentStop",agent_id:"fixture-"+group.id,last_assistant_message:JSON.stringify(report)});
+}
 const proposalPath=path.join(workspace,"roadmap-proposal.json");
 fs.writeFileSync(proposalPath,JSON.stringify(videoPlan));
 for(const skill of new Set(videoPlan.steps.flatMap(s=>s.skills)))call("codex",session,{hook_event_name:"PostToolUse",tool_name:"Read",tool_input:{file_path:path.join(root,skill)},tool_response:{exitCode:0}});

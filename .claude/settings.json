@@ -89,6 +89,21 @@
           }
         ]
       }
+    ],
+    "SubagentStop": [
+      {
+        "hooks": [
+          {
+            "type": "command",
+            "command": "node",
+            "args": [
+              "${CLAUDE_PROJECT_DIR}/control/hook.cjs",
+              "claude"
+            ],
+            "timeout": 30
+          }
+        ]
+      }
     ]
   },
   "autoMemoryEnabled": false,

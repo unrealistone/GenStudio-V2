@@ -3,6 +3,7 @@
 // proposal together; it does not infer a creative decision from a role name.
 const fs=require("node:fs"),path=require("node:path"),crypto=require("node:crypto");
 const {scan,candidates}=require("./candidates.cjs");
+const team=require("./team.cjs");
 const {select}=require("../tools/capabilities.cjs");
 const root=path.resolve(__dirname,"..");
 const role=(id,label,need,operations)=>({id,label,need,operations});
@@ -120,8 +121,13 @@ function validate(approval,proposal,available){
  }
  return {version:1,approval,steps,plannedCost:Math.round(budget*100)/100};
 }
-function lock(approval,proposal,available){
+function lock(approval,proposal,available,reports){
  const plan=validate(approval,proposal,available);
+ if(reports!==undefined){
+  const {chosen,missing}=team.choose(approval,required(approval),reports);
+  pass(!missing.length,"Gerçek uzman çıktısı eksik: "+missing.map(g=>g.labels.join(" / ")).join("; "));
+  plan.specialists=chosen;
+ }
  if(approval.kind==="video"&&approval.values.brand==="sahi"){
   const directory=path.resolve(process.env.GENSTUDIO_SAHI_REFERENCES_DIR||path.join(root,"brands","sahi","references"));
   let images=[];
@@ -135,6 +141,10 @@ function publish(workspace,plan){
  const {sha256,...body}=plan;
  pass(digest(body)===sha256,"Onaylanan planın bütünlüğü değişti.");
  const rootDir=path.resolve(workspace),docs=[];
+ for(const report of plan.specialists??[])for(const [role,advice] of Object.entries(report.roles)){
+  const target=path.join(rootDir,"parts",".receipts","specialist-"+role+".json");
+  docs.push({target,data:JSON.stringify({role,advice,formId:report.formId,origin:report.origin,digest:report.digest},null,2)});
+ }
  for(const step of plan.steps.filter(s=>s.operations.length===1&&s.operations[0]==="plan")){
   for(const rel of step.outputs){
    const target=path.resolve(rootDir,rel);
@@ -149,7 +159,7 @@ function publish(workspace,plan){
  fs.writeFileSync(tmp,JSON.stringify(plan),"utf8");fs.renameSync(tmp,target);
 }
 function prompt(approval,workspace,transport="native"){
- return "\n## Profesyonel ön prodüksiyon\nForm onayı yalnız hazırlık ve planlamayı açtı. Üretim başlamadan önce ilgili mesleki bağlamı, gerçek aday araçları ve AI Brain'i incele. Her uzman rolü içeriğe özgü yaratıcı ve teknik kararları, diğer uzmanlarla bağlantısını, seçilen araçları, alternatiflerin neden elendiğini, gerçek girdi/çıktıyı ve ölçülebilir kabul şartlarını yaz. Aynı şablonu her işe kopyalama. Sahi video ise yerel brands/sahi/references klasöründeki (veya GENSTUDIO_SAHI_REFERENCES_DIR) görselleri görsel okuma aracıyla incele; yön kararlarını planına bağla.\n"+JSON.stringify(candidateList(approval).map(r=>({...r,candidates:r.candidates.slice(0,3).map(c=>c.path),external:r.external.slice(0,2).map(c=>c.path)})))+
+ return team.prompt(approval,required(approval),transport)+"\n## Profesyonel ön prodüksiyon\nForm onayı yalnız hazırlık ve planlamayı açtı. Üretim başlamadan önce ilgili mesleki bağlamı, gerçek aday araçları ve AI Brain'i incele. Her uzman rolü içeriğe özgü yaratıcı ve teknik kararları, diğer uzmanlarla bağlantısını, seçilen araçları, alternatiflerin neden elendiğini, gerçek girdi/çıktıyı ve ölçülebilir kabul şartlarını yaz. Aynı şablonu her işe kopyalama. Sahi video ise yerel brands/sahi/references klasöründeki (veya GENSTUDIO_SAHI_REFERENCES_DIR) görselleri görsel okuma aracıyla incele; yön kararlarını planına bağla.\n"+JSON.stringify(candidateList(approval).map(r=>({...r,candidates:r.candidates.slice(0,3).map(c=>c.path),external:r.external.slice(0,2).map(c=>c.path)})))+
  "\nYol haritası JSON alanları: {formId:"+JSON.stringify(approval.formId)+",steps:[{id,role,goal,method,reason,decisions:[...],skills:[gerçek SKILL.md yolları],tool,alternatives:[{tool,reason}],operations:[işlem veya işlem@operatorId],dependsOn:[adım kimlikleri],inputs:[kaynak veya girdi yolları],outputs:[proje içi yollar],acceptance:[{measure,target}],maxCost:0,provider:\"local\"}]}. Her adım tek bir işlem içersin. Kayıtlı işlem tek ana çıktı taşır; yardımcı dosyaları yürütücü oluşturur. Kayıtlı render/media/audio vb. için catalog'daki TAM operatör kimliğini operation@id biçiminde ve gerçek operatör skill yolunu yaz. Planı "+(workspace||"repo içindeki geçici çalışma klasörü")+" altında roadmap-proposal.json olarak yaz. "+(transport==="managed"?"gs_plan ile öneriyi ana yürütücüye gönder.":"Sonra tek başına `node tools/roadmap.cjs propose \"<roadmap-proposal.json yolu>\"` çalıştır.")+" Sistem planı kullanıcıya sunar; kullanıcı onaylamadan kilit veya üretim oluşmaz. Onay beklerken dur. Başarısızlıkta gerekçeli plan revizyonu da kullanıcı onayı gerektirir; bütçe değişmez.";
 }
 module.exports={required,candidateList,validate,lock,publish,prompt,digest};

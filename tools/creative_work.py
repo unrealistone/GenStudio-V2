@@ -39,6 +39,11 @@ def source_files(project, job, phase):
             if entry.get("missing"):
                 fail("Eksik uzmanlık kaynağı: " + ", ".join(entry["missing"]))
             rels.append(entry["path"])
+    if job.get("projectForm") and (Path(project) / "roadmap.lock.json").is_file():
+        from roadmap_guard import load_plan
+        plan = load_plan(project, job)
+        roles = {step["role"] for step in plan["steps"] if "creative:" + phase in step["operations"]}
+        rels.extend("parts/.receipts/specialist-" + role + ".json" for role in sorted(roles))
     sources = {}
     for rel in dict.fromkeys(rels):
         f = inside(project, rel, must_exist=False)

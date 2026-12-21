@@ -15,6 +15,7 @@ const lessons = require("./lessons.cjs");
 const forms = require("./project-form.cjs");
 const roadmap = require("./roadmap.cjs");
 const consent = require("./approval.cjs");
+const team = require("./team.cjs");
 
 const root = path.resolve(__dirname, "..");
 const platform = process.argv[2];
@@ -315,6 +316,12 @@ function main() {
     return context("UserPromptSubmit", "GenStudio: sohbet aşaması. Kullanıcıya yanıt ver; üretim için proje formu onayı gerekir.");
   }
 
+  if(e.type==="SubagentStop"&&state.active?.approval&&typeof raw.agent_id==="string"){
+    for(const report of team.observe(state.active.approval,roadmap.required(state.active.approval),raw.last_assistant_message,"agent:"+raw.agent_id))
+      task.record(file,{task:state.active.id,t:"specialist",v:report});
+    return out({});
+  }
+
   if (e.type === "SessionStart") {
     // After compaction or resume the brief is given again; a fresh session gets nothing extra.
     return !state.active?.closed && state.active?.brief ? context("SessionStart", state.active.brief) : out({});
@@ -353,7 +360,7 @@ function main() {
           const previous=(state.active.roadmap||state.active.previousRoadmap).steps;
           if(previous.some(s=>s.outputs.some(o=>workspace&&fs.existsSync(path.join(workspace,o)))&&!proposal.steps.some(t=>JSON.stringify(t)===JSON.stringify(s))))throw Error("Tamamlanmış veya çıktı üretmiş adımlar değiştirilemez.");
         }
-        const locked=roadmap.lock(state.active.approval,proposal,catalog);
+        const locked=roadmap.lock(state.active.approval,proposal,catalog,seen.specialists);
         for(const step of locked.steps)for(const skill of step.skills){
           const skillName=path.basename(path.dirname(skill));
           const absolute=path.resolve(root,skill);
@@ -389,6 +396,21 @@ function main() {
         return formPostContext(state,file,"GenStudio: bu planı kullanıcıya aynen göster ve bu turu bitir. Üretim yok.\n"+consent.renderRoadmap(state.active.pendingRoadmap));
       return out({});
     }
+    if(e.type==="PostToolUse"&&state.active.approval){
+      const required=roadmap.required(state.active.approval);
+      const origin=String(raw.tool_use_id??raw.toolCall?.id??guard.callKey(e.tool,e.input));
+      let observed=[];
+      if(e.tool==="SubagentHandback"&&typeof raw.agent_id==="string")
+        observed=team.observe(state.active.approval,required,e.input?.message,"agent:"+raw.agent_id);
+      else if(["Agent","Task","invoke_subagent","wait_agent"].includes(e.tool)){
+        const result=e.response;
+        const statuses=e.tool==="wait_agent"&&result&&typeof result==="object"&&(result.status??result.statuses);
+        if(statuses&&typeof statuses==="object"&&!Array.isArray(statuses))
+          for(const [id,value] of Object.entries(statuses))observed.push(...team.observe(state.active.approval,required,value,"agent:"+id));
+        else observed=team.observe(state.active.approval,required,result,"tool:"+origin);
+      }
+      for(const report of observed)task.record(file,{task:state.active.id,t:"specialist",v:report});
+    }
     const seenNow = observe(file, state.active.id, e);
     let check = "";
     try { check = selfCheck(file, state.active, e, seenNow); } catch {}
@@ -417,7 +439,7 @@ function main() {
       const message=formDisplay(state,file);
       return out(require("./native-evidence.cjs").stopOutput(platform,message,true));
     }
-    if (state.active && !raw.agent_id) {
+    if (state.active && !raw.agent_id && !state.active.delegated) {
       const active=state.active,p=active.production,ws=p?.workspace;
       if(active.pendingRoadmap||active.discussion)return out({});
       let undelivered=Boolean(active.approval&&!active.roadmap);

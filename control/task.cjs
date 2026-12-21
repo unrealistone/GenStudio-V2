@@ -103,7 +103,7 @@ function record(file, rec) {
   try { fs.mkdirSync(path.dirname(file), { recursive: true, mode: 0o700 }); fs.appendFileSync(ledgerFile(file), JSON.stringify({ ...rec, at: Date.now() }) + "\n", { mode: 0o600 }); } catch {}
 }
 function ledger(file, taskId) {
-  const out = { skills: new Set(), urls: new Set(), failed: new Set(), checked: new Set(), unmet: new Map(), ran: [], read: new Set() };
+  const out = { skills: new Set(), urls: new Set(), failed: new Set(), checked: new Set(), unmet: new Map(), ran: [], read: new Set(), specialists: [] };
   let lines = [];
   try { lines = fs.readFileSync(ledgerFile(file), "utf8").split("\n"); } catch {}
   for (const l of lines) {
@@ -116,6 +116,7 @@ function ledger(file, taskId) {
     else if (r.t === "checked") out.checked.add(r.v);
     else if (r.t === "ran") out.ran.push(r.v);
     else if (r.t === "read") out.read.add(r.v);
+    else if (r.t === "specialist") out.specialists.push(r.v);
     else if (r.t === "unmet") out.unmet.set(r.v, r);
     else if (r.t === "met") out.unmet.delete(r.v);
   }
