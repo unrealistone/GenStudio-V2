@@ -20,7 +20,7 @@ const crypto = require("node:crypto");
 
 const READ_ONLY = new Set([
   "Read", "Glob", "Grep", "LS", "ToolSearch", "ListMcpResourcesTool", "ReadMcpResourceTool", "ListSkills", "SearchSkills",
-  "ListPlugins", "SearchPlugins", "AskUserQuestion", "TodoWrite", "TaskList", "TaskGet", "EnterPlanMode", "ExitPlanMode",
+  "ListPlugins", "SearchPlugins", "AskUserQuestion", "request_user_input", "message_user.request_user_input", "ask_question", "TodoWrite", "TaskList", "TaskGet", "EnterPlanMode", "ExitPlanMode",
   "read_file", "list_directory", "grep_files", "ReadFile", "ReadMediaFile", "ListDir", "view_file", "find_by_name", "grep_search", "list_dir",
 ]);
 const WRITES = new Set(["Write", "Edit", "MultiEdit", "NotebookEdit", "apply_patch", "write_file", "edit_file", "WriteFile",

@@ -17,6 +17,7 @@ const roadmap = require("./roadmap.cjs");
 const consent = require("./approval.cjs");
 const team = require("./team.cjs");
 const recovery = require("./recovery.cjs");
+const nativeForm = require("./native-form.cjs");
 
 const root = path.resolve(__dirname, "..");
 const platform = process.argv[2];
@@ -41,9 +42,49 @@ function formDisplay(state,file){
   const signature=task.hash(JSON.stringify(state.form));
   if(state.formDisplay?.signature!==signature){
     state.formDisplay={signature,formId:state.form.id};
-    task.save(file,state);
+    state.formInteraction=nativeForm.start(state.form);
+    state.formCall=null;
   }
-  return forms.prompt(state.form);
+  state.formInteraction=nativeForm.current(state.form,state.formInteraction);
+  task.save(file,state);
+  return forms.prompt(state.form,platform,state.formInteraction);
+}
+function beginApproved(state,file,event){
+  task.save(file,state);
+  const job=prepareJob(state.active),brainRoot=resolveBrain();
+  const brief=require("./brief.cjs").build({root,active:job.active,jobPrompt:job.jobPrompt,brainRoot,repo:state.repo})+
+    roadmap.prompt(state.active.approval,job.active.production?.workspace||job.active.workspace);
+  state.active={...job.active,brainRoot,brief};
+  state.formInteraction=null;state.formCall=null;
+  task.save(file,state);
+  return event==="PostToolUse"?formPostContext(state,file,brief):context(event,brief);
+}
+function nativeFormResult(state,file,e){
+  if(!state.form||state.active&&!state.active.closed)return false;
+  const platformTool=nativeForm.HOSTS[platform]?.tool;
+  if(e.tool!==platformTool&&!(platform==="codex"&&e.tool==="message_user.request_user_input"))return false;
+  const page=nativeForm.makePage(platform,state.form,state.formInteraction);
+  if(!page)return false;
+  const ticket=state.formCall;
+  const callId=raw.tool_use_id??raw.toolCall?.id??raw.call_id??raw.tool_call_id;
+  // The pre-call must have been observed and bound to this exact form page.
+  if(!ticket||ticket.page!==page.id||ticket.callId!==callId||!nativeForm.matches(platform,page,e.input)){
+    state.formCall=null;task.save(file,state);
+    return formPostContext(state,file,"GenStudio: bu seçim oturumla eşleştirilemedi. Üretim açılmadı. Kullanıcıya arayüz kısıtını açıkla; seçimleri tahmin etme.");
+  }
+  state.formCall=null;
+  const answers=nativeForm.decode(platform,page,e.response);
+  if(!answers){task.save(file,state);return formPostContext(state,file,"GenStudio: gerçek kullanıcı seçimi dönmedi. Form onaylanmadı. Bu arayüzde seçim alınamadığını açıkla; kendi kendine yeniden deneme veya düz metni interaktif form diye gösterme.");}
+  const r=nativeForm.apply(state.form,state.formInteraction,page,answers,(f,v,final)=>final?forms.submission(f,v):forms.validateSelection(f,v));
+  state.formInteraction=r.ui;
+  if(r.cancelled){state.form=null;state.formDisplay=null;state.formInteraction=null;task.save(file,state);return formPostContext(state,file,"GenStudio: kullanıcı projeyi iptal etti. Üretim yapma.");}
+  if(r.approved){
+    const result=task.onPrompt(state,r.approved,text=>require("./production-task.cjs").describe(text));
+    if(result.started)return beginApproved(result.state,file,"PostToolUse");
+    task.save(file,state);return formPostContext(state,file,"GenStudio: seçim onaylanamadı. "+(result.error??"Form kapsamı geçersiz."));
+  }
+  task.save(file,state);
+  return formPostContext(state,file,(r.error?"GenStudio: "+r.error+"\n":"")+forms.prompt(state.form,platform,state.formInteraction));
 }
 function draftWrite(e,draft){
   if(!draft||!guard.WRITES.has(e.tool))return false;
@@ -293,16 +334,7 @@ function main() {
     }
     const r = task.onPrompt(state, e.prompt, text => require("./production-task.cjs").describe(text));
     state = r.state;
-    if (r.started) {
-      task.save(file, state);
-      const job = prepareJob(state.active);
-      const brainRoot = resolveBrain();
-      const brief = require("./brief.cjs").build({ root, active: job.active, jobPrompt: job.jobPrompt, brainRoot, repo: state.repo })+
-        roadmap.prompt(state.active.approval,job.active.production?.workspace||job.active.workspace);
-      state.active = { ...job.active, brainRoot, brief };
-      task.save(file, state);
-      return context("UserPromptSubmit", brief);
-    }
+    if (r.started) return beginApproved(state,file,"UserPromptSubmit");
     if(r.planApproved){
       const active=state.active, workspace=active.production?.workspace||active.workspace;
       const plan=active.roadmap;
@@ -341,13 +373,16 @@ function main() {
 
   if (e.type === "PreToolUse") {
     if(state.form&&!state.active&&!state.form.proposal&&state.formDraft?.formId===state.form.id&&draftWrite(e,state.formDraft))return allow();
-    if(state.form&&state.formDisplay&&!state.active){
-      const display=state.formDisplay;
-      const permittedTargets=[display.filename,display.url].filter(Boolean);
-      // Read/open the exact pending form, without granting production or
-      // permitting an agent to fill or submit it.
-      const target=e.input?.url??e.input?.URL??e.input?.path??e.input?.file_path;
-      if(typeof target==="string"&&permittedTargets.includes(target)&&/(?:^|[_:])(?:navigate|open_url|open_file|open_page|new_tab|create_tab)$/i.test(e.tool))return allow();
+    if(state.form&&(!state.active||state.active.closed)&&state.formDisplay){
+      const tool=nativeForm.HOSTS[platform]?.tool;
+      if(e.tool===tool||platform==="codex"&&e.tool==="message_user.request_user_input"){
+        const page=nativeForm.makePage(platform,state.form,state.formInteraction);
+        if(!nativeForm.matches(platform,page,e.input))return deny("Yalnız sistemin hazırladığı gerçek proje sorusunu göster. Önceden cevap ekleme veya seçenekleri değiştirme.");
+        const callId=raw.tool_use_id??raw.toolCall?.id??raw.call_id??raw.tool_call_id;
+        if(typeof callId!=="string"||!callId)return deny("Arayüz çağrısının kimliği yok. Üretim için gerçek kullanıcı onayı gerekir.");
+        state.formCall={page:page.id,callId};task.save(file,state);
+        return allow();
+      }
     }
     const seen = state.active ? task.ledger(file, state.active.id) : null;
     const userText = state.active ? [state.active.text, ...(state.active.refinements ?? [])].join("\n") : "";
@@ -394,6 +429,10 @@ function main() {
   }
 
   if (e.type === "PostToolUse" || e.type === "PostToolUseFailure") {
+    if(state.form&&(!state.active||state.active.closed)&&(e.tool===nativeForm.HOSTS[platform]?.tool||platform==="codex"&&e.tool==="message_user.request_user_input")){
+      if(e.type==="PostToolUseFailure"){state.formCall=null;task.save(file,state);return formPostContext(state,file,"GenStudio: yerleşik soru aracı kullanıcı yanıtı vermedi. Form onaylanmadı. Arayüz kısıtını açıkça belirt.");}
+      nativeFormResult(state,file,e);return;
+    }
     if(e.type==="PostToolUse"&&state.form&&!state.active&&!state.form.proposal&&state.formDraft?.formId===state.form.id&&draftWrite(e,state.formDraft)){
       try{
         const proposal=JSON.parse(fs.readFileSync(state.formDraft.path,"utf8"));

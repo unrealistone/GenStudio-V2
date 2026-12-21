@@ -230,14 +230,13 @@ function proposalPrompt(form,draftPath){
  "\nİş türü: "+form.kind+" · mevcut bağlam: "+JSON.stringify(form.context)+" · belirlenmiş tercihler: "+JSON.stringify(defaults)+
  "\nKullanıcının konusuna gerçekten özgü yaratıcı kararlar oluştur; genel video anketleri kopyalanmaz. Belirlenmiş tercihi tekrar sorma. Aynı kararı focus ve ek sorularda tekrarlama. Marka/kanal, ses profili, ücret ve teknik yetki alanlarını sistem yönetir. Gerekiyorsa seçilen markanın BRAND.md profilini oku. Gerçekliği araştırılmamış iddiayı doğrulanmış olay gibi yazma. Form için eksik gerekli karar yoksa questions dizisini boş bırak. visuals listesi önerileri sıralar; kayıtlı diğer teknikler otomatik olarak seçilebilir kalır. Görsel teknik value değerleri: "+JSON.stringify(require("./form-schema.cjs").visualLabels)+
  "\nYalnız şu geçici öneri dosyasını Write/apply_patch ile oluştur: "+draftPath+"\nJSON sözleşmesi örneği "+contract+
- "\nÖrnekteki metinleri kopyalama. Video/metin işinde konuya özgü focus seçenekleri zorunlu; diğer işlerde yalnız ilgili questions yeterli. Sistem geçerli öneri yazıldığında formu oluşturur. Kullanıcıya doğrudan sohbet içindeki formu göster; ayrı bağlantı veya JSON kopyalama isteme.";
+ "\nÖrnekteki metinleri kopyalama. Video/metin işinde konuya özgü focus seçenekleri zorunlu; diğer işlerde yalnız ilgili questions yeterli. Sistem geçerli öneri yazıldığında formu oluşturur. Sistemin verdiği gerçek yerleşik soru aracını çağır; seçenekleri metin olarak sıralama, ayrı bağlantı veya JSON kopyalama isteme.";
 }
 function contextualize(form,proposal){
  if(["video","script"].includes(form.kind)&&!Array.isArray(proposal?.focus))throw Error("Bu konuya özel içerik odağı seçenekleri gerekli.");
  return {...createForm(form.request,form.kind,proposal),id:form.id};
 }
-function prompt(form) {
-  const prepared={...form,fields:form.fields.map(controls.prepareField)};
-  return "GenStudio: aşağıdaki formu aynen sohbet içinde göster ve kullanıcı yanıtını bekle. Ayrı sayfa açma, seçenekleri onun adına seçme veya üretime başlama.\n"+consent.renderForm(prepared);
+function prompt(form,platform,interaction) {
+  return require("./native-form.cjs").prompt(platform,form,interaction);
 }
-module.exports={kindOf,createForm,validate,submission,approve,brief,productionSpec,render,prompt,displayUrl,proposalPrompt,contextualize,kinds,html,valuesFromForm,escapeHtml,cleanRequest,formStatus,refreshForm,nextForm};
+module.exports={kindOf,createForm,validate,validateSelection,submission,approve,brief,productionSpec,render,prompt,displayUrl,proposalPrompt,contextualize,kinds,html,valuesFromForm,escapeHtml,cleanRequest,formStatus,refreshForm,nextForm};

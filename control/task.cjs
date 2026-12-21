@@ -43,13 +43,13 @@ function review(text) {
 function onPrompt(state, text, describe) {
   const next = { ...state };
   const c = commands(text);
-  if (c.stop) return { state: { ...next, active:null, form:null, repo:false }, started:false, continued:false };
+  if (c.stop) return { state: { ...next, active:null, form:null, formInteraction:null,formCall:null,repo:false }, started:false, continued:false };
   const forms = require("./project-form.cjs");
   const request=String(text??"").trim();
   const newTask=/^\s*(?:yeni\s+(?:iş|görev|proje)|new\s+(?:task|project))(?=\s|:|$)/i.test(request);
   const maintenanceSwitch=next.active&&!next.active.closed&&next.active.approval?.kind!=="maintenance"&&forms.kindOf(request)==="maintenance";
   if(newTask||maintenanceSwitch){
-    next.active=null;next.form=null;next.formDisplay=null;next.formDraft=null;next.repo=false;
+    next.active=null;next.form=null;next.formDisplay=null;next.formDraft=null;next.formInteraction=null;next.formCall=null;next.repo=false;
   }
   if(next.active?.pendingRoadmap&&!next.active.closed){
     const active=next.active;
@@ -64,7 +64,14 @@ function onPrompt(state, text, describe) {
     return {state:next,started:false,awaitingPlan:true,continued:false};
   }
   let approved;
-  try { approved = forms.approve(next.form,text); }
+  try {
+    // A typed confirmation must not discard native edits. Explicit JSON is
+    // already bound to this form ID and is validated by the shared schema.
+    const ui=next.formInteraction;
+    if(next.form&&ui?.formId===next.form.id&&consent.confirmed(text))
+      approved=forms.approve(next.form,forms.submission(next.form,ui.values));
+    else approved=forms.approve(next.form,text);
+  }
   catch (error) { return { state:next, started:false, error:error.message }; }
   if (approved) {
     const v=approved.values, request=forms.brief(approved);
@@ -72,7 +79,7 @@ function onPrompt(state, text, describe) {
     next.active={id:crypto.randomUUID(),text:request,approval:approved,started:Date.now(),production:spec,
       review:approved.kind==="review",brainWrite:/\b(?:ai brain|brain|wiki|obsidian)\b[^.!?\n]{0,60}\b(?:kaydet|ekle|yaz|güncelle|guncelle|not al)/i.test(v.topic)};
     next.repo=approved.kind==="maintenance";
-    next.form=null;
+    next.form=null;next.formInteraction=null;next.formCall=null;
     return {state:next,started:true,continued:false};
   }
   if (/^\s*\{\s*"projectForm"\s*:/.test(String(text))) return {state:next,started:false,error:"Form bu oturuma ait değil veya daha önce kullanıldı."};
@@ -90,7 +97,9 @@ function onPrompt(state, text, describe) {
   }
   // A plain conversational question can be answered without an approval record.
   if ((/\?\s*$/.test(request)&&forms.kindOf(request)==="other")||/^(?:oku|bak|şunu oku|bunu oku|attığımı oku)(?:\s+la)?[.!]?$/i.test(request)) return {state:next,started:false};
+  const previousForm=next.form;
   next.form=forms.nextForm(next.form,request);
+  if(previousForm?.id!==next.form.id){next.formInteraction=null;next.formCall=null;}
   next.active=null;
   next.repo=false;
   return {state:next,started:false,form:next.form};
