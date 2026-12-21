@@ -119,7 +119,14 @@ def check_audio_report(proj: str) -> list[str]:
             return ["AUDIO_GATE: gerçek temiz ses dosyası eksik."]
         if item.get("sha256") != file_sha256(str(clean)):
             return ["AUDIO_GATE: ses raporu güncel ses dosyasına ait değil."]
-        stats = measure_floor_stats(str(clean), duration=data.get("spoken_duration_sec"))
+        reference = data.get("noise_reference")
+        if reference:
+            ref = (root / "audio" / Path(str(reference["path"]).replace("\\", "/")).name).resolve()
+            if not ref.is_file() or reference.get("sha256") != file_sha256(str(ref)):
+                return ["AUDIO_GATE: gürültü referansı güncel değil."]
+            stats = measure_floor_stats(str(ref))
+        else:
+            stats = measure_floor_stats(str(clean), duration=data.get("spoken_duration_sec"))
         loudness, peak = measure_lufs(str(clean))
         if not math.isfinite(loudness) or not math.isfinite(peak):
             return ["AUDIO_GATE: ses seviyesi ölçülemedi veya ses sessiz."]
@@ -187,13 +194,34 @@ def check_video_critic(proj: str, video_path: str, require_audio=True) -> list[s
     return errs
 
 
+def _playwright_home() -> str:
+    """Resolve Playwright from this checkout, not from a fixed folder."""
+    from pathlib import Path
+    root = Path(__file__).resolve().parents[1]
+    local = root / "tools" / ".runtime" / "video" / "package.json"
+    return (local if local.is_file() else root / "package.json").as_uri()
+
+
+def check_design(proj: str, video_path: str, job) -> list[str]:
+    """The finished picture must actually move (Sahi and showreel jobs)."""
+    if not job or not (job.get("brand") == "sahi" or job.get("genre") == "motion-showreel"):
+        return []
+    if not video_path or not os.path.isfile(video_path):
+        return []
+    try:
+        from design_check import check
+        return check(video_path, os.path.join(proj, "critic", "contact_sheet.jpg"))["errors"]
+    except (ImportError, OSError, ValueError, subprocess.SubprocessError) as e:
+        return [f"DESIGN_GATE: video ölçülemedi: {type(e).__name__}."]
+
+
 def check_html_overflow(html_path: str) -> list[str]:
     """Check rendered DOM text containers for clipping/overflow using installed playwright-core."""
     if not html_path or not os.path.isfile(html_path):
         return []
     node_code = (
         "const {createRequire}=require('module');"
-        "const req=createRequire('file:///C:/Repos/GenStudio/tools/.runtime/video/package.json');"
+        f"const req=createRequire({json.dumps(_playwright_home())});"
         "const {chromium}=req('playwright-core');"
         "(async()=>{"
         "const b=await chromium.launch({executablePath:'C:\\\\Program Files\\\\Google\\\\Chrome\\\\Application\\\\chrome.exe',headless:true});"
@@ -274,6 +302,7 @@ def main() -> None:
         "audio_noise": check_audio_report(proj) if narration else [],
         "spoken_words": check_managed_words(proj) if narration and job and job.get("managed_host") else [],
         "video_critic_pack": check_video_critic(proj, args.video, require_audio=narration),
+        "design": check_design(proj, args.video, job),
         "html_glyph_overflow": check_html_overflow(args.html),
         "independent_critic": [] if managed else check_independent_critic(proj, args.video),
     }

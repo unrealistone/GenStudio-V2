@@ -41,7 +41,7 @@ Sahi videolarında Google Fonts varsayılanına kaçılmaz ve Türkçe glifi eks
   - Geometrik Sinema / Bilim: `Futura PT`
   - Teknoloji / Mühendislik: `Aeonik` + `FF DIN`
 
-## Uygulama Kontrolü
+## Uygulama kontrolü
 - Sahne yazmadan önce `tools/type_system.py` çalıştırılıp `type_script.json` ve `typography.css` üretildi mi?
 - `<html lang="tr">` tanımlı mı ve `type_check.py` 0 hatayla geçti mi?
 - Maskeli açılımlarda Türkçe üst/alt aksanlar (`İ, Ğ, Ş, Ç, Ö, Ü`) için `line-height >= 1.08` ve `.sahi-mask-line` kullanıldı mı?

@@ -153,7 +153,7 @@ def align(expected, observed):
         # Compare the joined letters of both sides; a dropped or swapped word still fails.
         if a < b and c < d:
             je, jo = ''.join(wanted[a:b]), ''.join(actual[c:d])
-            if len(je) <= 24 and SequenceMatcher(None, je, jo, autojunk=False).ratio() >= 0.85:
+            if len(je) <= 24 and not _flips_negation(je, jo) and SequenceMatcher(None, je, jo, autojunk=False).ratio() >= 0.85:
                 for j in range(b - a):
                     matches[a + j] = locations[c + min(j, d - c - 1)]
                 matches[b - 1] = locations[d - 1]
@@ -181,15 +181,51 @@ def align(expected, observed):
             'matches': matches, 'expected_words': len(wanted), 'observed_words': len(actual)}
 
 
+_NEGATION = ('me', 'ma', 'mi', 'mu', 'm')
+
+
+def _flips_negation(a, b):
+    short, long = sorted((a, b), key=len)
+    return any(long[:i] + long[i + len(n):] == short for n in _NEGATION
+               for i in range(len(long) - len(n) + 1) if long[i:i + len(n)] == n)
+
+
+def verdict(result):
+    """Heavy damage (missing/added words, many or unlike words, a flipped
+    negation) still fails. A few near-miss spellings are reported as suspects
+    for the listener instead of blocking the job.
+    """
+    suspects = []
+    for e in result['errors']:
+        if e['kind'] != 'replace' or len(e['expected']) != len(e['observed']):
+            return False, []
+        for want, got in zip(e['expected'], e['observed']):
+            if SequenceMatcher(None, want, got, autojunk=False).ratio() < 0.6 or _flips_negation(want, got):
+                return False, []
+            suspects.append({'expected': want, 'heard': got})
+    if len(suspects) > max(2, result['expected_words'] // 50):
+        return False, []
+    return True, suspects
+
+
+def describe(result, words=()):
+    out = []
+    for e in result['errors'][:8]:
+        out.append(f"beklenen '{' '.join(e['expected'])}' / duyulan '{' '.join(e['observed'])}'")
+    return '; '.join(out)
+
+
 def crop_bounds(text, words, total, wrapped):
     expected = ('Hazırız. ' + text + ' Bitti.') if wrapped else text
     result = align(expected, words)
-    if not result['complete']:
-        raise ValueError('ASR did not confirm the complete utterance; raw speech retained.')
+    if not result['complete'] and not verdict(result)[0]:
+        raise ValueError('ASR did not confirm the complete utterance; raw speech retained. ' + describe(result))
     if not wrapped:
         return (0.0, float(total)), result
     n = len(tokens(text))
     mapping = result['matches']
+    if any(i not in mapping for i in (0, 1, n, n + 1)):
+        raise ValueError('Helper-word boundaries not recognised; raw speech retained. ' + describe(result))
     before, first, last, after = [words[mapping[i]] for i in (0, 1, n, n + 1)]
     boundaries = [float(before['end']), float(first['start']), float(last['end']), float(after['start'])]
     if any(not isfinite(x) for x in boundaries) or not 0 <= boundaries[0] < boundaries[1] <= boundaries[2] < boundaries[3] <= total:

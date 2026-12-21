@@ -46,12 +46,7 @@ SAHI_SIGNALS = [
     "slit-window",
     "slit-frame",
     "sahi-logo-v2",
-    "source-in",
-    "destination-in",
-    "clip-path",
-    "<video",
-    "data-beat=\"outro\"",
-    "data-beat='outro'",
+    "sahiReel",
 ]
 DATA_BEAT_RE = re.compile(r'\bdata-beat\s*=\s*["\']([a-zA-Z0-9_-]+)["\']', re.IGNORECASE)
 
@@ -87,13 +82,18 @@ def check_sahi_scene(scene_path: Path, force: bool = False) -> dict[str, Any]:
     matched = [s for s in SAHI_SIGNALS if s in raw]
 
     # Gate 1: Must genuinely use Sahi style/canvas kit primitives (no empty slop slide)
-    if not matched:
+    if len(matched) < 2:
         errors.append(
             "FAIL [sahi-kit-unused]: Sahne HTML'inde hicbir Sahi stil/canvas mekanigi yok "
             "(sahi-canvas-kit.js, sahi-base.css, drawMaskedLetterPortrait, drawBrushBand, "
             "drawRough*, drawCarrierRibbon, sahi-torn-*, sahi-chamfer-tag, clip-path/source-in vb.). "
             "Once brands/sahi/canvas-kit/sahi-canvas-kit.js ve brands/sahi/style-kit/sahi-base.css dosyalarini okuyup gercekten uygula."
         )
+
+    # A single-file reel: several scenes that all play the same role are one slide repeated.
+    inner = [b.lower() for b in re.findall(r'<(?:section|div)\b[^>]*\bdata-beat\s*=\s*["\']([a-zA-Z0-9_-]+)', raw, re.IGNORECASE)]
+    if len(inner) >= 3 and len(set(inner)) == 1:
+        errors.append(f"FAIL [repeated-slide-template]: tek dosyadaki {len(inner)} sahnenin hepsi `data-beat=\"{inner[0]}\"`; anlatim rollerini ayir.")
 
     # Gate 2: Anti-repetition check across sibling scene HTML files
     parent = scene_path.resolve().parent

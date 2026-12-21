@@ -30,8 +30,8 @@ Ajan kafasından hex renk uydurmaz. Renk kararını **anlam** olarak ajan verir 
    - CSS'te kafadan hex yazma; `--beat-bg`, `--beat-surface`, `--beat-headline`, `--beat-accent`, `--beat-accent-alt`, `--text-high`, `--text-mid`, `--border` değişkenlerini kullan.
 
 3. **Altyazı ve gerçek görüntüyü aynı `color_script.json`'a bağla:**
-   - **Altyazı (`engine/subtitle-kit/make_ass.py`):** `color_script.json` içindeki `subtitle_colors.primary_hex`, `highlight_hex`, `outline_hex` değerlerini `--primary-hex`, `--highlight-hex`, `--outline-hex` olarak ver.
-   - **Gerçek görüntü (`tools/footage_fetch.py`):** `color_script.json` içindeki `footage_grade.preset` (`editorial` / `mystic`) ayarını kullan; motion + B-roll + altyazı tek renk dünyasında birleşsin.
+   - **Altyazı (`make_ass.py` (genstudio-subtitles)):** `color_script.json` içindeki `subtitle_colors.primary_hex`, `highlight_hex`, `outline_hex` değerlerini `--primary-hex`, `--highlight-hex`, `--outline-hex` olarak ver.
+   - **Gerçek görüntü (`footage_fetch.py` (genstudio-footage)):** `color_script.json` içindeki `footage_grade.preset` (`editorial` / `mystic`) ayarını kullan; motion + B-roll + altyazı tek renk dünyasında birleşsin.
 
 ## 2. Alan (`--domain`) ve Duygu (`--mood`) Seçim Tablosu
 
@@ -53,7 +53,7 @@ Ajan kafasından hex renk uydurmaz. Renk kararını **anlam** olarak ajan verir 
 
 `checks.json` her sahne HTML yazımından önce `color_palette.py` çalıştırılmasını, her sahne yazımından sonra da `tools/color_check.py` kontrolünü otomatik zorlar. Detaylı renk bilimi referansı: `references/color-science.md`.
 
-## Uygulama Kontrolü
+## Uygulama kontrolü
 - Sahne yazmadan önce `tools/color_palette.py` çalıştırılıp `color_script.json` ve `palette.css` üretildi mi?
 - Her sahne HTML'inde anlatımdaki yerine uygun `data-beat` rolü tanımlı mı ve videonun tamamı tek bir sabit beat'e kilitlenmekten kaçındı mı?
 - CSS'te palet dışı kafadan hex veya saf `#FFFFFF` / `#000000` çifti kullanılmadı mı?

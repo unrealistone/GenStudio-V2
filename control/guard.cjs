@@ -30,7 +30,7 @@ const SHELLS = new Set(["Bash", "PowerShell", "exec_command", "shell_command", "
 const PROTECTED = ["RULES.md", "CLAUDE.md", "AGENTS.md", "control", ".claude", ".codex", ".agents", ".git", "brands", "modal_app", "managed",
   // the executor and every checker: an agent must not loosen the test its own output has to pass
   ...["production_run.py", "production_gate.py", "tts_natural.py", "audio_master.py", "voice_integrity.py", "voice_pipeline.py", "script_check.py", "asset_gate.py",
-    "givemotion_render.py", "motion_engines.py", "subtitle_check.py", "motion_check.py", "speech_gap_check.py", "critic_pack.py", "cut_boundary_check.py", "cad_verify.py", "color_check.py", "type_check.py", "sahi_scene_check.py",
+    "givemotion_render.py", "motion_engines.py", "subtitle_check.py", "motion_check.py", "speech_gap_check.py", "critic_pack.py", "cut_boundary_check.py", "cad_verify.py", "color_check.py", "type_check.py", "sahi_scene_check.py", "design_check.py",
     "capabilities.cjs", "plan_parts.cjs", "brain_path.py", "modal_bridge.py", "modal_job.py", "creative_work.py", "work_units.py",
     "production_inputs.py", "input_contract.py", "learning.cjs", "route_project.py"].map(f => "tools/" + f)];
 const WRITE_OPS = /(?:(?:^|[^0-9&<])>>?(?!&)|\btee\b|\brm\b|\bmv\b|\bcp\b|\bsed\s+-i|\bperl\s+-[a-z]*i|\btruncate\b|\bdd\b|\bln\b|\binstall\b|\bchmod\b|\bSet-Content\b|\bAdd-Content\b|\bOut-File\b|\bRemove-Item\b|\bMove-Item\b|\bCopy-Item\b|\bNew-Item\b|\bgit\s+(?:checkout|restore|rm|mv)\b)/i;
@@ -58,6 +58,15 @@ function writeTargets(name, input) {
   return [input.file_path, input.path, input.Path, input.TargetFile, input.notebook_path, input.AbsolutePath].filter(v => typeof v === "string");
 }
 const shellTokens = c => c.split(/[\s;&|<>()"'`=]+/).filter(Boolean);
+// Reading, listing or committing a tool file is not running it. Anything piped into an interpreter still counts.
+const READER = /^\s*(?:cat|head|tail|grep|rg|ls|wc|stat|du|diff|sed|git|type|Get-Content|Select-String|Get-ChildItem|findstr)(?=\s|$)/i;
+function runTokens(c) {
+  if (/\|\s*(?:python[\d.]*|py|node|bash|sh|powershell|pwsh)\b/i.test(c)) return shellTokens(c);
+  const code = c.replace(/^(\s*cat\b[^\n|]*<<-?\s*['"]?(\w+)['"]?[^\n|]*)\n[\s\S]*?\n\2[ \t]*$/gm, "$1");
+  return code.split(/&&|\|\||[;|\n]/).filter(seg => !READER.test(seg)).flatMap(shellTokens);
+}
+// A real voice synthesis call, not a file or search that only mentions it.
+const VOICE_CALL = /(?:^|[;&|\n])\s*(?:[A-Za-z_]\w*=(?:"[^"]*"|'[^']*'|\S*)\s+)*["']?[^\s;&|]*(?:python[\d.]*|py)(?:\.exe)?["']?\s+[^;&|\n]*production_run\.py["']?\s+voice\b/i;
 // The paths a shell command writes to (redirections and the target arguments of file-changing commands).
 // Running a protected tool is not writing it; only these targets count.
 function shellWriteTargets(c) {
@@ -118,7 +127,7 @@ function neededSkill(root, name, input, active, cwd) {
   }
   if (SHELLS.has(name)) {
     const map = skillMap(root);
-    for (const tok of shellTokens(cmdOf(input))) {
+    for (const tok of runTokens(cmdOf(input))) {
       const s = map.get(path.basename(tok));
       if (s) return { skills: missing(s), what: path.basename(tok) };
     }
@@ -222,7 +231,7 @@ function decide({ name, input = {}, root, cwd, active, repoGranted, userText = "
       : "Üretime geçmeden önce AI Brain'de bu konuyu ara: `python tools/modal_bridge.py snippet brain --query \"" + q + "\"` çıktısını modal_exec_python (ortam genstudio) ile çalıştır, uygun notları `snippet cat --src <yol>` ile oku ve kararlarına uygula. Sonra aynı çağrıyı tekrarla.";
   }
   // genstudio-audio-edit / brand voice: a cloned voice is read with an expression direction, never flat
-  if (SHELLS.has(name) && /production_run\.py["']?\s+voice\b/.test(c)) {
+  if (SHELLS.has(name) && VOICE_CALL.test(c)) {
     const m = /--style(?:=|\s+)(?:"([^"]*)"|'([^']*)'|(\S+))/.exec(c);
     const style = m ? (m[1] ?? m[2] ?? m[3]) : "";
     if (style.trim().length < 60) return "Seslendirmeyi ifade yönergesiyle üret: --style \"...\" içinde en az bir iki cümleyle tempo, duygu, vurgulanacak yerler ve akışı yaz (ör. merak uyandıran canlı giriş, sayılarda hafif vurgu, cümleler arasında kısa ve doğal duraklama, sonda net kapanış). Düz ve tek tonlu okuma kabul edilmez; metni paragraflara bölmeden tek akışta okut.";
@@ -242,7 +251,7 @@ function decide({ name, input = {}, root, cwd, active, repoGranted, userText = "
   const unmet = [...(seen.unmet?.values() ?? [])].filter(u => require("./checks.cjs").valid(root, u));
   if (unmet.length) { const p = nextStageBlocked(root, name, input, cwd, unmet); if (p) return p; }
   // hard -sahi / Sahi brand enforcement: block visual render/assemble/finish until all Sahi pillars are actually read & generated
-  if (active.production?.kind === "video" && isSahiTask(active, userText) && visualProductionStep(name, c)) {
+  if (active.production?.kind === "video" && isSahiTask(active, userText) && visualProductionStep(name, c, cwd)) {
     const sm = sahiMissing(root, active, seen);
     if (sm) return sm;
   }
@@ -254,7 +263,18 @@ function isSahiTask(active, userText) {
   const src = [active?.text, ...(active?.refinements ?? []), userText].join(" ");
   return /(?:^|\s)-sahi\b|\bsahi\s+(?:futbol|teknoloji|gündem|gundem|belgesel|ekonomi|spor|bilim|kültür|kultur|sinema)\b/i.test(src);
 }
-function visualProductionStep(name, c) {
+// production_run part/execute renders are visual production too (the normal path).
+function renderRequest(c, cwd) {
+  const m = /production_run\.py["']?\s+execute\b[^\n]*?--request\s+(?:"([^"]+)"|'([^']+)'|(\S+))/.exec(c);
+  if (!m) return false;
+  try {
+    const q = JSON.parse(fs.readFileSync(path.resolve(cwd, m[1] ?? m[2] ?? m[3]), "utf8"));
+    if (q?.operation === "render") return true;
+    return q?.operation === "creative" && q?.phase === "visual";
+  } catch { return false; }
+}
+function visualProductionStep(name, c, cwd) {
+  if (SHELLS.has(name) && cwd && renderRequest(c, cwd)) return true;
   return SHELLS.has(name) && /production_run\.py["']?\s+(?:assemble|finish)\b|givemotion_render\.py|motion_engines\.py|givemotion\s+render|render_webgl\.mjs|render_webcodecs\.mjs|hyperframes\s+render|remotion\s+render|\bblender\b[^\n]*\s-a\b/.test(c);
 }
 function sahiMissing(root, active, seen) {
@@ -326,4 +346,4 @@ function nextStageBlocked(root, name, input, cwd, unmet) {
 
 const check = decide;
 
-module.exports = { check, decide, callKey, isProtected, relInRoot, READ_ONLY, WRITES, SHELLS, skillMap, isSahiTask, sahiMissing };
+module.exports = { check, decide, callKey, isProtected, relInRoot, READ_ONLY, WRITES, SHELLS, skillMap, isSahiTask, sahiMissing, brandNotes };

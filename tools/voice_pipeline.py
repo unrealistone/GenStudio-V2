@@ -155,6 +155,7 @@ def main() -> None:
     p.add_argument("--duration", type=float, default=0.0, help="Pad voice & trim BGM to this exact duration (sec)")
     p.add_argument("--master", default="", help="Optional final 48kHz/-14 LUFS master WAV output")
     p.add_argument("--report", default="", help="Optional JSON report path")
+    p.add_argument("--report-only", action="store_true", help="Write every output and leave the verdict to the delivery gate")
     args = p.parse_args()
 
     os.makedirs(os.path.dirname(os.path.abspath(args.out)), exist_ok=True)
@@ -209,21 +210,32 @@ def main() -> None:
             raise RuntimeError(f"Voice finalize failed:\n{r.stderr[-600:]}")
 
         clean_i, clean_tp = measure_lufs(args.out)
-        clean_stats = measure_floor_stats(args.out, duration=spoken_duration)
+        # Pause tightening removes the very silence the noise floor is read
+        # from, so measure the same chain on the untightened take.
+        reference = None
+        if input_for_chain != args.raw:
+            reference = os.path.splitext(os.path.abspath(args.out))[0] + ".noise_ref.wav"
+            r = run(["ffmpeg", "-y", "-i", args.raw, "-af", chain + "," + post_chain.split(",apad")[0],
+                     "-ar", "48000", "-ac", "2", "-c:a", "pcm_s24le", reference])
+            if r.returncode != 0:
+                raise RuntimeError(f"Noise reference failed:\n{r.stderr[-600:]}")
+            clean_stats = measure_floor_stats(reference)
+        else:
+            clean_stats = measure_floor_stats(args.out, duration=spoken_duration)
         # Use p02 (quietest 2% of 50ms windows) so tight, crisp pacing never pushes the
         # noise-floor check inside active speech while still catching continuous mic hiss.
         measured_floor = clean_stats.get("noise_floor_p02_db", clean_stats["noise_floor_p10_db"])
         noise_passed = measured_floor <= args.max_noise_db and math.isfinite(clean_i) and math.isfinite(clean_tp) and clean_tp <= -0.5
 
         master_report = None
-        if args.master and noise_passed:
+        if args.master and (noise_passed or args.report_only):
             os.makedirs(os.path.dirname(os.path.abspath(args.master)), exist_ok=True)
             audio_master_py = os.path.join(os.path.dirname(os.path.abspath(__file__)), "audio_master.py")
             cmd = [sys.executable, audio_master_py, "--voice", args.out, "--target-lufs", "-14.0", "--out", args.master]
             if args.music:
                 bgm_tmp = os.path.join(tmp, "bgm_tmp.wav")
                 bgm_lvl = os.path.join(tmp, "bgm_lvl.wav")
-                dur_str = f"{args.duration:.3f}" if args.duration > 0 else "30.0"
+                dur_str = f"{args.duration if args.duration > 0 else spoken_duration:.3f}"
                 fade_out_st = max(0.0, float(dur_str) - 1.5)
                 r = run([
                     "ffmpeg", "-y", "-ss", str(args.music_start), "-t", dur_str, "-i", args.music,
@@ -248,6 +260,7 @@ def main() -> None:
         "spoken_duration_sec": spoken_duration,
         "clean_voice": {"path": os.path.abspath(args.out), "sha256": file_hash(args.out), "lufs": clean_i, "tp": clean_tp, **clean_stats},
         "noise_gate_passed": noise_passed,
+        "noise_reference": {"path": reference, "sha256": file_hash(reference)} if reference else None,
         "max_noise_db": args.max_noise_db,
         "master": master_report,
     }
@@ -256,7 +269,7 @@ def main() -> None:
         with open(args.report, "w", encoding="utf-8") as f:
             json.dump(report, f, indent=2, ensure_ascii=False)
     print(json.dumps(report, indent=2, ensure_ascii=False))
-    if not noise_passed:
+    if not noise_passed and not args.report_only:
         sys.stderr.write(f"FAIL: clean noise floor {measured_floor} dB > {args.max_noise_db} dB\n")
         sys.exit(1)
 

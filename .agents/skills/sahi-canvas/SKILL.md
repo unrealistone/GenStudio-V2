@@ -20,3 +20,12 @@ description: Sahi ana markası için deterministik (seek-safe) Canvas 2D hareket
    - Fontlar `document.fonts.ready` sonrası yerel `typography.css` foundry havuzundan gelir.
    - `Math.random()` / `Date.now()` yasak; daima `mulberry32(seed)` ve `window.__gsSeek(timeSec, frameIdx)` kullanılır.
    - Render: `node tools/render_webcodecs.mjs --html <sahne.html> --out <mp4> --sheet <2x2.png> --fps 30 --duration <sn> --width 1080 --height 1920`.
+
+## Reel yapı taşları
+Vuruş saati, sözle kilitli yazı, sahne seçimi ve taşıyıcı çizgi `brands/sahi/motion-kit/sahi-reel-kit.js` içinde hazır. Sahnede bir `<script>` içine `/*@sahi-reel-kit*/` yaz; yürütücü dosyayı render öncesi içine gömer ve `sahiReel.*` ile kullanırsın. Bunlar şablon değil, yapı taşıdır.
+
+## Uygulama kontrolü
+Bu skill'i uygularken kendine sor. Bir maddeye "hayır" diyorsan devam etmeden düzelt.
+- Referans görsellere bakıp konuya özgü yönü sen mi seçtin?
+- Canvas kitinden en az iki mekanik sahnede gerçekten çalışıyor mu?
+- Rastgelelik ve saat yerine tohumlu rastgele ve mutlak zaman mı kullanıyorsun?

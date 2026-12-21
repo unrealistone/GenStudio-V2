@@ -114,11 +114,60 @@ def select(request, *, candidates=None):
     return found[0], found
 
 
+KIT_MARK = '/*@sahi-reel-kit*/'
+
+
+def inline_kit(source):
+    """Renderers load no local scripts, so the shared motion parts are written
+    into a built copy of the scene. The authored file stays as it was.
+    """
+    source = Path(source)
+    if source.suffix.lower() not in ('.html', '.htm'):
+        return source
+    text = source.read_text(encoding='utf-8')
+    if KIT_MARK not in text:
+        return source
+    kit = (ROOT / 'brands' / 'sahi' / 'motion-kit' / 'sahi-reel-kit.js').read_text(encoding='utf-8')
+    built = source.with_name(source.stem + '.built' + source.suffix)
+    built.write_text(text.replace(KIT_MARK, kit), encoding='utf-8')
+    return built
+
+
+def scene_gate(project, job, source):
+    """The scene skills' measurable rules, run on the file that is about to be
+    rendered. It does not matter which tool or path wrote that file.
+    """
+    if job.get('kind') != 'video' or Path(source).suffix.lower() not in ('.html', '.htm'):
+        return
+    sahi = job.get('brand') == 'sahi'
+    checks = [('motion_check.py', [])]
+    if sahi or (project / 'color_script.json').is_file():
+        checks.append(('color_check.py', []))
+    if sahi or (project / 'type_script.json').is_file():
+        checks.append(('type_check.py', []))
+    if sahi:
+        checks.append(('sahi_scene_check.py', ['--force']))
+    problems = []
+    if sahi:
+        problems += [name + ' yok (' + tool + ' çalıştır)' for name, tool in
+                     (('color_script.json', 'color_palette.py'), ('type_script.json', 'type_system.py'))
+                     if not (project / name).is_file()]
+    for name, extra in checks:
+        r = subprocess.run([sys.executable, ROOT / 'tools' / name, source, *extra], cwd=ROOT,
+                           capture_output=True, text=True, encoding='utf-8', errors='replace', timeout=120,
+                           env={**os.environ, 'PYTHONIOENCODING': 'utf-8'})
+        if r.returncode:
+            lines = [x.strip() for x in (r.stderr + r.stdout).splitlines() if x.strip()]
+            problems.append(name + ': ' + ' | '.join(lines[-5:])[:600])
+    if problems:
+        error('Sahne kontrolü geçmedi; render başlatılmadı. ' + ' || '.join(problems))
+
+
 def read_part(project, request):
     from production_run import inside, read_json
     if not isinstance(request, dict):
         request = read_json(inside(project, request))
-    allowed = {'id','operation','feature','source','output','query','duration','fps','music','audio','captions','sfx_plan','style','language','sources','limit','font','primary_hex','highlight_hex','outline_hex','max_words','mode','html','genre','technique','domain','inputs','bpm','first','event_times'}
+    allowed = {'id','operation','feature','source','output','query','duration','fps','retake','music','audio','captions','sfx_plan','style','language','sources','limit','font','primary_hex','highlight_hex','outline_hex','max_words','mode','html','genre','technique','domain','inputs','bpm','first','event_times'}
     if not isinstance(request, dict) or set(request) - allowed:
         error('İş parçası alanları geçersiz.')
     if not re.fullmatch(r'[a-zA-Z0-9_-]{1,80}', str(request.get('id',''))):
@@ -265,7 +314,7 @@ def execute(project, request, *, _compiled=False):
         return [sys.executable,tool_path(tool),*args]
     argv=None; output=None; result=None
     if op=='voice':
-        result=pr.voice(p,q.get('style',''),str(src('music')) if q.get('music') else None,q.get('source'))
+        result=pr.voice(p,q.get('style',''),str(src('music')) if q.get('music') else None,q.get('source'),bool(q.get('retake')))
     elif op=='assemble':
         result=pr.assemble(p,str(src()),str(src('audio')) if q.get('audio') else None,str(dst()),q.get('captions'),fps=fps())
     elif op=='finish':
@@ -287,6 +336,8 @@ def execute(project, request, *, _compiled=False):
             argv=cmd('fetch',query,output,'--sources',sources,'--limit',str(limit),'--aspect',aspect,'--max-dur',str(duration()),'--grade','none')
     elif op=='render':
         output=dst(); d=duration(); fr=fps(); source=src()
+        source = inline_kit(source)
+        scene_gate(p, j, source)
         if chosen['id']=='clip':
             info=pr.probe(source)
             if not any(v.get('codec_type')=='video' for v in info.get('streams',[])) or float(info['format']['duration'])+.04<d: error('Kaynak klip istenen süreyi karşılamıyor.')

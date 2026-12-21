@@ -43,4 +43,17 @@ class IntegrityTests(unittest.TestCase):
     def test_dropped_word_still_rejected(self):
         res=align('OpenAI yeni ajan modelini duyurdu',words(('Open',0,.2),('AI',.2,.4),('ajan',.5,.8),('modelini',.9,1.2),('duyurdu',1.3,1.6)))
         self.assertFalse(res['complete'])
+class VerdictTest(unittest.TestCase):
+    def check(self, expected, heard):
+        from voice_integrity import verdict
+        w=[{'word':x,'start':i,'end':i+.5,'prob':1.0} for i,x in enumerate(heard.split())]
+        return verdict(align(expected,w))
+    def test_near_miss_is_a_suspect_not_a_block(self):
+        ok,suspects=self.check('aralarındaki muhabbet gitgide koyulaşmış','aralarındaki muhabbet gitkite koyulaşmış')
+        self.assertTrue(ok)
+        self.assertEqual(len(suspects),1)
+    def test_missing_word_or_flipped_negation_fails(self):
+        self.assertFalse(self.check('bu iş henüz bitmedi','bu iş bitmedi')[0])
+        self.assertFalse(self.check('kimse bundan etkilenmediğini söyledi','kimse bundan etkilendiğini söyledi')[0])
+
 if __name__=='__main__':unittest.main()

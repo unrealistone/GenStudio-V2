@@ -59,7 +59,28 @@ function brainNotes(brainRoot, text, limit = 3) {
     .map(x => "- " + path.relative(brainRoot, x.f) + ": " + one(x.head.replace(/^---[\s\S]*?---/, ""), 160));
 }
 
-function build({ root, active, jobPrompt, brainRoot }) {
+// Everything the guard will ask for later, listed once at the start so no step is refused and redone.
+function checklist(root, active) {
+  const kind = active.production?.kind;
+  if (!kind) return [];
+  const guard = require("./guard.cjs");
+  const skill = k => k;
+  const sahi = active.production.brand === "sahi" && kind === "video";
+  const read = [skill("genstudio-script")];
+  if (kind !== "script") read.push(skill("genstudio-audio-edit"));
+  if (kind === "video") read.push(skill("genstudio-director"), skill("genstudio-visuals"), skill("genstudio-motion-craft"));
+  if (active.production.brand) read.push("brands/" + active.production.brand + "/BRAND.md");
+  if (sahi) read.push(skill("genstudio-color"), skill("genstudio-typography"), skill("sahi-style"), skill("sahi-canvas"), "brands/sahi/canvas-kit/sahi-canvas-kit.js");
+  const out = ["Önce hepsini tek seferde Read ile oku (skill = .agents/skills/<ad>/SKILL.md): " + read.join(", ")];
+  const notes = guard.brandNotes(root, active);
+  if (notes.length) out.push("AI Brain notları: " + notes.map(n => path.posix.basename(n)).join(" ; "));
+  if (kind === "video") out.push("Üretimden önce: route_project.py ile rota" + (sahi ? "; color_palette.py ve type_system.py ile iş klasöründe color_script.json ve type_script.json" : "") + ".");
+  if (kind !== "script") out.push("Ses tek kayıttır: metni kontrol edip bir kez voice çalıştır; aynı metin yeniden ücretli üretilmez (yalnız kullanıcı isterse --retake).");
+  if (sahi) out.push("Sahne: tek HTML, hareket yapı taşları için <script> içinde /*@sahi-reel-kit*/. 3 sn'den uzun durağan kare teslimi kapatır.");
+  return out;
+}
+
+function build({ root, active, jobPrompt, brainRoot, repo }) {
   const out = [];
   out.push("# GenStudio görevi (-go)");
   out.push("İş: " + one(active.text, 300));
@@ -73,21 +94,23 @@ function build({ root, active, jobPrompt, brainRoot }) {
   }
   if (active.production?.brand === "sahi" && active.production.kind !== "audio")
     out.push("Sahi: Açılışı kaynakta doğrulanan somut olaydan kur. Ç1 ve O5’in merak uyandıran olay örgüsüne bak. O3 yalnız ağız örneği, giriş ve hikâye onaylanmadı. Örnek cümleleri kopyalama. Kesik özet ve uydurma tepki kullanma.");
+  const todo = checklist(root, active);
+  if (todo.length) out.push("\n## Hazırlık listesi\n" + todo.map(t => "- " + t).join("\n"));
   if (active.learn) out.push("-learn: yalnız inceleme ve taslak hazırla; kalıcı bilgi veya yetenek değişikliği yapma (knowledge/LEARNING.md).");
   if (jobPrompt) out.push("\n## İş kaydı\n" + one(jobPrompt, 1400));
 
   const seen = new Set();
   const lines = [];
   const catalog = scan({root, cwd: root});
-  for (const [part, query] of partsFor(active)) {
-    const list = candidates(root, query, 6, catalog).filter(c => !seen.has(c.path)).slice(0, 3);
+  for (const [part, query] of repo && !active.production ? [] : partsFor(active)) {
+    const list = candidates(root, query, 6, catalog).filter(c => !seen.has(c.path)).slice(0, todo.length ? 2 : 3);
     list.forEach(c => seen.add(c.path));
-    if (list.length) lines.push("- " + part + ": " + list.map(c => c.path + " (" + one(c.description, 70) + ")").join("; "));
+    if (list.length) lines.push("- " + part + ": " + list.map(c => c.path + " (" + one(c.description, todo.length ? 40 : 70) + ")").join("; "));
   }
   if (active.production?.news) lines.push("- Araştırmanın kendisi: platformun web araçları; her iddia kaynağıyla claims.json'a (genstudio-script/references/dogruluk-kontrolu.md).");
   if (lines.length) out.push("\n## Parçalar ve sistemin bulduğu en uygun hazır araçlar\nHer parçaya başlamadan o parçanın adaylarını karşılaştır, işe en uygun olanı seç ve kullan; skill ise SKILL.md'yi oku ve kurallarını üretim girdisine uygula. Varsayılana veya kendi yazacağın koda kaçma; hazır araç yetmiyorsa bunu karşılaştırmayla gör. Daha fazla aday: node tools/plan_parts.cjs candidates \"ihtiyaç\".\n" + lines.join("\n"));
 
-  const ls = lessons.relevant(root, active.text, 5);
+  const ls = lessons.relevant(root, active.text, todo.length ? 3 : 5);
   if (ls.length) out.push("\n## Geçmiş hatalardan dersler\n" + ls.map(l => "- `" + one(l.failed, 90) + "` → " + one(l.error, 90) + " → düzelten: `" + one(l.fixed, 110) + "`").join("\n"));
 
   const notes = brainNotes(brainRoot, active.text);

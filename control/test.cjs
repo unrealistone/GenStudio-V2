@@ -10,7 +10,7 @@ const root = path.resolve(__dirname, "..");
 const hook = path.join(__dirname, "hook.cjs");
 const home = fs.mkdtempSync(path.join(os.tmpdir(), "gs-hook-"));
 const lessonsFile = path.join(home, "lessons.jsonl");
-const env = { ...process.env, HOME: home, USERPROFILE: home, GENSTUDIO_LESSONS_FILE: lessonsFile, GENSTUDIO_JOB_HOME: path.join(home, "jobs") };
+const env = { GENSTUDIO_BRAIN_PATH: path.join(require("node:os").tmpdir(), "gs-no-vault"), ...process.env, HOME: home, USERPROFILE: home, GENSTUDIO_LESSONS_FILE: lessonsFile, GENSTUDIO_JOB_HOME: path.join(home, "jobs") };
 let passed = 0;
 const test = (name, fn) => { fn(); passed++; };
 
@@ -255,7 +255,7 @@ try {
     const w = ctx(s.post("Write", { file_path: path.join(root, "out", "final.srt"), content: "x" }));
     assert.match(w, /az önce final\.srt/);
     for (const f of fs.readdirSync(path.join(root, ".agents/skills")).filter(n => fs.existsSync(path.join(root, ".agents/skills", n, "SKILL.md"))))
-      assert.match(fs.readFileSync(path.join(root, ".agents/skills", f, "SKILL.md"), "utf8"), /## Uygulama kontrolü\n/, f);
+      assert.match(fs.readFileSync(path.join(root, ".agents/skills", f, "SKILL.md"), "utf8"), /## Uygulama kontrolü\r?\n/, f);
   });
 
   test("measurable skill rules: checked right after the step, next stage closed until fixed, never frozen", () => {
@@ -328,6 +328,9 @@ try {
     v.post("mcp__Modal__modal_exec_python", { code: "f.remote({'op':'brain_search','query':'telefon'})", environment: "genstudio" });
     assert(denied(v.tool("Bash", { command: exec })), "parts still missing");
     for (const c of ["python tools/audio_master.py --voice a.wav --music m.mp3 --sfx-plan s.json --out audio/master_48k.wav", "python engine/subtitle-kit/make_ass.py w.json k.ass", "node tools/render_webgl.mjs s.html s.mp4", "python tools/footage_fetch.py phone assets/clips"]) v.post("Bash", { command: c });
+    // -sahi: brand, skills, canvas kit, palette and type system come before visual production
+    for (const f of ["brands/sahi/BRAND.md", "brands/sahi/canvas-kit/sahi-canvas-kit.js", ...["genstudio-color", "genstudio-typography", "sahi-style", "sahi-canvas"].map(k => ".agents/skills/" + k + "/SKILL.md")]) v.post("Read", { file_path: path.join(root, f) });
+    for (const f of ["color_script.json", "type_script.json"]) fs.writeFileSync(path.join(ws, f), "{}");
     assert(ok(v.tool("Bash", { command: exec })));
     assert(denied(v.tool("mcp__Modal__modal_exec_python", { code: "f.remote({'op':'drive_put','dest':'Obsidian/AI Brain/wiki/x'})", environment: "genstudio" })), "no brain writes unless asked");
   });
@@ -362,8 +365,8 @@ try {
     const gap = path.join(home, "gap.wav"), smooth = path.join(home, "smooth.wav");
     const mk = (out, pause) => sp("ffmpeg", ["-loglevel", "error", "-y", "-f", "lavfi", "-i", "sine=f=220:d=1.5", "-f", "lavfi", "-i", "anullsrc=r=48000:cl=mono", "-filter_complex", "[1]atrim=0:" + pause + "[s];[0][s][0]concat=n=3:v=0:a=1", out]);
     mk(gap, 1.4); mk(smooth, 0.3);
-    assert.equal(sp("python3", [path.join(root, "tools", "speech_gap_check.py"), gap]).status, 1);
-    assert.equal(sp("python3", [path.join(root, "tools", "speech_gap_check.py"), smooth]).status, 0);
+    assert.equal(sp(process.platform === "win32" ? "python" : "python3", [path.join(root, "tools", "speech_gap_check.py"), gap]).status, 1);
+    assert.equal(sp(process.platform === "win32" ? "python" : "python3", [path.join(root, "tools", "speech_gap_check.py"), smooth]).status, 0);
   });
 
   test("antigravity gets the self-check at its next model call", () => {

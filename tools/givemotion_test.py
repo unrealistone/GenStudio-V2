@@ -32,7 +32,7 @@ def sound(path):
 
 def trial(sample):
     p = Path(pr.prepare(dict(kind="video", id=str(uuid.uuid4()), brief="Kare hızı animasyon testi",
-                             genre="motion-showreel", brand="sahi", aspect="9:16", durationSeconds=6,
+                             genre="motion-showreel", aspect="9:16", durationSeconds=6,
                              creative_protocol=True, managed_host=True, voice=False))["workspace"])
     html = (pr.ROOT/"engine/givemotion/demo.html").read_text(encoding="utf8")
     q = dict(id="gm-render", operation="render", feature="givemotion", source="scenes/gm/demo.html",
@@ -45,10 +45,12 @@ def trial(sample):
     else:
         raise AssertionError("Direct render bypassed creative protocol")
     quotes = ["GenStudio'da tek bir stil veya tek bir motor dayatılmaz",
-              "Profesyonel bir videoyu amatör", "one hero per moment"]
+              "Profesyonel bir videoyu amatör", "one hero per moment",
+              "Ajan kafasından hex renk uydurmaz", "Kinetik okuma kuralı (Hold Time)",
+              "Görsel ve müzikal kararları ortak, mutlak zaman ekseni üzerinden kur"]
     basis = [dict(source="script/visual_context.md", quote=x, value=html) for x in quotes]
     option = dict(id="dial", direction="Sayaçla eşleşen otuz çizgi", basis=basis, operator=q,
-                  artifact=dict(format="text", path=q["source"], segments=[dict(id="scene", from_basis=[0,1,2])]))
+                  artifact=dict(format="text", path=q["source"], segments=[dict(id="scene", from_basis=list(range(len(quotes))))]))
     wu.prepare(p, dict(id="scene", operation="creative", phase="visual", goal="Kare hızını göster",
                        candidates=[option], selected="dial"))
     wu.execute(p, dict(id="scene", operation="creative", fills={}))

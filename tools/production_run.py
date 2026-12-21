@@ -584,7 +584,20 @@ def bridge_voice(p, spoken, voice_id, style, model, key, raw, client=None):
                      "4. Aynı voice komutunu yeniden çalıştır. Aynı istek için ikinci ücretli çağrı yapılmaz."]}
 
 
-def voice(project, style="", music=None, source=None):
+def load_recognizer(factory):
+    """A small model rejects correct Turkish speech over spelling. Use the
+    large turbo model when it is already on this machine; never download here.
+    """
+    name = os.environ.get("GENSTUDIO_ASR_MODEL")
+    if name:
+        return factory(name, device="cpu", compute_type="int8")
+    try:
+        return factory("large-v3-turbo", device="cpu", compute_type="int8", local_files_only=True)
+    except Exception:
+        return factory("base", device="cpu", compute_type="int8")
+
+
+def voice(project, style="", music=None, source=None, retake=False):
     p, j = job_at(project)
     if j.get("kind") not in ("video", "audio"):
         raise JobError("Bu görev yalnız metin üretimidir.")
@@ -634,7 +647,7 @@ def voice(project, style="", music=None, source=None):
     if j.get("managed_host"):
         try:
             from faster_whisper import WhisperModel
-            recognizer = WhisperModel(os.environ.get("GENSTUDIO_ASR_MODEL", "base"), device="cpu", compute_type="int8")
+            recognizer = load_recognizer(WhisperModel)
         except Exception as exc:
             raise JobError("Yerel kelime zamanlama aracı hazır değil; ücretli ses çağrısı yapılmadı: " + type(exc).__name__) from None
     raw = p / "audio" / "raw.wav"
@@ -646,7 +659,12 @@ def voice(project, style="", music=None, source=None):
     # Identical text/voice/style must not consume a second paid request.
     key = hashlib.sha256(json.dumps([spoken, model, voice_id, style], ensure_ascii=False).encode()).hexdigest()
     previous = read_json(cache) if cache.exists() else {}
-    if not raw.is_file() or previous.get("key") != key or previous.get("sha256") != sha(raw):
+    # A new style wording is not a new text: keep the existing take unless the
+    # user asked for another one.
+    text_key = hashlib.sha256(json.dumps([spoken, model, voice_id], ensure_ascii=False).encode()).hexdigest()
+    have = raw.is_file() and previous.get("sha256") == sha(raw)
+    reuse = have and not retake and (previous.get("key") == key or previous.get("text_key") == text_key)
+    if not reuse:
         existing_bridge = (p / "audio" / "bridge_tts_request.json").is_file()
         client = modal_voice_client()
         mode = os.environ.get("GENSTUDIO_MODAL_BRIDGE")
@@ -658,7 +676,7 @@ def voice(project, style="", music=None, source=None):
             pending = bridge_voice(p, spoken, voice_id, style, model, key, raw, client)
             if pending:
                 return pending
-        write_json(cache, {"key": key, "sha256": sha(raw), "model": model, "custom_voice": voice_id.startswith(("voice_", "voicekey_"))})
+        write_json(cache, {"key": key, "text_key": text_key, "sha256": sha(raw), "model": model, "custom_voice": voice_id.startswith(("voice_", "voicekey_"))})
     narration = raw
     if recognizer:
         from voice_integrity import transcribe, crop_bounds, align
@@ -686,7 +704,7 @@ def voice(project, style="", music=None, source=None):
     duration = float(probe(narration)["format"]["duration"])
     if j.get("durationSeconds") and duration > float(j["durationSeconds"]) + 0.02:
         raise JobError(f"Seslendirme {duration:.1f} sn; hedef {j['durationSeconds']} sn. Ses kesilmedi; metni süreye uygun düzelt.")
-    cmd = [sys.executable, ROOT / "tools" / "voice_pipeline.py", "--raw", narration, "--out", p / "audio" / "clean.wav", "--master", p / "audio" / "master_48k.wav", "--report", p / "audio" / "voice_report.json"]
+    cmd = [sys.executable, ROOT / "tools" / "voice_pipeline.py", "--report-only", "--raw", narration, "--out", p / "audio" / "clean.wav", "--master", p / "audio" / "master_48k.wav", "--report", p / "audio" / "voice_report.json"]
     if j.get("durationSeconds"):
         cmd += ["--duration", str(j["durationSeconds"])]
     if music:
@@ -695,24 +713,31 @@ def voice(project, style="", music=None, source=None):
         cmd += ["--protect-speech"]
     run(cmd)
     output = p / "audio" / "master_48k.wav"
+    suspects = []
     if recognizer:
         # Technical processing can damage soft phonemes. Observe the actual
         # processed voice; do not claim a waveform/codec check proves speech.
         clean = p / "audio" / "clean.wav"
         clean_words = transcribe(recognizer, clean)
         complete = align(text, clean_words)
-        write_json(p / "audio" / "word_integrity.json", {"complete": complete["complete"], "errors": complete["errors"],
+        from voice_integrity import verdict, describe
+        passed, suspects = (True, []) if complete["complete"] else verdict(complete)
+        write_json(p / "audio" / "word_integrity.json", {"complete": passed, "errors": complete["errors"], "suspects": suspects,
                    "raw_sha256": sha(raw), "clean_sha256": sha(clean), "master_sha256": sha(output),
                    "expected_text_sha256": hashlib.sha256(text.encode("utf-8")).hexdigest(),
                    "method": "local_asr_word_alignment", "words": clean_words})
-        if not complete["complete"]:
-            raise JobError("İşlenmiş sesin kelime bütünlüğü doğrulanamadı. Ham kayıt korundu; yeni ücretli çağrı yapılmadı.")
+        if not passed:
+            raise JobError("İşlenmiş sesin kelime bütünlüğü doğrulanamadı: " + describe(complete)
+                           + ". Ham kayıt korundu; yeni ücretli çağrı yapılmadı.")
     if audio_only:
         if sha(source_file) != source_digest:
             raise JobError("Seslendirilen metin çağrı sırasında değişti; gerçek ses korundu.")
         write_json(p / "audio" / "voice_delivery.json", {"id": j["id"], "source": source_file.relative_to(p).as_posix(),
                    "source_sha256": source_digest, "audio": output.relative_to(p).as_posix(), "sha256": sha(output)})
-    return {"ok": True, "audio": str(output), "raw_seconds": duration}
+    report = p / "audio" / "voice_report.json"
+    noise_ok = read_json(report).get("noise_gate_passed") if report.is_file() else None
+    return {"ok": True, "audio": str(output), "raw_seconds": duration, "noise_gate_passed": noise_ok,
+            "reused_take": reuse, "suspect_words": suspects}
 
 
 def validate_media(p, j):
@@ -887,7 +912,10 @@ def finish(project, video, html=None):
     run(cmd, 600)
     if read_json(p / "critic" / "production_gate_pass.json").get("video_sha256") != sha(v):
         raise JobError("Üretim kontrolü güncel videoya ait değil.")
-    write_json(p / "delivery_report.json", {"video": v.relative_to(p).as_posix(), "video_sha256": sha(v), "technical_gate": "critic/production_gate_pass.json", "unverified": ["Yaratıcı değerlendirme ve gerçek izleme/dinleme, teknik ölçümden çıkarılamaz."] if j.get("workflow")==2 else []})
+    words = p / "audio" / "word_integrity.json"
+    heard = read_json(words).get("suspects", []) if words.is_file() else []
+    write_json(p / "delivery_report.json", {"suspect_words": heard,
+        "video": v.relative_to(p).as_posix(), "video_sha256": sha(v), "technical_gate": "critic/production_gate_pass.json", "unverified": ["Yaratıcı değerlendirme ve gerçek izleme/dinleme, teknik ölçümden çıkarılamaz."] if j.get("workflow")==2 else []})
     dest = j["transport"]
     drive_ok = False
     if dest["mode"] == "mount":
@@ -931,6 +959,7 @@ def main():
         if name == "voice":
             q.add_argument("--style", default="")
             q.add_argument("--music")
+            q.add_argument("--retake", action="store_true", help="Make a new paid take of the same text")
             q.add_argument("--source", help="Existing exact text inside an audio-only project")
         elif name == "assemble":
             q.add_argument("--scenes", required=True)
@@ -951,7 +980,7 @@ def main():
         if a.command in ("voice", "assemble", "finish"):
             import work_units
             req={"id":a.command,"operation":a.command}
-            if a.command=="voice": req.update(style=a.style,music=a.music,**({"source":a.source} if a.source else {}))
+            if a.command=="voice": req.update(style=a.style,music=a.music,retake=a.retake,**({"source":a.source} if a.source else {}))
             elif a.command=="assemble": req.update(source=a.scenes,audio=a.audio,output=a.output,captions=a.captions,fps=a.fps)
             else: req.update(source=a.video,html=a.html)
             result=work_units.execute(a.project,req)

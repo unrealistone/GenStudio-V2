@@ -26,6 +26,9 @@ def discover(brief, phases):
               "visual": "görsel görseli animasyon motion visual sahne",
               "audio": "ses seslendirme audio tts", "subtitles": "altyazı subtitles"}
     matches = {}
+    # Another checkout or copy of a repo skill never adds a second, competing
+    # requirement: this repo's own version is the one in force.
+    own = {p.parent.name for p in (ROOT / ".agents" / "skills").glob("*/SKILL.md")}
     for item in catalog["items"]:
         if item["kind"] != "skill" or item["source"] not in ("local-repo", "personal", "installed-plugin"):
             continue
@@ -33,6 +36,8 @@ def discover(brief, phases):
         if len(desc & wanted) < 2:
             continue
         file = Path(item["entry"])
+        if file.parent.name in own and not file.resolve().is_relative_to(ROOT):
+            continue
         if file.is_symlink() or file.name != "SKILL.md" or file.stat().st_size > 131072:
             continue
         for phase, keywords in groups.items():

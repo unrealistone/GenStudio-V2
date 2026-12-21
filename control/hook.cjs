@@ -138,7 +138,7 @@ function observe(file, id, e) {
 function skillChecklist(name) {
   for (const base of [".agents/skills", ".claude/skills"]) {
     try {
-      const text = fs.readFileSync(path.join(root, base, name, "SKILL.md"), "utf8");
+      const text = fs.readFileSync(path.join(root, base, name, "SKILL.md"), "utf8").replace(/\r\n/g, "\n");
       const m = /## Uygulama kontrolü\n[^\n]*\n([\s\S]*?)(?=\n## |$)/.exec(text);
       if (m) return m[1].trim();
     } catch {}
@@ -168,7 +168,7 @@ function selfCheck(file, active, e, seenNow) {
   if (e.type === "PostToolUse") {
     const input = e.input ?? {}, cmd = String(input.command ?? input.CommandLine ?? "");
     const owners = [];
-    if (guard.SHELLS.has(e.tool)) for (const tok of cmd.split(/[\s;&|<>()"'`=]+/)) { const set = guard.skillMap(root).get(path.basename(tok)); if (set) owners.push([...set][0] + "|" + path.basename(tok)); }
+    if (guard.SHELLS.has(e.tool)) for (const tok of cmd.split(/[\s;&|<>()"'`=]+/)) { const set = guard.skillMap(root).get(path.basename(tok)); if (set) for (const s of set) owners.push(s + "|" + path.basename(tok)); }
     if (guard.WRITES.has(e.tool)) {
       const t = String(input.file_path ?? input.path ?? input.TargetFile ?? "");
       if (/01_story_radio\.json$|[\\/]script[\\/][^\\/]+$/.test(t) && !/narration\.txt$/.test(t)) owners.push("genstudio-script|" + path.basename(t));
@@ -238,14 +238,14 @@ function main() {
     if (r.started) {
       const job = prepareJob(state.active);
       const brainRoot = resolveBrain();
-      const brief = require("./brief.cjs").build({ root, active: job.active, jobPrompt: job.jobPrompt, brainRoot });
+      const brief = require("./brief.cjs").build({ root, active: job.active, jobPrompt: job.jobPrompt, brainRoot, repo: state.repo });
       state.active = { ...job.active, brainRoot, brief };
       task.save(file, state);
       return context("UserPromptSubmit", brief);
     }
     task.save(file, state);
     if (r.continued) return context("UserPromptSubmit", "GenStudio: görev sürüyor — " + String(state.active.text).slice(0, 120) + ". Bu mesaj onun devamıysa işi sürdür; yeni bir işse yalnız konuş ve -go bekle.");
-    if (state.active?.closed) return context("UserPromptSubmit", "GenStudio: önceki çalışma turu kapandı. Bu mesajda -go yok: yalnız konuş, araç çalıştırma. Düzeltme veya yeni iş için kullanıcı -go demeli.");
+    if (state.active?.closed) return context("UserPromptSubmit", (state.active.undelivered ? "GenStudio: son video teslim denetiminden (finish) geçmedi; bunu kullanıcıya teslim edilmiş gibi anlatma. " : "") + "GenStudio: önceki çalışma turu kapandı. Bu mesajda -go yok: yalnız konuş, araç çalıştırma. Düzeltme veya yeni iş için kullanıcı -go demeli.");
     return context("UserPromptSubmit", "GenStudio: bu mesajda -go yok. Yalnız konuş ve işi netleştir; araç çalıştırma.");
   }
 
@@ -290,7 +290,11 @@ function main() {
 
   if (e.type === "Stop") {
     // The authorized work turn is over; the job stays known so "düzelt -go" continues it.
-    if (state.active && !raw.agent_id && raw.stop_hook_active !== true) task.save(file, { ...state, active: { ...state.active, closed: true } });
+    if (state.active && !raw.agent_id && raw.stop_hook_active !== true) {
+      const ws = state.active.production?.kind === "video" && state.active.production.workspace;
+      const undelivered = Boolean(ws) && !fs.existsSync(path.join(ws, "delivery_report.json"));
+      task.save(file, { ...state, active: { ...state.active, closed: true, undelivered } });
+    }
     // Never commit or push project files as a side effect of stopping a production turn.
     return out({});
   }
