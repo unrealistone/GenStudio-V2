@@ -1,0 +1,14 @@
+"use strict";
+const assert=require("node:assert/strict"),team=require("./team.cjs");
+const approval={formId:"f",values:{topic:"specific test"}};
+const roles=[{id:"visual",label:"Visual"},{id:"motion",label:"Motion"},{id:"audio",label:"Audio"},{id:"editing",label:"Edit"},{id:"quality",label:"QC"}];
+const groups=team.groups(roles);
+const report=g=>({formId:"f",group:g.id,roles:Object.fromEntries(g.roles.map(r=>[r,{decisions:["Use actual design choice"],acceptance:["Verify actual measurable result"],sources:[],dependencies:[]}]))});
+const actual=groups.flatMap(g=>team.observe(approval,roles,"Result: "+JSON.stringify(report(g)),"agent-"+g.id));
+assert.equal(groups.length,3);
+assert.equal(team.choose(approval,roles,actual).missing.length,0);
+assert.equal(team.choose(approval,roles,actual.slice(1)).missing.length,1);
+assert.equal(team.choose(approval,roles,groups.flatMap(g=>team.observe(approval,roles,report(g),"same-agent"))).missing.length,2);
+assert.equal(team.observe(approval,roles,{...report(groups[0]),formId:"wrong"},"real").length,0);
+assert.equal(team.observe(approval,roles,report(groups[0]),"").length,0);
+console.log("PASS: independent specialist report coverage");
