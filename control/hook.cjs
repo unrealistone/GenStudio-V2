@@ -16,6 +16,7 @@ const forms = require("./project-form.cjs");
 const roadmap = require("./roadmap.cjs");
 const consent = require("./approval.cjs");
 const team = require("./team.cjs");
+const recovery = require("./recovery.cjs");
 
 const root = path.resolve(__dirname, "..");
 const platform = process.argv[2];
@@ -251,6 +252,17 @@ function verify(file, active, e) {
   return msgs.join("\n\n");
 }
 
+function readProgress(workspace){
+  for(const python of process.platform==="win32"?["python","py"]:["python3","python"]){
+    const run=spawnSync(python,[path.join(root,"tools","production_run.py"),"roadmap-status","--project",workspace],
+      {cwd:root,encoding:"utf8",timeout:10000,windowsHide:true,env:{...process.env,GENSTUDIO_PREFLIGHT_LOCAL_ONLY:"1"}});
+    if(run.error?.code==="ENOENT")continue;
+    try{const data=JSON.parse(run.stdout);if(run.status===0&&data.ok)return data;}catch{}
+    break;
+  }
+  return null;
+}
+
 function main() {
   if (!["claude", "codex", "kimi", "antigravity"].includes(platform)) return out({});
   try { raw = JSON.parse(fs.readFileSync(0, "utf8") || "{}"); } catch { return out({}); }
@@ -358,7 +370,9 @@ function main() {
         if (state.active.roadmap||state.active.previousRoadmap) {
           if (!state.active.planFeedback&&(!seen.failed.size||!proposal.revisionReason)) throw Error("Plan revizyonu kullanıcı isteği veya gerçek işlem hatası ve gerekçe gerektirir.");
           const previous=(state.active.roadmap||state.active.previousRoadmap).steps;
-          if(previous.some(s=>s.outputs.some(o=>workspace&&fs.existsSync(path.join(workspace,o)))&&!proposal.steps.some(t=>JSON.stringify(t)===JSON.stringify(s))))throw Error("Tamamlanmış veya çıktı üretmiş adımlar değiştirilemez.");
+          const progress=workspace&&state.active.production?.workspace?readProgress(workspace):null;
+          const completed=new Set(progress?.completed??[]);
+          if(previous.some(s=>completed.has(s.id)&&!proposal.steps.some(t=>JSON.stringify(t)===JSON.stringify(s))))throw Error("Güncel doğrulanmış çıktı üreten adımlar korunmalı; hatalı ve bekleyen adımlar değiştirilebilir.");
         }
         const locked=roadmap.lock(state.active.approval,proposal,catalog,seen.specialists);
         for(const step of locked.steps)for(const skill of step.skills){
@@ -403,7 +417,8 @@ function main() {
       if(e.tool==="SubagentHandback"&&typeof raw.agent_id==="string")
         observed=team.observe(state.active.approval,required,e.input?.message,"agent:"+raw.agent_id);
       else if(["Agent","Task","invoke_subagent","wait_agent"].includes(e.tool)){
-        const result=e.response;
+        let result=e.response;
+        if(e.tool==="wait_agent"&&typeof result==="string")try{result=JSON.parse(result)}catch{}
         const statuses=e.tool==="wait_agent"&&result&&typeof result==="object"&&(result.status??result.statuses);
         if(statuses&&typeof statuses==="object"&&!Array.isArray(statuses))
           for(const [id,value] of Object.entries(statuses))observed.push(...team.observe(state.active.approval,required,value,"agent:"+id));
@@ -457,11 +472,14 @@ function main() {
         }
       }
       if(undelivered){
-        // One continuation nudge. A blocked task remains open rather than
-        // creating a second grant or repeatedly restarting finished work.
-        task.save(file,{...state,active:{...active,undelivered:true,stopNudged:true}});
-        if(!active.stopNudged&&raw.stop_hook_active!==true)return out(require("./native-evidence.cjs").stopOutput(platform,"İstenen gerçek teslim veya kilitli yol haritası tamamlanmadı. Eksik bağımsız parçaları sürdür; mevcut görev ve yetki korunuyor.",true));
-        return out({});
+        const progress=ws&&active.roadmap?readProgress(ws):null;
+        const seen=task.ledger(file,active.id);
+        const missing=active.approval&&!active.roadmap?team.choose(active.approval,roadmap.required(active.approval),seen.specialists).missing.map(g=>g.id):[];
+        const snapshot={progress,missing,plan:active.roadmap?.sha256??null,failures:[...seen.failed].sort(),skills:[...seen.skills].sort()};
+        const detail=active.roadmap?recovery.describe(progress):"Plan bekliyor. Gerçek uzman sonuçları eksik: "+(missing.join(", ")||"yok")+".";
+        const decision=recovery.next(active.recovery,snapshot,detail);
+        task.save(file,{...state,active:{...active,undelivered:true,recovery:decision.state}});
+        return out(require("./native-evidence.cjs").stopOutput(platform,decision.reason,decision.resume));
       }
       task.save(file, { ...state, repo:false, active: { ...active, closed: true, undelivered:false } });
     }

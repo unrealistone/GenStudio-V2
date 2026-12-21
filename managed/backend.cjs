@@ -281,6 +281,9 @@ function createBackend(){
    if(result.ok&&!result.pending&&request.operation==="media")result.assets=registerMedia(request);
    return result;
   },
+  async roadmapStatus(){
+   assertJob();return invoke(["roadmap-status","--project",project],{timeout:15000});
+  },
   async status(){
    if(active?.production?.kind==="research")return {ok:true,sources:sources.size};
    if(active?.production?.kind==="review")return {ok:true,completed:!!textOutput};

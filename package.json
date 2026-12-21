@@ -4,7 +4,7 @@
   "private": true,
   "description": "Device-independent, model-independent, AI video production system with optional native, CLI and MCP integrations.",
   "scripts": {
-    "test": "node control/sync-rules.cjs && node control/team-test.cjs && node control/approval-test.cjs && node control/test.cjs && node control/sahi-enforcement-test.cjs && node control/learning-test.cjs && node control/creative-intent-test.cjs && node control/native-evidence-test.cjs && node managed/test.cjs && node managed/decision-test.cjs && python tools/brand_signature_test.py && python tools/roadmap_guard_test.py && python tools/creative_work_test.py && python tools/production_inputs_test.py && python tools/input_contract_test.py && python tools/production_run_test.py && python tools/voice_integrity_test.py && python tools/design_check_test.py && python tools/sahi_scene_check_test.py && python tools/color_check_test.py && python tools/color_palette_test.py && python tools/type_check_test.py && python tools/type_system_test.py",
+    "test": "node control/sync-rules.cjs && node control/team-test.cjs && node control/recovery-test.cjs && node control/approval-test.cjs && node control/test.cjs && node control/sahi-enforcement-test.cjs && node control/learning-test.cjs && node control/creative-intent-test.cjs && node control/native-evidence-test.cjs && node managed/test.cjs && node managed/decision-test.cjs && python tools/brand_signature_test.py && python tools/roadmap_guard_test.py && python tools/creative_work_test.py && python tools/production_inputs_test.py && python tools/input_contract_test.py && python tools/production_run_test.py && python tools/voice_integrity_test.py && python tools/design_check_test.py && python tools/sahi_scene_check_test.py && python tools/color_check_test.py && python tools/color_palette_test.py && python tools/type_check_test.py && python tools/type_system_test.py",
     "test-learning": "node control/learning-test.cjs",
     "sync-rules": "node control/sync-rules.cjs",
     "check-env": "python tools/check_env.py",
@@ -21,7 +21,8 @@
     "test:approval": "node control/approval-test.cjs",
     "test:roadmap": "python tools/roadmap_guard_test.py",
     "test:brand": "python tools/brand_signature_test.py",
-    "test:team": "node control/team-test.cjs"
+    "test:team": "node control/team-test.cjs",
+    "test:recovery": "node control/recovery-test.cjs"
   },
   "dependencies": {
     "d3": "^7.9.0",

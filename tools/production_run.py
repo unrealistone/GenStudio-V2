@@ -1007,7 +1007,7 @@ def main():
         q = subs.add_parser(name)
         q.add_argument("--project", required=True)
         q.add_argument("--request", required=True)
-    for name in ("status", "voice", "assemble", "finish"):
+    for name in ("status", "roadmap-status", "voice", "assemble", "finish"):
         q = subs.add_parser(name)
         q.add_argument("--project", required=True)
         if name == "voice":
@@ -1031,7 +1031,11 @@ def main():
             result = work_units.catalog() if a.command == "catalog" else (work_units.prepare(a.project,a.request) if a.command == "part" else work_units.execute(a.project,a.request))
             print(json.dumps(result, ensure_ascii=False))
             return 3 if isinstance(result,dict) and result.get("pending") else 0
-        if a.command in ("voice", "assemble", "finish"):
+        if a.command == "roadmap-status":
+            from roadmap_guard import progress
+            project, job = job_at(a.project)
+            result = {"ok": True, **progress(project, job)}
+        elif a.command in ("voice", "assemble", "finish"):
             import work_units
             req={"id":a.command,"operation":a.command}
             if a.command=="voice": req.update(style=a.style,music=a.music,retake=a.retake,**({"source":a.source} if a.source else {}))

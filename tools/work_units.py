@@ -211,7 +211,7 @@ def context(project, job, request, chosen):
     if job.get('projectForm') and (project / 'roadmap.lock.json').is_file():
         locked = load_plan(project, job)
         for step in locked['steps']:
-            if any(op.endswith('@' + chosen['id']) for op in step['operations']):
+            if any(op.endswith('@' + chosen['id']) for op in step['operations'] + [f['operation'] for f in step.get('fallbacks', [])]):
                 add(project/'parts'/'.receipts'/('specialist-'+step['role']+'.json'), 'Onaylı uzman kararı: '+step['role'])
     if chosen['id'] in ('ft-motion', 'reelforge-gpu', 'ft-score', 'hyperframes'):
         engine = 'ft-motion' if chosen['id'] == 'ft-score' else chosen['id']
@@ -307,7 +307,7 @@ def execute(project, request, *, _compiled=False):
     # Always resolve the operator and its actual context inside execution.
     prepared = prepare(p, q)
     chosen = prepared["selected"]
-    from roadmap_guard import allowed, remember, output_for
+    from roadmap_guard import allowed, output_for, record_failure
     planned_output = output_for(q)
     planned = allowed(p, j, q["operation"], chosen["id"], planned_output)
     if planned and q["operation"] == "voice":
@@ -317,8 +317,20 @@ def execute(project, request, *, _compiled=False):
         source = pr.inside(p,q["source"])
         if source.relative_to(p).parts[0] in ("scenes","build","audio"):
             error("Yazılan sahne, seçilen yaratıcı kararın artifact/operator girdisiyle yürütülür.")
+    try:
+        return _execute_selected(p, j, q, prepared, planned, planned_output)
+    except (pr.JobError, OSError, ValueError, subprocess.SubprocessError) as exc:
+        record_failure(p, j, planned, q["operation"] + "@" + chosen["id"], q, exc)
+        raise
+
+
+def _execute_selected(p, j, q, prepared, planned, planned_output):
+    import production_run as pr
+    from roadmap_guard import remember
+    chosen = prepared["selected"]
     ctx=prepared["context"]
     op=q['operation']; tool=chosen['tool']
+    actual = op + "@" + chosen["id"]
     w,h=pr.ASPECTS[j.get('aspect') or '16:9']
     aspect=j.get('aspect') or '16:9'
     src=lambda key='source': pr.inside(p,q[key])
@@ -443,7 +455,7 @@ def execute(project, request, *, _compiled=False):
         if cacheable and output.is_file() and previous.get('key')==key and previous.get('sha256')==pr.sha(output):
             reused={**previous,'part':q['id'],'cached':True}
             pr.write_json(recfile,reused)
-            remember(p,j,planned,planned_output,reused)
+            remember(p,j,planned,planned_output,reused,actual)
             return reused
         try:
             pr.run(argv,1800)
@@ -483,9 +495,9 @@ def execute(project, request, *, _compiled=False):
             rec.update(music=bool(q.get("music")) or score_input, sfx=bool(q.get("sfx_plan")))
         pr.write_json(recfile,rec)
         if cacheable: pr.write_json(cachefile,rec)
-        remember(p,j,planned,planned_output,rec)
+        remember(p,j,planned,planned_output,rec,actual)
         return rec
     if planned and result.get('noise_gate_passed') is False:
         error('Ses kalite kontrolü geçmedi; ham kayıt korunuyor, yeni ücretli çağrı yapılmadı.')
-    remember(p,j,planned,planned_output,result)
+    remember(p,j,planned,planned_output,result,actual)
     return {**result,'part':q['id'],'operation':op,'selected':chosen['id'],'tool':tool,'context_sources':ctx['sources']}

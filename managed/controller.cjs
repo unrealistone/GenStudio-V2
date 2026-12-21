@@ -3,6 +3,7 @@
 // grant, task record, actual tools, source bytes and delivery.
 const roadmap=require("../control/roadmap.cjs");
 const team=require("../control/team.cjs");
+const recovery=require("../control/recovery.cjs");
 const clone=x=>JSON.parse(JSON.stringify(x));
 const object=x=>x!==null&&typeof x==="object"&&!Array.isArray(x);
 const assert=(x,m)=>{if(!x)throw Error(m)};
@@ -207,21 +208,27 @@ function createTask({brief,approval,scope,source,backend,approvePlan,consultSpec
   assert(result?.ok===true&&result.kind===job.kind,"Actual output not verified");
   return result;
  }
- return {dispatch,delivery,progress:()=>revision};
+ async function recoveryState(){
+  let progress=null;
+  if(plan&&typeof backend.roadmapStatus==="function")try{progress=await backend.roadmapStatus()}catch{}
+  const missing=job&&!plan?team.choose(approval,roadmap.required(approval),specialistReports).missing.map(g=>g.id):[];
+  return {progress,missing,plan:plan?.sha256??null,revision,lastProblem};
+ }
+ return {dispatch,delivery,progress:()=>revision,recoveryState};
 }
 
 function createCompletion(task){
- let attemptedProgress;
+ let previous;
  return async ()=>{
   let result;
   try{result=await task.delivery();}
   catch(error){result={ok:false,reason:String(error.message).slice(0,600)};}
   if(result.ok)return {result};
-  const progress=task.progress?.()??0;
-  if(attemptedProgress===progress)return {result};
-  attemptedProgress=progress;
-  return {resume:JSON.stringify({type:"host_delivery_pending",reason:result.reason,
-   instruction:"The user grant remains active. Complete unfinished work using registered operations and untried alternatives. Reuse existing results. Only stop if nothing authorized remains."})};
+  const state=typeof task.recoveryState==="function"?await task.recoveryState():{revision:task.progress?.()??0};
+  const decision=recovery.next(previous,state,(result.reason??"")+" "+(state.progress?recovery.describe(state.progress):state.missing?.length?"Uzmanlar: "+state.missing.join(", "):""));
+  previous=decision.state;
+  if(!decision.resume)return {result:{...result,reason:decision.reason,incomplete:true}};
+  return {resume:JSON.stringify({type:"host_delivery_pending",reason:decision.reason})};
  };
 }
 module.exports={createTask,createCompletion,tools};
