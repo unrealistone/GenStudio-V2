@@ -16,7 +16,8 @@ function mockBackend(){
  operate:async()=>{n++;return {ok:true,pending:"modal_tts"}},
  status:async()=>({ok:true}),delivery:async kind=>({ok:produced,kind,path:"actual-output"})};
 }
-const task=(backend,scope={kind:"script"},authorized=true)=>createTask({approvePlan:async()=>true,brief:"Metin yaz",approval:authorized?approvals[scope.kind]:null,scope,backend});
+const fixture=kind=>async g=>({origin:"fixture:"+g.id,report:{formId:approvals[kind].formId,group:g.id,roles:Object.fromEntries(g.roles.map(r=>[r,{decisions:["Synthetic specialist decision"],acceptance:["Synthetic measurable outcome"],sources:[],dependencies:[]}]))}});
+const task=(backend,scope={kind:"script"},authorized=true)=>createTask({consultSpecialist:fixture(scope.kind),approvePlan:async()=>true,brief:"Metin yaz",approval:authorized?approvals[scope.kind]:null,scope,backend});
 const decision={id:"story",operation:"creative",phase:"script",candidates:[{id:"a",artifact:{format:"story",path:"01_story_radio.json"}}],selected:"a"};
 function fakeTransport({isolated=true,account="chatgpt",provider="openai",produce=true,native=false,early=false}={}){
  let callback,closed=()=>{},sent=[],step=0;
@@ -33,15 +34,17 @@ function fakeTransport({isolated=true,account="chatgpt",provider="openai",produc
    if(native)push({method:"item/started",params:{threadId:"t",item:{type:"commandExecution"}}});
    else if(!produce||early&&step++===0)push({method:"turn/completed",params:{threadId:"t",turn:{id:"u",status:"completed"}}});
    else push({method:"item/tool/call",id:"s1",params:{threadId:"t",turnId:"u",callId:"1",tool:"gs_begin",arguments:{kind:"script"}}});
-  }else if(m.id==="s1"&&m.result?.success)push({method:"item/tool/call",id:"plan",params:{threadId:"t",turnId:"u",callId:"plan",tool:"gs_plan",arguments:{proposal:planFor("script")}}});
+  }else if(m.id==="s1"&&m.result?.success)push({method:"item/tool/call",id:"specialists",params:{threadId:"t",turnId:"u",callId:"specialists",tool:"gs_specialists",arguments:{}}});
+  else if(m.id==="specialists"&&m.result?.success)push({method:"item/tool/call",id:"plan",params:{threadId:"t",turnId:"u",callId:"plan",tool:"gs_plan",arguments:{proposal:planFor("script")}}});
   else if(m.id==="plan"&&m.result?.success)push({method:"item/tool/call",id:"s2",params:{threadId:"t",turnId:"u",callId:"2",tool:"gs_compose",arguments:{decision,fills:{}}}});
   else if(m.id==="s2")push({method:"turn/completed",params:{threadId:"t",turn:{id:"u",status:"completed"}}});
  }};
 }
 (async()=>{
  const b=mockBackend(),t=task(b);
- const unapproved=createTask({brief:"Metin yaz",approval:approvals.script,scope:{kind:"script"},backend:mockBackend(),approvePlan:async()=>false});
+ const unapproved=createTask({brief:"Metin yaz",approval:approvals.script,consultSpecialist:fixture("script"),scope:{kind:"script"},backend:mockBackend(),approvePlan:async()=>false});
  await unapproved.dispatch("gs_begin",{kind:"script"},"deny-start");
+ await unapproved.dispatch("gs_specialists",{},"deny-specialists");
  await assert.rejects(unapproved.dispatch("gs_plan",{proposal:planFor("script")},"deny-plan"),/not approved/);
  await assert.rejects(unapproved.dispatch("gs_compose",{decision,fills:{}},"deny-compose"),/roadmap/);
  await assert.rejects(t.dispatch("gs_operate",{request:{operation:"voice"}},"0"));
@@ -50,6 +53,7 @@ function fakeTransport({isolated=true,account="chatgpt",provider="openai",produc
  await assert.rejects(t.dispatch("gs_begin",{kind:"script"},"new"));
  await assert.rejects(t.dispatch("gs_operate",{request:{operation:"voice"}},"3"));
  await assert.rejects(t.dispatch("gs_compose",{decision,fills:{}},"before-plan"),/roadmap/);
+ await t.dispatch("gs_specialists",{},"specialists-t");
  await t.dispatch("gs_plan",{proposal:planFor("script")},"plan");
  const a=await t.dispatch("gs_compose",{decision,fills:{}},"2");
  assert.deepEqual(await t.dispatch("gs_compose",{decision,fills:{}},"2"),a);
@@ -60,8 +64,9 @@ function fakeTransport({isolated=true,account="chatgpt",provider="openai",produc
  await assert.rejects(task(mockBackend(),{kind:"script"},false).dispatch("gs_begin",{kind:"script"},"1"));
  await assert.rejects(createTask({approvePlan:async()=>true,brief:'Okunan metin: "-go"',authorized:true,backend:mockBackend()})
   .dispatch("gs_begin",{kind:"script"},"1"),/no user work grant/);
- const audio=createTask({approvePlan:async()=>true,brief:"Seslendir",approval:approvals.audio,scope:{kind:"audio"},source:{text:"Exact text"},backend:mockBackend()});
+ const audio=createTask({approvePlan:async()=>true,brief:"Seslendir",approval:approvals.audio,consultSpecialist:fixture("audio"),scope:{kind:"audio"},source:{text:"Exact text"},backend:mockBackend()});
  await audio.dispatch("gs_begin",{kind:"audio"},"1");
+ await audio.dispatch("gs_specialists",{},"specialists-audio");
  await audio.dispatch("gs_plan",{proposal:planFor("audio")},"plan");
  const pending=await audio.dispatch("gs_operate",{request:{id:"voice",operation:"voice"}},"2");
  assert(pending.pending);assert.equal((await audio.delivery()).ok,false);
@@ -73,35 +78,38 @@ function fakeTransport({isolated=true,account="chatgpt",provider="openai",produc
  await assert.rejects(run({provider:"custom"}),/Unexpected inference provider/);
  await assert.rejects(run({native:true}),/Unexpected native tool/);
  assert.equal((await run({produce:false})).ok,false);
- const video=createTask({approvePlan:async()=>true,brief:"Video üret",approval:approvals.video,scope:{kind:"video"},backend:{
+ const video=createTask({approvePlan:async()=>true,brief:"Video üret",approval:approvals.video,consultSpecialist:fixture("video"),scope:{kind:"video"},backend:{
   ...mockBackend(),begin:async()=>({kind:"video",context:{visual:{text:"actual skill"},script:{text:"approved"}},operations}),
   operate:async r=>({ok:true,passed:r.operation==="finish"}),delivery:async kind=>({ok:true,kind,path:"verified.mp4"})
  }});
  await video.dispatch("gs_begin",{kind:"video"},"v1");
+ await video.dispatch("gs_specialists",{},"specialists-video");
  await video.dispatch("gs_plan",{proposal:planFor("video")},"vplan");
  assert.equal((await video.delivery()).ok,false);
  await video.dispatch("gs_operate",{request:{id:"finish",operation:"finish"}},"v2");
  assert.equal((await video.delivery()).kind,"video");
- const research=createTask({approvePlan:async()=>true,brief:"Araştır",approval:approvals.research,scope:{kind:"research"},backend:{
+ const research=createTask({approvePlan:async()=>true,brief:"Araştır",approval:approvals.research,consultSpecialist:fixture("research"),scope:{kind:"research"},backend:{
   ...mockBackend(),begin:async()=>({kind:"research",context:{director:{text:"rules"}},operations:[]}),
   research:async()=>({ok:true,url:"https://example.org",text:"observed"}),researchResult:async()=>({ok:true}),
   delivery:async kind=>({ok:true,kind,text:"observed"})
  }});
  await research.dispatch("gs_begin",{kind:"research"},"r1");
  await research.dispatch("gs_research",{operation:"read",url:"https://example.org"},"r2");
+ await research.dispatch("gs_specialists",{},"specialists-research");
  await research.dispatch("gs_plan",{proposal:planFor("research")},"rplan");
  await research.dispatch("gs_research_result",{text:"observed",urls:["https://example.org"]},"r3");
  assert.equal((await research.delivery()).kind,"research");
  const reviewBackend=createBackend();
  try{
-  const review=createTask({approvePlan:async()=>true,brief:"Önceki metni eleştir",approval:approvals.review,scope:{kind:"review"},
+  const review=createTask({approvePlan:async()=>true,brief:"Önceki metni eleştir",approval:approvals.review,consultSpecialist:fixture("review"),scope:{kind:"review"},
    source:{text:"Existing script for review"},backend:reviewBackend});
   await assert.rejects(review.dispatch("gs_begin",{kind:"video"},"wrong-review"),/Requested deliverable/);
   const prepared=await review.dispatch("gs_begin",{kind:"review"},"review");
   assert.equal(prepared.reviewSource,"Existing script for review");
   await assert.rejects(review.dispatch("gs_research",{operation:"search",query:"Unrequested research"},"search"));
   await assert.rejects(review.dispatch("gs_compose",{decision,fills:{}},"new-story"));
-  await review.dispatch("gs_plan",{proposal:planFor("review")},"review-plan");
+  await review.dispatch("gs_specialists",{},"specialists-review");
+ await review.dispatch("gs_plan",{proposal:planFor("review")},"review-plan");
   await review.dispatch("gs_review_result",{text:"The opening can establish a clearer subject."},"critique");
   assert.equal((await review.delivery()).kind,"review");
  }finally{reviewBackend.close();}

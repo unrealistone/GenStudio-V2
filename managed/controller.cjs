@@ -2,6 +2,7 @@
 // Provider-neutral host. Models propose decisions; the host owns the user
 // grant, task record, actual tools, source bytes and delivery.
 const roadmap=require("../control/roadmap.cjs");
+const team=require("../control/team.cjs");
 const clone=x=>JSON.parse(JSON.stringify(x));
 const object=x=>x!==null&&typeof x==="object"&&!Array.isArray(x);
 const assert=(x,m)=>{if(!x)throw Error(m)};
@@ -26,15 +27,17 @@ const tools=[
  fn("gs_prepare_part","Get the actual selected compatible tool and its task-specific expertise before the creative or technical decision.",{request:jsonObject},["request"]),
  fn("gs_research_result","Return the requested research result with citations to sources actually read.",{text:{type:"string"},urls:{type:"array",items:{type:"string"}}},["text","urls"]),
  fn("gs_review_result","Return a critique of the text supplied in the user request or the previous verified script. Available only for review tasks.",{text:{type:"string"}},["text"]),
+ fn("gs_specialists","Run actual independent specialist groups on the approved brief and available context.",{},[]),
  fn("gs_plan","Submit the specialist roadmap for explicit human approval before producing any artifact.",{proposal:jsonObject},["proposal"]),
  fn("gs_status","Read the actual current production status.",{},[])
 ];
-function createTask({brief,approval,scope,source,backend,approvePlan}){
+function createTask({brief,approval,scope,source,backend,approvePlan,consultSpecialist}){
  assert(str(brief),"Real user request required");
  const original=String(brief);
  const authorizedRequest=!!(approval?.formId&&approval?.values);
  let job=null,finished=null,busy=false,beginAttempted=false;
  let plan=null;
+ const specialistReports=[];
  let revision=0,lastProblem=null;
  const seen=new Map();
  const effects=new Map();
@@ -73,9 +76,24 @@ function createTask({brief,approval,scope,source,backend,approvePlan}){
    return result;
   }
   if(name==="gs_status"){assert(exact(args,[]),"Invalid status request");return backend.status();}
+  if(name==="gs_specialists"){
+   assert(!plan&&exact(args,[]),"Specialists run during pre-production.");
+   assert(typeof consultSpecialist==="function","Actual specialist provider is not available.");
+   const {missing}=team.choose(approval,roadmap.required(approval),specialistReports);
+   const failures=[];
+   for(let i=0;i<missing.length;i+=2)await Promise.all(missing.slice(i,i+2).map(async group=>{
+    try{
+     const observed=await consultSpecialist(group,clone(job));
+     const reports=team.observe(approval,roadmap.required(approval),observed.report,observed.origin).filter(r=>r.group===group.id);
+     assert(reports.length===1,"Specialist returned no valid role result: "+group.id);
+     specialistReports.push(reports[0]);
+    }catch(e){failures.push({group:group.id,error:String(e.message).slice(0,300)});}
+   }));
+   return {ok:failures.length===0,reports:clone(specialistReports),failures};
+  }
   if(name==="gs_plan"){
    assert(!plan,"Roadmap already locked");
-   const locked=roadmap.lock(approval,args.proposal,job.operations);
+   const locked=roadmap.lock(approval,args.proposal,job.operations,specialistReports);
    assert(typeof approvePlan==="function","A human plan approval handler is required.");
    assert(await approvePlan(clone(locked))===true,"The user has not approved this plan.");
    await backend.lockPlan(locked);
@@ -162,7 +180,7 @@ function createTask({brief,approval,scope,source,backend,approvePlan}){
   // A duplicated call can reuse its result; different calls cannot overlap
   // or spend against a half-written decision record.
   assert(!busy,"A production operation is already running");
-  const reusable=name!=="gs_begin"&&!READS.has(name);
+  const reusable=name!=="gs_begin"&&name!=="gs_specialists"&&!READS.has(name);
   const previous=reusable?effects.get(fingerprint):null;
   if(previous?.revision===revision){
    seen.set(callId,{fingerprint,promise:previous.promise});

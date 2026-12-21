@@ -7,7 +7,7 @@ const {createCompletion,tools}=require("./controller.cjs");
 const err=m=>new Error(m);
 const own=(o,k)=>Object.prototype.hasOwnProperty.call(o,k);
 const asText=v=>({type:"inputText",text:JSON.stringify(v)});
-async function runCodex({task,prompt,instructions,cwd,transport,model,timeoutMs=1800000}){
+async function runCodex({task,prompt,instructions,cwd,transport,model,timeoutMs=1800000,toolDefinitions=tools}){
  let serial=0,thread=null,turn=null,closed=false;
  let settledTurn=null;
  const complete=createCompletion(task);
@@ -73,7 +73,7 @@ async function runCodex({task,prompt,instructions,cwd,transport,model,timeoutMs=
    ...(model?{model}:{}),modelProvider:"openai",cwd,approvalPolicy:"never",sandbox:"read-only",
    isolatedDynamicTools:true,ephemeral:true,environments:[],
    baseInstructions:"You are a creative specialist in GenStudio. Work only through the host's supplied tools.",
-   developerInstructions:instructions,dynamicTools:tools
+   developerInstructions:instructions,dynamicTools:toolDefinitions
   });
   // Older versions may ignore experimental fields. Never pass private
   // evidence or start work unless the server actually confirms isolation.
