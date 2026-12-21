@@ -844,13 +844,18 @@ def assemble(project, scenes, audio, output="exports/final.mp4", captions=None, 
     if not dst.is_relative_to((p / "exports").resolve()) or dst.suffix.lower() != ".mp4":
         raise JobError("Son çıktı exports altında MP4 olmalı.")
     dst.parent.mkdir(exist_ok=True)
-    # A single deterministic final assembly, not an aesthetic template.
+    # Brand signing is applied by the existing final assembly.
+    signature_proof = None
     with tempfile.TemporaryDirectory(prefix="gs-assembly-") as tmp:
+        from brand_signature import prepare as prepare_signature, filter_for, verify as verify_signature
+        signature = prepare_signature(ROOT, j, tmp, width, height, min(duration, measured))
         args = ["ffmpeg", "-hide_banner", "-loglevel", "error", "-y", "-filter_complex_threads", "1"]
         for f in inputs:
             args += ["-i", f]
         if aud:
             args += ["-i", aud]
+        if signature:
+            args += ["-i", signature["file"]]
         filters = []
         for i in range(len(inputs)):
             # Use clean cover crop (no black letterbox bars or blurry side/top fillers)
@@ -878,15 +883,26 @@ def assemble(project, scenes, audio, output="exports/final.mp4", captions=None, 
                 except (OSError, ValueError):
                     fonts_arg = ""
             filters.append(f"[v]ass=filename=captions.ass{fonts_arg}[with_subs]")
-        args += ["-filter_complex", ";".join(filters), "-map", "[with_subs]" if subs else "[v]"]
+        final_stream = "with_subs" if subs else "v"
+        if signature:
+            filters.append(filter_for(signature, final_stream, len(inputs) + int(aud is not None)))
+            final_stream = "branded"
+        args += ["-filter_complex", ";".join(filters), "-map", f"[{final_stream}]"]
         if aud:
             from production_inputs import audio_settings
             args += ["-map", f"{len(inputs)}:a:0", "-af", "apad", *audio_settings(ROOT)["export"]]
         args += ["-t", str(duration), "-r", str(fps), "-fps_mode", "cfr", "-c:v", "libx264", "-threads", "2", "-preset", "fast", "-crf", "18", "-movflags", "+faststart", Path(tmp) / "final.mp4"]
         run(args, 1800, cwd=tmp)
+        if signature:
+            try:
+                signature_proof = verify_signature(Path(tmp) / "final.mp4", signature)
+            except (ValueError, OSError, subprocess.SubprocessError) as exc:
+                raise JobError("SAHI imzası gerçek çıktı üzerinde doğrulanmadı; mevcut sahneler korunuyor.") from exc
         shutil.copyfile(Path(tmp) / "final.mp4", dst)
     result = {"ok": True, "video": str(dst), "sha256": sha(dst)}
-    if j.get("creative_protocol"):
+    if signature_proof:
+        result["brand_signature"] = signature_proof
+    if j.get("creative_protocol") or signature_proof:
         dependencies = [inside(p, scenes), *inputs] + ([aud] if aud else []) + ([subs] if subs else [])
         if j.get("news") or j.get("voice"):
             dependencies.append(inside(p, "01_story_radio.json"))
@@ -934,6 +950,12 @@ def finish(project, video, html=None):
                 or assembly.get("sha256") != sha(v) or not assembly.get("inputs")
                 or any(sha(inside(p, rel)) != digest for rel, digest in assembly["inputs"].items())):
             raise JobError("Kurgu veya girdileri değişti. Aynı işin güncel girdileriyle yeniden birleştir.")
+    if j.get("brand") == "sahi":
+        from brand_signature import LOGO
+        signed = read_json(inside(p, "parts/.receipts/assembly.json"))
+        proof = signed.get("brand_signature", {})
+        if signed.get("sha256") != sha(v) or proof.get("visible") is not True or proof.get("logo_sha256") != sha(ROOT / LOGO):
+            raise JobError("SAHI logosu güncel videonun gerçek kapanış karesinde doğrulanmadı; mevcut sahneleri yeniden birleştir.")
     receipt = p / "critic" / "job_delivery.json"
     receipt.unlink(missing_ok=True)
     info = validate_output(p, j, v)

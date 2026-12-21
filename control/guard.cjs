@@ -21,7 +21,7 @@ const crypto = require("node:crypto");
 const READ_ONLY = new Set([
   "Read", "Glob", "Grep", "LS", "ToolSearch", "ListMcpResourcesTool", "ReadMcpResourceTool", "ListSkills", "SearchSkills",
   "ListPlugins", "SearchPlugins", "AskUserQuestion", "TodoWrite", "TaskList", "TaskGet", "EnterPlanMode", "ExitPlanMode",
-  "read_file", "list_directory", "grep_files", "ReadFile", "ListDir", "view_file", "find_by_name", "grep_search", "list_dir",
+  "read_file", "list_directory", "grep_files", "ReadFile", "ReadMediaFile", "ListDir", "view_file", "find_by_name", "grep_search", "list_dir",
 ]);
 const WRITES = new Set(["Write", "Edit", "MultiEdit", "NotebookEdit", "apply_patch", "write_file", "edit_file", "WriteFile",
   "StrReplaceFile", "write_to_file", "replace_file_content", "multi_replace_file_content"]);
@@ -31,7 +31,7 @@ const PROTECTED = ["RULES.md", "CLAUDE.md", "AGENTS.md", "control", ".claude", "
   ...["production_run.py", "production_gate.py", "tts_natural.py", "audio_master.py", "voice_integrity.py", "voice_pipeline.py", "script_check.py", "asset_gate.py",
     "givemotion_render.py", "motion_engines.py", "subtitle_check.py", "motion_check.py", "speech_gap_check.py", "critic_pack.py", "cut_boundary_check.py", "cad_verify.py", "color_check.py", "type_check.py", "sahi_scene_check.py", "design_check.py",
     "capabilities.cjs", "plan_parts.cjs", "brain_path.py", "modal_bridge.py", "modal_job.py", "creative_work.py", "work_units.py",
-    "production_inputs.py", "input_contract.py", "learning.cjs", "route_project.py", "roadmap.cjs", "roadmap_guard.py"].map(f => "tools/" + f)];
+    "production_inputs.py", "input_contract.py", "brand_signature.py", "learning.cjs", "route_project.py", "roadmap.cjs", "roadmap_guard.py"].map(f => "tools/" + f)];
 const WRITE_OPS = /(?:(?:^|[^0-9&<])>>?(?!&)|\btee\b|\brm\b|\bmv\b|\bcp\b|\bsed\s+-i|\bperl\s+-[a-z]*i|\btruncate\b|\bdd\b|\bln\b|\binstall\b|\bchmod\b|\bSet-Content\b|\bAdd-Content\b|\bOut-File\b|\bRemove-Item\b|\bMove-Item\b|\bCopy-Item\b|\bNew-Item\b|\bgit\s+(?:checkout|restore|rm|mv)\b)/i;
 // Executor and environment helpers are not part of any one skill.
 const FREE_TOOLS = new Set(["production_run.py", "capabilities.cjs", "plan_parts.cjs", "check_env.py", "setup_env.py", "env_loader.py",
@@ -255,12 +255,12 @@ function decide({ name, input = {}, root, cwd, active, repoGranted, userText = "
   if (/^mcp__Modal__modal_exec_(?:python|bash)$/.test(name) && !active.brainWrite && /drive_put/.test(String(input.code ?? input.command ?? "")) && /Obsidian\/AI Brain/.test(String(input.code ?? input.command ?? "")))
     return "AI Brain'e yalnız kullanıcı istediğinde yazılır; bu görevde istenmedi. Notu proje klasörüne yaz ve devam et.";
   // madde 8: a production job uses AI Brain knowledge; look it up before the first production step
-  if (active.production && productionStep(name, c)) {
+  if (active.production && !active.production.phaseContexts && productionStep(name, c)) {
     const missing = missingBrainNotes(root, active, seen);
     if (missing.length) return "Marka profili şu AI Brain notlarını uzmanlık kaynağı olarak gösteriyor; üretime geçmeden önce tamamını oku ve kararlarına uygula: "
       + missing.map(n => active.brainRoot ? path.join(active.brainRoot, n) : "`python tools/modal_bridge.py snippet cat --src \"Obsidian/AI Brain/" + n + "\"`").join(" ; ") + ". Sonra aynı çağrıyı tekrarla.";
   }
-  if (active.production && !brainLooked(active, seen) && productionStep(name, c)) {
+  if (active.production && !active.production.phaseContexts && !brainLooked(active, seen) && productionStep(name, c)) {
     const q = String(active.text).replace(/["`$\\]/g, " ").slice(0, 80);
     return active.brainRoot
       ? "Üretime geçmeden önce AI Brain'de bu konuyla ilgili notları oku (" + path.join(active.brainRoot, "wiki") + "); bulduğunu kararlarına uygula. Sonra aynı çağrıyı tekrarla."

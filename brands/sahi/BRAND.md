@@ -9,7 +9,7 @@
 
 ## 2. Görsel Kimlik (Sabit Çekirdek + Konuya Göre Esneme)
 - **Sabit Sahi Çekirdeği (her videoda korunur):**
-  - **Resmi Logo:** `G:\Drive'ım\GenStudio\Projects\2026-12-05_sahi-medya-kimligi\Sahi-Logo-Final\sahi-logo-v2.svg` (kalın yüksek kontrastlı serif + 45° baklava nokta). Her kareye filigran gibi basılmaz; temiz açılış/kapanış imzası olarak kullanılır.
+  - **Resmi Logo:** `brands/sahi/assets/sahi-logo-v2.svg` (Drive'daki onaylı v2 orijinalinin birebir kopyası; üretimde `sahi-logo-v2-siyah-1200.png` kullanılır) (kalın yüksek kontrastlı serif + 45° baklava nokta). Her kareye filigran gibi basılmaz; mevcut birleştirme işlemi kısa kapanış imzasını gerçek kareye işler ve kodlanmış videoda doğrular.
   - **Hissiyat (Kiç olmadan yerel karakter):** Ramazan/TRT nostaljisi, kubbe/hilal/tezhip veya birebir kilim/çini motif kopyası **kesinlikle yasaktır.** Yerel ve özgün kimlik; sıcak taş/kireç (`#F2EDE4`) + mat bazalt (`#141311`) gibi olgun malzeme paleti, keskin tipografi hiyerarşisi (`Fraunces` + `Archivo`), logodaki 45° baklava/kesik köşe mimari ipucu ve abartısız Türkçe anlatım ritmiyle kurulur.
   - **Gerçeklik ilkesi:** Gerçek bir tüketici ürünü veya güncel haber anlatılırken **AI ile uydurma ürün görseli üretilmez**; resmi basın/lansman görüntüleri veya gerçek ürün klipleri kullanılır.
 - **Konuya Göre Esneyen Kısım:** Her videonun kendi hikâyesine göre görsel atmosferi, yardımcı vurgu rengi, sahne kompozisyonu ve anlatım/motor tekniği (gerçek klip, 3D, şematik, hareketli veri, harita, kinetik tipografi) esner; önceki videonun slayt kalıbı birebir kopyalanmaz.
