@@ -63,6 +63,20 @@ function onPrompt(state, text, describe) {
     }
     return {state:next,started:false,awaitingPlan:true,continued:false};
   }
+  let submission;
+  try{submission=JSON.parse(request);}catch{}
+  if(submission&&Object.hasOwn(submission,"widgetRevision")){
+    const display=next.formDisplay;
+    if(!next.form||display?.transport!=="widget"||display.widgetRevision!==submission.widgetRevision||
+      submission.projectForm!==next.form.id||display.signature!==hash(JSON.stringify(next.form)))
+      return {state:next,started:false,error:"Bu widget eski veya bu oturuma ait değil. Güncel formu kullan."};
+    if(submission.cancel===true&&!Object.hasOwn(submission,"values"))
+      return {state:{...next,active:null,form:null,formDisplay:null,formDraft:null,formCall:null,formInteraction:null,repo:false},started:false,cancelled:true};
+    if(!Object.hasOwn(submission,"values")||Object.hasOwn(submission,"cancel"))
+      return {state:next,started:false,error:"Widget form yanıtı geçersiz."};
+  }
+  if(next.form&&next.formDisplay?.transport==="widget"&&consent.confirmed(request))
+    return {state:next,started:false,error:"Formdaki seçimlerin henüz gönderilmedi. Formu onayla düğmesiyle seçimlerini gönder."};
   let approved;
   try {
     // A typed confirmation must not discard native edits. Explicit JSON is
@@ -79,7 +93,7 @@ function onPrompt(state, text, describe) {
     next.active={id:crypto.randomUUID(),text:request,approval:approved,started:Date.now(),production:spec,
       review:approved.kind==="review",brainWrite:/\b(?:ai brain|brain|wiki|obsidian)\b[^.!?\n]{0,60}\b(?:kaydet|ekle|yaz|güncelle|guncelle|not al)/i.test(v.topic)};
     next.repo=approved.kind==="maintenance";
-    next.form=null;next.formInteraction=null;next.formCall=null;
+    next.form=null;next.formDisplay=null;next.formInteraction=null;next.formCall=null;
     return {state:next,started:true,continued:false};
   }
   if (/^\s*\{\s*"projectForm"\s*:/.test(String(text))) return {state:next,started:false,error:"Form bu oturuma ait değil veya daha önce kullanıldı."};

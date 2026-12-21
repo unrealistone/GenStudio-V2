@@ -36,12 +36,7 @@ project.addEventListener("submit",async event=>{
   // Normal HTML submission handles script-restricted viewers. A normal browser
   // computes the same approval directly, even if the local listener expired.
   event.preventDefault();
-  const data=new FormData(project),values={};
-  for(const f of schema.fields){
-    if(f.type==="multi")values[f.id]=data.getAll(f.id);
-    else if(f.type==="range")values[f.id]=f.auto&&data.has(f.id+"__auto")?null:Number(data.get(f.id));
-    else values[f.id]=String(data.get(f.id)??"");
-  }
+  const values=(__FORM_READ_FUNCTION__)(schema,new FormData(project));
   const status=document.getElementById("status"),result=document.getElementById("result");
   if(!values.topic.trim()||(schema.version===1&&((values.budget===0&&values.paid.length)||(values.budget>0&&!values.paid.length)||(values.paid.includes("other")&&!values.references.trim())))||(schema.freeOnly&&values.budget>0)){
     status.textContent="Konu, bütçe ve ücretli araç izinlerini kontrol et.";return;

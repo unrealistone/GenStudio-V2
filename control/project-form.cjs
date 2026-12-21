@@ -164,7 +164,7 @@ function renderField(f) {
   }
   return '<section class="field" data-field="'+id+'"><label class="label" for="'+id+'">'+label+amount+'</label>'+control+(f.help?'<p class="help">'+escapeHtml(f.help)+'</p>':"")+'</section>';
 }
-function renderFields(form){
+function renderFields(form,{conditionalCss:includeConditionalCss=true}={}){
   if(form.version!==2)return form.fields.map(renderField).join("\n");
   const main=form.fields.filter(f=>f.section==="main"),preset=form.fields.filter(f=>f.section==="preset"),advanced=form.fields.filter(f=>f.section==="advanced");
   const display=f=>{
@@ -180,7 +180,7 @@ function renderFields(form){
     const select=f.when.values.map(v=>'select[name="'+f.when.field+'"] option[value="'+String(v).replace(/["\\]/g,"\\$&")+'"]:checked').join(",");
     return 'form:not(:has('+select+')) [data-field="'+f.id+'"]{display:none}';
   }).join("\n");
-  return '<style>'+conditionalCss+'</style><h2 class="topic">'+escapeHtml(form.title??topic?.initial??form.request)+'</h2>'+
+  return (includeConditionalCss?'<style>'+conditionalCss+'</style>':"")+'<h2 class="topic">'+escapeHtml(form.title??topic?.initial??form.request)+'</h2>'+
     (preset.length?'<details class="group"><summary>İstekteki tercihler <span>'+profile+'</span></summary>'+preset.map(renderField).join("\n")+'</details>':"")+
     (main.length?'<h3 class="group-title">Bu proje için kararlar</h3>'+main.map(renderField).join("\n"):"")+
     (advanced.length?'<details class="group"><summary>Ek tercihler ve toplam maliyet <span>$'+Number(advanced.find(f=>f.id==="budget")?.initial??0).toFixed(2)+'</span></summary>'+advanced.map(renderField).join("\n")+'</details>':"");
@@ -230,13 +230,14 @@ function proposalPrompt(form,draftPath){
  "\nİş türü: "+form.kind+" · mevcut bağlam: "+JSON.stringify(form.context)+" · belirlenmiş tercihler: "+JSON.stringify(defaults)+
  "\nKullanıcının konusuna gerçekten özgü yaratıcı kararlar oluştur; genel video anketleri kopyalanmaz. Belirlenmiş tercihi tekrar sorma. Aynı kararı focus ve ek sorularda tekrarlama. Marka/kanal, ses profili, ücret ve teknik yetki alanlarını sistem yönetir. Gerekiyorsa seçilen markanın BRAND.md profilini oku. Gerçekliği araştırılmamış iddiayı doğrulanmış olay gibi yazma. Form için eksik gerekli karar yoksa questions dizisini boş bırak. visuals listesi önerileri sıralar; kayıtlı diğer teknikler otomatik olarak seçilebilir kalır. Görsel teknik value değerleri: "+JSON.stringify(require("./form-schema.cjs").visualLabels)+
  "\nYalnız şu geçici öneri dosyasını Write/apply_patch ile oluştur: "+draftPath+"\nJSON sözleşmesi örneği "+contract+
- "\nÖrnekteki metinleri kopyalama. Video/metin işinde konuya özgü focus seçenekleri zorunlu; diğer işlerde yalnız ilgili questions yeterli. Sistem geçerli öneri yazıldığında formu oluşturur. Sistemin verdiği gerçek yerleşik soru aracını çağır; seçenekleri metin olarak sıralama, ayrı bağlantı veya JSON kopyalama isteme.";
+ "\nÖrnekteki metinleri kopyalama. Video/metin işinde konuya özgü focus seçenekleri zorunlu; diğer işlerde yalnız ilgili questions yeterli. Sistem geçerli öneri yazıldığında formu oluşturur. Sistemin verdiği istemciye özgü arayüz aracını çağır; seçenekleri metin olarak sıralama, ayrı bağlantı veya JSON kopyalama isteme.";
 }
 function contextualize(form,proposal){
  if(["video","script"].includes(form.kind)&&!Array.isArray(proposal?.focus))throw Error("Bu konuya özel içerik odağı seçenekleri gerekli.");
  return {...createForm(form.request,form.kind,proposal),id:form.id};
 }
 function prompt(form,platform,interaction) {
+  if(platform==="claude")return require("./widget-form.cjs").prompt();
   return require("./native-form.cjs").prompt(platform,form,interaction);
 }
-module.exports={kindOf,createForm,validate,validateSelection,submission,approve,brief,productionSpec,render,prompt,displayUrl,proposalPrompt,contextualize,kinds,html,valuesFromForm,escapeHtml,cleanRequest,formStatus,refreshForm,nextForm};
+module.exports={kindOf,createForm,validate,validateSelection,submission,approve,brief,productionSpec,render,prompt,displayUrl,proposalPrompt,contextualize,kinds,html,renderFields,valuesFromForm,escapeHtml,cleanRequest,formStatus,refreshForm,nextForm};
