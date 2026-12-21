@@ -153,6 +153,14 @@ function publish(workspace,plan){
  const {sha256,...body}=plan;
  pass(digest(body)===sha256,"Onaylanan planın bütünlüğü değişti.");
  const rootDir=path.resolve(workspace),docs=[];
+ const previousDocs=new Map();
+ const oldLock=path.join(rootDir,"roadmap.lock.json");
+ if(fs.existsSync(oldLock)){
+  const old=JSON.parse(fs.readFileSync(oldLock,"utf8"));
+  const {sha256:oldSha,...oldBody}=old;
+  pass(digest(oldBody)===oldSha,"Önceki planın bütünlüğü bozulmuş.");
+  for(const step of old.steps.filter(s=>s.operations.length===1&&s.operations[0]==="plan"))for(const rel of step.outputs)previousDocs.set(path.resolve(rootDir,rel),JSON.stringify({goal:step.goal,method:step.method,decisions:step.decisions,reason:step.reason},null,2));
+ }
  for(const report of plan.specialists??[])for(const [role,advice] of Object.entries(report.roles)){
   const target=path.join(rootDir,"parts",".receipts","specialist-"+role+".json");
   docs.push({target,data:JSON.stringify({role,advice,formId:report.formId,origin:report.origin,digest:report.digest},null,2)});
@@ -162,7 +170,8 @@ function publish(workspace,plan){
    const target=path.resolve(rootDir,rel);
    pass(target.startsWith(rootDir+path.sep)&&/\.(?:md|json|txt)$/i.test(target),"Plan belgesi proje içinde olmalı.");
    const data=JSON.stringify({goal:step.goal,method:step.method,decisions:step.decisions,reason:step.reason},null,2);
-   pass(!fs.existsSync(target)||fs.readFileSync(target,"utf8")===data,"Onaylı plan belgesi başka bir dosyanın üzerine yazamaz: "+rel);
+   const current=fs.existsSync(target)?fs.readFileSync(target,"utf8"):null;
+   pass(current===null||current===data||current===previousDocs.get(target),"Onaylı plan belgesi başka bir dosyanın üzerine yazamaz: "+rel);
    docs.push({target,data});
   }
  }

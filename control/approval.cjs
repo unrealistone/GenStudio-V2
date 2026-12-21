@@ -75,6 +75,7 @@ function renderRoadmap(plan){
    "Kararlar: "+s.decisions.join(" · "),"Skill: "+s.skills.join(", "),
    "Araç: "+s.tool+" · "+s.operations.join(", "),
    "Alternatifler: "+s.alternatives.map(a=>a.tool+" ("+a.reason+")").join("; "),
+   "Onay kapsamındaki çalıştırılabilir yedekler: "+((s.fallbacks??[]).map(f=>f.operation+" ("+f.reason+")").join("; ")||"Yok"),
    "Bağımlılıklar: "+(s.dependsOn.join(", ")||"Yok"),"Girdiler: "+(s.inputs.join(", ")||"Yok"),
    "Çıktılar: "+s.outputs.join(", "),"Kabul koşulları: "+s.acceptance.map(a=>a.measure+" = "+a.target).join("; "),
    "Ek maliyet tavanı: $"+s.maxCost.toFixed(2),"");

@@ -80,7 +80,7 @@ function createBackend(){
  }
  function validateOperation(r,existing){
   check(r&&typeof r==="object"&&typeof r.id==="string"&&/^[a-zA-Z0-9_-]{1,80}$/.test(r.id),"Invalid work unit identifier");
-  const allowed=["media","render","subtitles","transcribe","cutout","depth","audio","voice","assemble","finish","timeline"];
+  const allowed=["media","render","subtitles","transcribe","cutout","depth","audio","voice","score","review","assemble","finish","timeline"];
   check(allowed.includes(r.operation),"Unknown production operation");
   check(jobRecord.kind==="video"||jobRecord.kind==="audio"&&r.operation==="voice","Operation outside task");
   if(jobRecord.kind==="audio")check(Object.keys(r).every(k=>["id","operation","source","style"].includes(k)),"Unsupported voice field");
