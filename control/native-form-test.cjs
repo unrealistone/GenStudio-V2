@@ -44,4 +44,7 @@ assert(!nf.decode("claude",nf.makePage("claude",form,nf.start(form)),"User has a
 const oldPage=nf.makePage("claude",form,nf.start(form));
 assert(!nf.apply(form,{...nf.start(form),revision:1},oldPage,["Onayla"],validate).approved);
 assert(nf.summary(form,{...nf.start(form).values,topic:"Edited subject"}).includes("Edited subject"));
+const durationForm={id:"duration-test",request:"video",fields:[{id:"topic",label:"Konu",type:"text",initial:"video"},{id:"duration",label:"Süre",type:"range",initial:15,auto:true}]};
+const durationUI={...nf.start(durationForm),screen:"field",field:"duration",values:{topic:"video",duration:null}};
+assert(nf.makePage("claude",durationForm,durationUI).question.includes("Ajana bırak"));
 console.log("PASS: native form state, edits, host limits, conditional fields, no empty/fake approval");

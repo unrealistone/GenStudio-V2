@@ -58,7 +58,7 @@ function makePage(platform,form,ui){
   const f=editable(form,ui.values).find(x=>x.id===ui.field);
   if(!f)return makePage(platform,form,{...ui,screen:"home"});
   header=f.label.slice(0,12);
-  const v=ui.values[f.id]??f.initial;
+  const v=Object.hasOwn(ui.values,f.id)?ui.values[f.id]:f.initial;
   question=f.label+"\nMevcut: "+display(f,v);
   if(f.type==="multi"||f.type==="select"){
    const opts=f.options??[],size=host.max-1;
@@ -163,7 +163,7 @@ function apply(form,ui,page,answers,validate){
  }
  const f=editable(form,ui.values).find(x=>x.id===ui.field);
  if(!f)return {ui:{...next,screen:"home",offset:0}};
- let value=next.values[f.id]??f.initial;
+ let value=Object.hasOwn(next.values,f.id)?next.values[f.id]:f.initial;
  const setValue=v=>{if(f.id.endsWith("Detail")&&v==="")delete next.values[f.id];else next.values[f.id]=v;};
  try{
   if(selected.every(Boolean)){

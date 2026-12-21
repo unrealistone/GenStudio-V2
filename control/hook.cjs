@@ -86,6 +86,8 @@ function nativeFormResult(state,file,e){
     if(result.started)return beginApproved(result.state,file,"PostToolUse");
     task.save(file,state);return formPostContext(state,file,"GenStudio: seçim onaylanamadı. "+(result.error??"Form kapsamı geçersiz."));
   }
+  // The next screen must itself be observed; the prior interaction is not proof.
+  state.formDisplay={...state.formDisplay,status:"pending",nudged:false};
   task.save(file,state);
   return formPostContext(state,file,(r.error?"GenStudio: "+r.error+"\n":"")+forms.prompt(state.form,platform,state.formInteraction));
 }
