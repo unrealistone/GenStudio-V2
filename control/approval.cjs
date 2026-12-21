@@ -4,7 +4,7 @@
 // its confirmation directly from the human input stream.
 const normalize=value=>String(value??"").toLocaleLowerCase("tr").replace(/ı/g,"i").normalize("NFKD").replace(/\p{M}/gu,"").trim();
 function confirmed(text){
- return /^(?:onayliyorum|onayla|onay|tamam|okey|okay|ok|evet|plani onayliyorum|formu onayliyorum|approve)[.!]?$/.test(normalize(text));
+ return /^(?:onayliyorum|onayla|plani onayliyorum|formu onayliyorum|approve)[.!]?$/.test(normalize(text));
 }
 function revise(text){
  return /^(?:plani|yol haritasini)\s+(?:degistir|duzenle|revize et|yenile|duzelt)(?:\s|:|$)/.test(normalize(text));

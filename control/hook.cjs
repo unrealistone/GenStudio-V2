@@ -41,11 +41,12 @@ function allow() { return platform === "antigravity" ? out({ decision: "allow" }
 function formDisplay(state,file){
   const signature=task.hash(JSON.stringify(state.form));
   if(state.formDisplay?.signature!==signature){
-    state.formDisplay={signature,formId:state.form.id};
+    state.formDisplay={signature,formId:state.form.id,status:"pending",nudged:false};
     state.formInteraction=nativeForm.start(state.form);
     state.formCall=null;
   }
   state.formInteraction=nativeForm.current(state.form,state.formInteraction);
+  if(state.formDisplay.status===undefined)state.formDisplay.status="pending";
   task.save(file,state);
   return forms.prompt(state.form,platform,state.formInteraction);
 }
@@ -68,13 +69,15 @@ function nativeFormResult(state,file,e){
   const ticket=state.formCall;
   const callId=raw.tool_use_id??raw.toolCall?.id??raw.call_id??raw.tool_call_id;
   // The pre-call must have been observed and bound to this exact form page.
-  if(!ticket||ticket.page!==page.id||ticket.callId!==callId||!nativeForm.matches(platform,page,e.input)){
-    state.formCall=null;task.save(file,state);
+  const {answers:_hostAnswers,...postInput}=e.input??{};
+  if(!ticket||ticket.page!==page.id||ticket.callId!==callId||!nativeForm.matches(platform,page,postInput)){
+    state.formCall=null;state.formDisplay={...state.formDisplay,status:"unavailable"};task.save(file,state);
     return formPostContext(state,file,"GenStudio: bu seçim oturumla eşleştirilemedi. Üretim açılmadı. Kullanıcıya arayüz kısıtını açıkla; seçimleri tahmin etme.");
   }
   state.formCall=null;
   const answers=nativeForm.decode(platform,page,e.response);
-  if(!answers){task.save(file,state);return formPostContext(state,file,"GenStudio: gerçek kullanıcı seçimi dönmedi. Form onaylanmadı. Bu arayüzde seçim alınamadığını açıkla; kendi kendine yeniden deneme veya düz metni interaktif form diye gösterme.");}
+  if(!answers){state.formDisplay={...state.formDisplay,status:"unavailable"};task.save(file,state);return formPostContext(state,file,"GenStudio: gerçek kullanıcı seçimi dönmedi. Form onaylanmadı. Bu arayüzde seçim alınamadığını açıkla; kendi kendine yeniden deneme veya düz metni interaktif form diye gösterme.");}
+  state.formDisplay={...state.formDisplay,status:"observed",nudged:false};
   const r=nativeForm.apply(state.form,state.formInteraction,page,answers,(f,v,final)=>final?forms.submission(f,v):forms.validateSelection(f,v));
   state.formInteraction=r.ui;
   if(r.cancelled){state.form=null;state.formDisplay=null;state.formInteraction=null;task.save(file,state);return formPostContext(state,file,"GenStudio: kullanıcı projeyi iptal etti. Üretim yapma.");}
@@ -332,6 +335,8 @@ function main() {
       const handed = claimHandOver(e.prompt);
       if (handed) { task.save(file, { ...state, active: handed }); return context("UserPromptSubmit", handed.brief ?? ""); }
     }
+    // A new human turn invalidates a pending interaction from an older turn.
+    if(state.form){state.formCall=null;if(state.formDisplay)state.formDisplay={...state.formDisplay,status:"pending",nudged:false};}
     const r = task.onPrompt(state, e.prompt, text => require("./production-task.cjs").describe(text));
     state = r.state;
     if (r.started) return beginApproved(state,file,"UserPromptSubmit");
@@ -380,7 +385,8 @@ function main() {
         if(!nativeForm.matches(platform,page,e.input))return deny("Yalnız sistemin hazırladığı gerçek proje sorusunu göster. Önceden cevap ekleme veya seçenekleri değiştirme.");
         const callId=raw.tool_use_id??raw.toolCall?.id??raw.call_id??raw.tool_call_id;
         if(typeof callId!=="string"||!callId)return deny("Arayüz çağrısının kimliği yok. Üretim için gerçek kullanıcı onayı gerekir.");
-        state.formCall={page:page.id,callId};task.save(file,state);
+        if(state.formCall&&state.formCall.callId!==callId)return deny("Bu formun kullanıcı seçimi zaten bekleniyor.");
+        state.formCall={page:page.id,callId};state.formDisplay={...state.formDisplay,status:"requested"};task.save(file,state);
         return allow();
       }
     }
@@ -430,7 +436,7 @@ function main() {
 
   if (e.type === "PostToolUse" || e.type === "PostToolUseFailure") {
     if(state.form&&(!state.active||state.active.closed)&&(e.tool===nativeForm.HOSTS[platform]?.tool||platform==="codex"&&e.tool==="message_user.request_user_input")){
-      if(e.type==="PostToolUseFailure"){state.formCall=null;task.save(file,state);return formPostContext(state,file,"GenStudio: yerleşik soru aracı kullanıcı yanıtı vermedi. Form onaylanmadı. Arayüz kısıtını açıkça belirt.");}
+      if(e.type==="PostToolUseFailure"){state.formCall=null;state.formDisplay={...state.formDisplay,status:"unavailable"};task.save(file,state);return formPostContext(state,file,"GenStudio: yerleşik soru aracı kullanıcı yanıtı vermedi. Form onaylanmadı. Arayüz kısıtını açıkça belirt.");}
       nativeFormResult(state,file,e);return;
     }
     if(e.type==="PostToolUse"&&state.form&&!state.active&&!state.form.proposal&&state.formDraft?.formId===state.form.id&&draftWrite(e,state.formDraft)){
@@ -489,9 +495,20 @@ function main() {
   }
 
   if (e.type === "Stop") {
-    if(state.form&&!state.active&&state.formDisplay?.formId!==state.form.id){
-      const message=formDisplay(state,file);
-      return out(require("./native-evidence.cjs").stopOutput(platform,message,true));
+    if(state.form&&!state.active){
+      if(state.formDisplay?.formId!==state.form.id){
+        const message=formDisplay(state,file);
+        return out(require("./native-evidence.cjs").stopOutput(platform,message,true));
+      }
+      const status=state.formDisplay.status;
+      if(status!=="observed"&&status!=="unavailable"&&!state.formDisplay.nudged&&nativeForm.HOSTS[platform]){
+        state.formDisplay.nudged=true;task.save(file,state);
+        return out(require("./native-evidence.cjs").stopOutput(platform,"GenStudio: yerleşik formun gerçek kullanıcı etkileşimi henüz doğrulanmadı. "+forms.prompt(state.form,platform,state.formInteraction),true));
+      }
+      if(status!=="observed"){
+        state.formDisplay.status="unavailable";state.formCall=null;task.save(file,state);
+        return out(require("./native-evidence.cjs").stopOutput(platform,"GenStudio: interaktif form yanıtı doğrulanamadı; form onaylanmadı.",false));
+      }
     }
     if (state.active && !raw.agent_id && !state.active.delegated) {
       const active=state.active,p=active.production,ws=p?.workspace;

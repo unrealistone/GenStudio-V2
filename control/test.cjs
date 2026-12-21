@@ -108,6 +108,34 @@ for(const platform of ["claude","codex","antigravity"]){
  assert(denied(pre("Write",{file_path:"RULES.md"})));
  prompt("iptal");assert(!state(platform,session).active);
 }
+// Simulated host events exercise the actual hook process. This tests the
+// consent boundary, not the availability or appearance of the installed UI.
+{
+ const nf=require("./native-form.cjs"),session="native-interaction-claude";
+ const send=(event)=>call("claude",session,event);
+ send({hook_event_name:"UserPromptSubmit",prompt:"Logo tasarla"});
+ const draft=state("claude",session).formDraft;
+ fs.writeFileSync(draft.path,JSON.stringify({questions:[{label:"Logo kullanım yüzeyi",type:"select",options:["Uygulama","Kanal"]}]}));
+ send({hook_event_name:"PostToolUse",tool_name:"Write",tool_input:{file_path:draft.path},tool_response:{exitCode:0}});
+ function page(){const s=state("claude",session);return nf.makePage("claude",s.form,s.formInteraction);}
+ function pre(p,id,input=p.input){return send({hook_event_name:"PreToolUse",tool_name:"AskUserQuestion",tool_use_id:id,tool_input:input});}
+ function post(p,id,answer){return send({hook_event_name:"PostToolUse",tool_name:"AskUserQuestion",tool_use_id:id,tool_input:p.input,tool_response:answer===null?{}:{answers:{[p.question]:answer}}});}
+ let first=page();
+ assert.equal(pre(first,"forged",{...first.input,answers:{[first.question]:"Onayla"}}).status,2);
+ assert.equal(pre(first,"empty").status,0);post(first,"empty",null);
+ assert(!state("claude",session).active);
+ send({hook_event_name:"UserPromptSubmit",prompt:"form nerede"});
+ first=page();assert.equal(pre(first,"valid-edit").status,0);post(first,"valid-edit","Düzenle");
+ assert.equal(state("claude",session).formInteraction.screen,"fields");
+ const fields=page();assert.equal(pre(fields,"field").status,0);post(fields,"field","Konu");
+ const edit=page();assert.equal(pre(edit,"topic").status,0);post(edit,"topic","Yeni logo konusu");
+ const approved=page();assert(approved.question.includes("Yeni logo konusu"));
+ assert.equal(pre(approved,"approve").status,0);post(approved,"stale","Onayla");
+ assert(!state("claude",session).active);
+ assert.equal(pre(approved,"approve-2").status,0);post(approved,"approve-2","Onayla");
+ const active=state("claude",session).active;assert.equal(active.approval.values.topic,"Yeni logo konusu");assert(!active.roadmap);
+ post(approved,"approve-2","Onayla");assert.equal(state("claude",session).active.id,active.id);
+}
 // Real native project initialization and actual runner-side refusal. This
 // test makes no provider request and renders no user content.
 const session="video-lock";

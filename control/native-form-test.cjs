@@ -41,4 +41,7 @@ for(const platform of ["claude","codex","antigravity"]){
 }
 assert.equal(nf.makePage("unsupported",form,nf.start(form)),null);
 assert(!nf.decode("claude",nf.makePage("claude",form,nf.start(form)),"User has answered your questions: ."));
+const oldPage=nf.makePage("claude",form,nf.start(form));
+assert(!nf.apply(form,{...nf.start(form),revision:1},oldPage,["Onayla"],validate).approved);
+assert(nf.summary(form,{...nf.start(form).values,topic:"Edited subject"}).includes("Edited subject"));
 console.log("PASS: native form state, edits, host limits, conditional fields, no empty/fake approval");

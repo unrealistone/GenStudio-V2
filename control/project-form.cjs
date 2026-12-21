@@ -14,7 +14,7 @@ function formStatus(text){
   return /(?:^|\s)-(?:go|repo|onay)(?=\s|$)/i.test(raw)&&/\b(?:ne alaka|niye|hani|hala|kald[iı]|istiyor|diyor)\b/.test(s) ||
     /^(?:(?:ee|e|la|lan|cano|abi|reis)\s+)*(?:noldu|ne oldu|ne alaka|hani|ne oluyor|durum ne)\b/i.test(s) ||
     /^(?:devam|tamam)(?:\s+(?:la|lan|abi|cano|reis))?[?.!]*$/i.test(s) ||
-    /\b(?:form\w*|arayuz\w*|powershell|codex|antigravity)\b.{0,90}\b(?:bos|acil\w*|calism\w*|gelmedi|gorun\w*|goster\w*|cikar\w*|sorun\w*|takil\w*)\b|\b(?:dalga mi gec\w*|arayuzde cikar\w*|ne gorseli|ayni form\w*|sablon gibi)\b/.test(s);
+    /\b(?:form\w*|arayuz\w*|powershell|codex|antigravity)\b.{0,90}\b(?:bos|nerede|nerde|acil\w*|calism\w*|gelmedi|gorun\w*|goster\w*|cikar\w*|sorun\w*|takil\w*)\b|\b(?:dalga mi gec\w*|arayuzde cikar\w*|ne gorseli|ayni form\w*|sablon gibi)\b/.test(s);
 }
 function formRefinement(text){
   return /\b(?:saniye|dakika|sure|dikey|yatay|marka|kanal|seslendirme|sesim|daro|gemini|muzik|efekt|butce|altyazi|motion|animasyon|gercek goruntu|gercek video|referans|format|odak|tonu|konu)\w*\b/.test(normalize(text))&&/\b(?:olsun|yap|kullan|ekle|kaldir|degistir|istemiyorum|istiyorum|yapma|kullanma|ver)\w*\b/.test(normalize(text));

@@ -10,9 +10,15 @@ const HOSTS={claude:{tool:"AskUserQuestion",max:4,multi:true},codex:{tool:"reque
 const defaults=form=>Object.fromEntries(form.fields.map(f=>[f.id,f.initial]));
 const prepared=form=>form.fields.map(controls.prepareField);
 const visible=(form,values)=>prepared(form).filter(f=>!f.when||f.when.values.includes(values[f.when.field]));
-const display=(f,v)=>Array.isArray(v)?v.length?v.map(x=>display(f,x)).join(", "):"Ajana bırak":v===null?"Ajana bırak":v===""?"Belirtilmedi":f.options?.find(o=>o.value===v)?.label??String(v);
+function editable(form,values){
+ const fields=visible(form,values);
+ return fields.flatMap(f=>f.custom==="detail"?[f,{id:f.id+"Detail",label:f.label+" ayrıntısı",type:"text",section:f.section,initial:""}]:[f]);
+}
+const display=(f,v)=>Array.isArray(v)?v.length?v.map(x=>display(f,x)).join(", "):"Ajana bırak":v===null?"Ajana bırak":v===""||v===undefined?"Belirtilmedi":f.options?.find(o=>o.value===v)?.label??String(v);
 function summary(form,values){
- const lines=[form.title??values.topic??form.request];
+ const topic=values.topic??form.request;
+ const lines=[form.title??topic];
+ if(form.title&&form.title!==topic)lines.push("Konu: "+topic);
  for(const f of visible(form,values)){
   if(f.id==="topic"||values[f.id]===""&&f.type!=="range"||Array.isArray(values[f.id])&&!values[f.id].length)continue;
   lines.push(f.label+": "+display(f,values[f.id])+(f.id==="budget"?" USD":f.id==="duration"&&values[f.id]!=null?" sn":""));
@@ -26,7 +32,7 @@ function current(form,ui){return ui?.formId===form.id?ui:start(form);}
 function menuFieldList(form,ui){
  // Known presets are editable, but not asked again automatically.
  const rank=f=>f.section==="main"?0:f.section==="preset"?1:2;
- return visible(form,ui.values).sort((a,b)=>rank(a)-rank(b));
+ return editable(form,ui.values).sort((a,b)=>rank(a)-rank(b));
 }
 function makePage(platform,form,ui){
  const host=HOSTS[platform];
@@ -49,10 +55,10 @@ function makePage(platform,form,ui){
   page.forEach((f,i)=>add((i+1)+". "+f.label.slice(0,60),display(f,ui.values[f.id]),"field",f.id));
   add(ui.offset+size<fields.length?"Diğer alanlar":"Özete dön","Seçenekler arasında ilerle veya proje özetine dön.",ui.offset+size<fields.length?"nextFields":"home");
  }else if(ui.screen==="field"){
-  const f=visible(form,ui.values).find(x=>x.id===ui.field);
+  const f=editable(form,ui.values).find(x=>x.id===ui.field);
   if(!f)return makePage(platform,form,{...ui,screen:"home"});
   header=f.label.slice(0,12);
-  const v=ui.values[f.id];
+  const v=ui.values[f.id]??f.initial;
   question=f.label+"\nMevcut: "+display(f,v);
   if(f.type==="multi"||f.type==="select"){
    const opts=f.options??[],size=host.max-1;
@@ -129,6 +135,7 @@ function decode(platform,page,response){
 function apply(form,ui,page,answers,validate){
  ui=current(form,ui);
  const next={...ui,values:{...ui.values},revision:ui.revision+1};
+ if(!page||page.id!==makePage(Object.keys(HOSTS).find(k=>HOSTS[k].tool===page.tool),form,ui)?.id)return {ui,error:"Eski form ekranı; seçim uygulanmadı."};
  if(!answers?.length)return {ui:next,error:"Gerçek kullanıcı yanıtı alınamadı."};
  let tokens=answers;
  // Claude multi-select answers join labels by commas. Labels generated above
@@ -154,9 +161,10 @@ function apply(form,ui,page,answers,validate){
   const f=menuFieldList(form,ui).find(f=>f.id===c?.value||consent.normalize(f.label)===consent.normalize(tokens[0])||consent.normalize(f.id)===consent.normalize(tokens[0]));
   return f?{ui:{...next,screen:"field",field:f.id,offset:0}}:{ui:next,error:"Bu formda böyle bir alan yok."};
  }
- const f=visible(form,ui.values).find(x=>x.id===ui.field);
+ const f=editable(form,ui.values).find(x=>x.id===ui.field);
  if(!f)return {ui:{...next,screen:"home",offset:0}};
- let value=next.values[f.id];
+ let value=next.values[f.id]??f.initial;
+ const setValue=v=>{if(f.id.endsWith("Detail")&&v==="")delete next.values[f.id];else next.values[f.id]=v;};
  try{
   if(selected.every(Boolean)){
    const edits=selected.filter(c=>c.action==="value");
@@ -165,7 +173,7 @@ function apply(form,ui,page,answers,validate){
     for(const c of edits){const i=value.indexOf(c.value);if(i>=0)value.splice(i,1);else value.push(c.value);}
    }else if(edits.length===1)value=edits[0].value;
    else if(edits.length>1)throw Error("Tek bir değer seç.");
-   next.values[f.id]=value;
+   setValue(value);
    validate(form,next.values,false);
    if(selected.some(c=>c.action==="nextOptions"))return {ui:{...next,offset:ui.offset+page.choices.length-1}};
    if(f.type==="multi"&&edits.length&&!selected.some(c=>c.action==="home"))return {ui:next};
@@ -173,11 +181,11 @@ function apply(form,ui,page,answers,validate){
    if(tokens.length!==1)throw Error("Serbest yanıt tek metin olmalı.");
    const raw=tokens[0].trim();
    const lookup=x=>f.options?.find(o=>consent.normalize(o.label)===consent.normalize(x)||consent.normalize(o.value)===consent.normalize(x))?.value??x;
-   if(f.type==="multi")value=raw.split(/[,;]/).map(x=>lookup(x.trim())).filter(Boolean);
+   if(f.type==="multi")value=/^(yok|bos|hicbiri|ajana birak)$/.test(consent.normalize(raw))?[]:raw.split(/[,;]/).map(x=>lookup(x.trim())).filter(Boolean);
    else if(f.type==="select")value=lookup(raw);
    else if(f.type==="range")value=f.auto&&/^(otomatik|ajana birak)$/i.test(consent.normalize(raw))?null:Number(raw.replace(",",".").replace(/\s*(usd|sn|saniye)$/i,""));
    else value=raw;
-   next.values[f.id]=value;validate(form,next.values,false);
+   setValue(value);validate(form,next.values,false);
   }
   return {ui:{...next,screen:"home",offset:0}};
  }catch(e){return {ui:{...next,values:ui.values},error:e.message};}
