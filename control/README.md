@@ -9,7 +9,7 @@ Formun HTML alanları doğrudan oluşturulur; JavaScript çalışmayan yerel ön
 ## Uzun üretim akışı
 
 - `task.cjs` kullanıcı gönderimini doğrular, görev kapsamını kaydeder. Repo düzenleme izni yalnız ilgili onaylı iş için geçerlidir.
-- `roadmap.cjs` uzmanlık kataloglarını, yetenek adaylarını, bağımlılık grafiğini, gerekli teslim işlemlerini ve planlanan maliyet tavanını doğrular. Native ajan `roadmap-proposal.json` önerisini yazıp `node tools/roadmap.cjs lock <yol>` çağırır. Hook kilidi proje klasöründe üretir. Bu çağrı bir kullanıcı onay komutu değildir. İzole managed oturumu aynı sözleşmeyi `gs_plan` ile kullanır.
+- `roadmap.cjs` uzmanlık kataloglarını, yetenek adaylarını, bağımlılık grafiğini, gerekli teslim işlemlerini ve planlanan maliyet tavanını doğrular. Native ajan `roadmap-proposal.json` önerisini yazıp `node tools/roadmap.cjs propose <yol>` çağırır. Hook kilidi proje klasöründe üretir. Bu çağrı bir kullanıcı onay komutu değildir. İzole managed oturumu aynı sözleşmeyi `gs_plan` ile kullanır.
 - `production_run.py` ve `work_units.py` iş parçasının mevcut kayıtlı motorunu seçer. `roadmap_guard.py` onaylı formu, planlanan operatörü, çıktı yolunu ve bağımlılık dosyalarını karşılaştırır. Yaratıcı derleyici de seçilen artefakt ve operatörü üretim öncesinde kontrol eder. Mevcut ses, hareket, sahne, altyazı ve teslim araçları korunur.
 - Ücretli sağlayıcılar formdan gelir. Sıfır bütçeli Gemini çağrısı yalnız ayrı `GEMINI_FREE_API_KEY` ile çalışır; eski ücretli anahtara veya ücretli köprüye otomatik geçmez. Planlanan maliyet sınırının gerçek fatura tutarını garanti edebilmesi için sağlayıcı tarafından sunulan maliyet/harcama kontrolü ayrıca gereklidir.
 - Native hook'lar yalnız kendilerine ulaşan çağrıları karara bağlayabilir. İzole managed transport dışındaki araçlar işletim sistemi düzeyinde izole değildir. Mevcut teknik kontroller bağımsız çalışır; yaratıcı kabul açıklamalarının kendisi ölçüm kanıtı değildir.
@@ -19,3 +19,7 @@ Formun HTML alanları doğrudan oluşturulur; JavaScript çalışmayan yerel ön
 `.claude/settings.json`, `.codex/hooks.json`, `.agents/hooks.json` ve Kimi adapteri aynı hook'u çağırır. `managed/` ayrı izole çalıştırma seçeneğidir. Form, plan ve üretim sözleşmeleri ortaktır; gerçek platform oturumlarında arayüz ve hook olaylarının erişilebilirliği ayrıca doğrulanmalıdır.
 
 `RULES.md` ve `entry-context.md` ortak talimatların kaynağıdır. `node control/sync-rules.cjs --write` AGENTS ve CLAUDE talimatlarını günceller.
+
+
+## Kullanıcı onayları
+Form doğrudan sohbet içinde gösterilir; `Onaylıyorum` veya alan adı/değer satırları ve son satırda `Onaylıyorum` kabul edilir. Form onayı yalnız planlama açar. Yürütücü planı kullanıcıya sunar ve yalnız ikinci, gerçek kullanıcı onayı sonrası üretim kilidini oluşturur. Plan değişikliği de tekrar onaya sunulur. Yerel HTML form, yalnız eski entegrasyonların isteğe bağlı uyumluluk yoludur.

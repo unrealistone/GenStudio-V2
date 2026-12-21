@@ -26,10 +26,10 @@ const tools=[
  fn("gs_prepare_part","Get the actual selected compatible tool and its task-specific expertise before the creative or technical decision.",{request:jsonObject},["request"]),
  fn("gs_research_result","Return the requested research result with citations to sources actually read.",{text:{type:"string"},urls:{type:"array",items:{type:"string"}}},["text","urls"]),
  fn("gs_review_result","Return a critique of the text supplied in the user request or the previous verified script. Available only for review tasks.",{text:{type:"string"}},["text"]),
- fn("gs_plan","Lock the professional specialist roadmap for the approved project form before producing any artifact.",{proposal:jsonObject},["proposal"]),
+ fn("gs_plan","Submit the specialist roadmap for explicit human approval before producing any artifact.",{proposal:jsonObject},["proposal"]),
  fn("gs_status","Read the actual current production status.",{},[])
 ];
-function createTask({brief,approval,scope,source,backend}){
+function createTask({brief,approval,scope,source,backend,approvePlan}){
  assert(str(brief),"Real user request required");
  const original=String(brief);
  const authorizedRequest=!!(approval?.formId&&approval?.values);
@@ -76,6 +76,8 @@ function createTask({brief,approval,scope,source,backend}){
   if(name==="gs_plan"){
    assert(!plan,"Roadmap already locked");
    const locked=roadmap.lock(approval,args.proposal,job.operations);
+   assert(typeof approvePlan==="function","A human plan approval handler is required.");
+   assert(await approvePlan(clone(locked))===true,"The user has not approved this plan.");
    await backend.lockPlan(locked);
    plan=locked;
    return {ok:true,plan};

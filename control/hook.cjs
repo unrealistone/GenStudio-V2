@@ -14,6 +14,7 @@ const guard = require("./guard.cjs");
 const lessons = require("./lessons.cjs");
 const forms = require("./project-form.cjs");
 const roadmap = require("./roadmap.cjs");
+const consent = require("./approval.cjs");
 
 const root = path.resolve(__dirname, "..");
 const platform = process.argv[2];
@@ -36,14 +37,11 @@ function deny(reason) {
 function allow() { return platform === "antigravity" ? out({ decision: "allow" }) : out({}); }
 function formDisplay(state,file){
   const signature=task.hash(JSON.stringify(state.form));
-  let display=state.formDisplay;
-  if(!display||display.signature!==signature||Date.now()-display.createdAt>15*60*1000||!fs.existsSync(display.filename)){
-    const filename=forms.render(state.form,path.join(task.dir(),"forms"));
-    display={signature,formId:state.form.id,filename,url:forms.displayUrl(state.form),createdAt:Date.now()};
-    state.formDisplay=display;
+  if(state.formDisplay?.signature!==signature){
+    state.formDisplay={signature,formId:state.form.id};
     task.save(file,state);
   }
-  return forms.prompt(state.form,display.filename,display.url);
+  return forms.prompt(state.form);
 }
 function draftWrite(e,draft){
   if(!draft||!guard.WRITES.has(e.tool))return false;
@@ -292,7 +290,24 @@ function main() {
       task.save(file, state);
       return context("UserPromptSubmit", brief);
     }
+    if(r.planApproved){
+      const active=state.active, workspace=active.production?.workspace||active.workspace;
+      const plan=active.roadmap;
+      const {sha256,...body}=plan;
+      if(roadmap.digest(body)!==sha256)throw Error("Onaylanan planın bütünlüğü değişti.");
+      if(workspace){
+        const target=path.join(workspace,"roadmap.lock.json");
+        const tmp=target+"."+process.pid+".tmp";
+        fs.writeFileSync(tmp,JSON.stringify(plan),"utf8");
+        fs.renameSync(tmp,target);
+      }
+      task.save(file,state);
+      return context("UserPromptSubmit","GenStudio: kullanıcı yol haritasının bu sürümünü onayladı. Sadece bu planla üretime başla.");
+    }
     task.save(file, state);
+    if(r.awaitingPlan)return context("UserPromptSubmit","GenStudio: kullanıcı henüz planı onaylamadı. Sorularına cevap ver; üretim başlatma.");
+    if(r.planRevision)return context("UserPromptSubmit",roadmap.prompt(state.active.approval,state.active.production?.workspace||state.active.workspace)+"\nKullanıcı plan düzeltmesi: "+state.active.planFeedback);
+    if(r.discussion)return context("UserPromptSubmit","GenStudio: bu tur yalnız açıklama/inceleme. Açık üretim görevini değiştirme veya ilerletme.");
     if (r.error) return context("UserPromptSubmit",r.error);
     if (r.form) {
       if(r.form.version===2&&!r.form.proposal&&state.formDisplay?.signature!==task.hash(JSON.stringify(r.form))){
@@ -327,7 +342,7 @@ function main() {
     const reason = guard.check({ name: e.tool, input: e.input, root, cwd: e.cwd || root, active: state.active, repoGranted: state.repo === true, userText, seen });
     if (reason) return deny(reason);
     const command=String(e.input?.command??e.input?.CommandLine??e.input?.cmd??"");
-    const lockCommand=/^\s*node\s+(?:"[^"]*roadmap\.cjs"|[^\s"]*roadmap\.cjs)\s+lock\s+(?:"([^"]+)"|'([^']+)'|([^\s;&|]+))\s*$/i.exec(command);
+    const lockCommand=/^\s*node\s+(?:"[^"]*roadmap\.cjs"|[^\s"]*roadmap\.cjs)\s+propose\s+(?:"([^"]+)"|'([^']+)'|([^\s;&|]+))\s*$/i.exec(command);
     if (guard.SHELLS.has(e.tool)&&lockCommand&&state.active?.approval) {
       const filename=path.resolve(e.cwd||root,lockCommand[1]??lockCommand[2]??lockCommand[3]);
       const workspace=state.active.production?.workspace||state.active.workspace;
@@ -340,9 +355,9 @@ function main() {
           catalog=JSON.parse(result.stdout);
         }
         const proposal=JSON.parse(fs.readFileSync(filename,"utf8"));
-        if (state.active.roadmap) {
-          if (!seen.failed.size||!proposal.revisionReason) throw Error("Plan kilitli. Revizyon gerçek işlem hatası ve revizyon gerekçesi gerektirir.");
-          const previous=state.active.roadmap.steps;
+        if (state.active.roadmap||state.active.previousRoadmap) {
+          if (!state.active.planFeedback&&(!seen.failed.size||!proposal.revisionReason)) throw Error("Plan revizyonu kullanıcı isteği veya gerçek işlem hatası ve gerekçe gerektirir.");
+          const previous=(state.active.roadmap||state.active.previousRoadmap).steps;
           if(previous.some(s=>s.outputs.some(o=>workspace&&fs.existsSync(path.join(workspace,o)))&&!proposal.steps.some(t=>JSON.stringify(t)===JSON.stringify(s))))throw Error("Tamamlanmış veya çıktı üretmiş adımlar değiştirilemez.");
         }
         const locked=roadmap.lock(state.active.approval,proposal,catalog);
@@ -351,8 +366,7 @@ function main() {
           const absolute=path.resolve(root,skill);
           if(!seen.skills.has(skillName)&&![...seen.read].some(read=>path.resolve(e.cwd||root,read)===absolute))throw Error("Yol haritasındaki uzmanlık henüz okunmadı: "+skill);
         }
-        if(workspace)fs.writeFileSync(path.join(workspace,"roadmap.lock.json"),JSON.stringify(locked),"utf8");
-        state.active.roadmap=locked;
+        state.active.pendingRoadmap=locked;
         task.save(file,state);
       } catch(error){return deny(error.message);}
     }
@@ -371,6 +385,12 @@ function main() {
       }catch(error){return formPostContext(state,file,"Form önerisi geçersiz. Yalnız öneri dosyasını düzelt: "+error.message);}
     }
     if (!state.active || state.active.closed) return out({});
+    if(state.active.pendingRoadmap){
+      const cmd=String(e.input?.command??e.input?.CommandLine??e.input?.cmd??"");
+      if(e.type==="PostToolUse"&&/\broadmap\.cjs["']?\s+propose\b/i.test(cmd))
+        return formPostContext(state,file,"GenStudio: bu planı kullanıcıya aynen göster ve bu turu bitir. Üretim yok.\n"+consent.renderRoadmap(state.active.pendingRoadmap));
+      return out({});
+    }
     const seenNow = observe(file, state.active.id, e);
     let check = "";
     try { check = selfCheck(file, state.active, e, seenNow); } catch {}
@@ -401,6 +421,7 @@ function main() {
     }
     if (state.active && !raw.agent_id) {
       const active=state.active,p=active.production,ws=p?.workspace;
+      if(active.pendingRoadmap||active.discussion)return out({});
       let undelivered=Boolean(active.approval&&!active.roadmap);
       if(p){
         if(!ws)undelivered=true;

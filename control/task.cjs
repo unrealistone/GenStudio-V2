@@ -4,6 +4,7 @@ const fs = require("node:fs");
 const path = require("node:path");
 const os = require("node:os");
 const crypto = require("node:crypto");
+const consent = require("./approval.cjs");
 
 const hash = s => crypto.createHash("sha256").update(String(s)).digest("hex");
 const dir = () => path.join(os.homedir(), ".genstudio", "sessions");
@@ -44,6 +45,24 @@ function onPrompt(state, text, describe) {
   const c = commands(text);
   if (c.stop) return { state: { ...next, active:null, form:null, repo:false }, started:false, continued:false };
   const forms = require("./project-form.cjs");
+  const request=String(text??"").trim();
+  const newTask=/^\s*(?:yeni\s+(?:iş|görev|proje)|new\s+(?:task|project))(?=\s|:|$)/i.test(request);
+  const maintenanceSwitch=next.active&&!next.active.closed&&next.active.approval?.kind!=="maintenance"&&forms.kindOf(request)==="maintenance";
+  if(newTask||maintenanceSwitch){
+    next.active=null;next.form=null;next.formDisplay=null;next.formDraft=null;next.repo=false;
+  }
+  if(next.active?.pendingRoadmap&&!next.active.closed){
+    const active=next.active;
+    if(consent.confirmed(request)){
+      next.active={...active,roadmap:active.pendingRoadmap,pendingRoadmap:null,discussion:false,stopNudged:false};
+      return {state:next,started:false,planApproved:true,continued:true};
+    }
+    if(consent.revise(request)){
+      next.active={...active,previousRoadmap:active.roadmap??active.previousRoadmap,roadmap:null,pendingRoadmap:null,discussion:false,stopNudged:false,planFeedback:request};
+      return {state:next,started:false,planRevision:true,continued:true};
+    }
+    return {state:next,started:false,awaitingPlan:true,continued:false};
+  }
   let approved;
   try { approved = forms.approve(next.form,text); }
   catch (error) { return { state:next, started:false, error:error.message }; }
@@ -57,8 +76,11 @@ function onPrompt(state, text, describe) {
     return {state:next,started:true,continued:false};
   }
   if (/^\s*\{\s*"projectForm"\s*:/.test(String(text))) return {state:next,started:false,error:"Form bu oturuma ait değil veya daha önce kullanıldı."};
-  if (next.active&&!next.active.closed&&!/^\s*(?:yeni\s+(?:iş|görev|proje)|new\s+(?:task|project))\b/i.test(String(text))) return {state:next,started:false,continued:true};
-  const request=String(text??"").trim();
+  if(next.active&&!next.active.closed){
+    const question=/\?\s*$/.test(request)||/^(?:(?:abi|bilader|lan|cano|olm)\s+)*(?:neden|niye|nasıl|ne|hangi)\s/i.test(request)||review(request);
+    next.active={...next.active,discussion:question?true:/^(?:devam|üretime devam|çalışmaya devam|devam et)[.!]?$/i.test(request)?false:next.active.discussion};
+    return {state:next,started:false,continued:!next.active.discussion,discussion:Boolean(next.active.discussion)};
+  }
   if (!request) return {state:next,started:false};
   if(next.form&&forms.formStatus(request)){
     const revisePresentation=/ayn[ıi]\s+form|şablon|sablon|konuya\s+uygun/i.test(request);

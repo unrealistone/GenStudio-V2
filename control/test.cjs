@@ -101,7 +101,7 @@ for(const platform of ["claude","codex","antigravity"]){
  const posted=call(platform,session,platform==="antigravity"?{hookEventName:"PostToolUse",toolCall:{name:"Write",args:{file_path:draft.path}},result:{exitCode:0}}:{hook_event_name:"PostToolUse",tool_name:"Write",tool_input:{file_path:draft.path},tool_response:{exitCode:0}});
  assert.equal(posted.status,0,posted.stderr);
  assert(state(platform,session).form.fields.some(x=>x.label==="Logo hangi kullanım yüzeyinde okunmalı?"));
- assert(state(platform,session).formDisplay.filename);
+ assert.equal(state(platform,session).formDisplay.formId,sessionForm.id);
  assert(denied(pre("Write",{file_path:"x.md"})));
  assert.equal(prompt(forms.submission(sessionForm,{})).status,0);
  assert(state(platform,session).active.approval);assert(denied(pre("Write",{file_path:"x.md"})));
@@ -129,8 +129,16 @@ for(const step of videoPlan.steps){
 const proposalPath=path.join(workspace,"roadmap-proposal.json");
 fs.writeFileSync(proposalPath,JSON.stringify(videoPlan));
 call("codex",session,{hook_event_name:"PostToolUse",tool_name:"Read",tool_input:{file_path:path.join(root,".agents","skills","genstudio-director","SKILL.md")},tool_response:{exitCode:0}});
-const locked=videoTool('node tools/roadmap.cjs lock "'+proposalPath+'"');
-assert.equal(locked.status,0,locked.stderr);assert(fs.existsSync(path.join(workspace,"roadmap.lock.json")));
+const proposedPlan=videoTool('node tools/roadmap.cjs propose "'+proposalPath+'"');
+assert.equal(proposedPlan.status,0,proposedPlan.stderr);
+assert(state("codex",session).active.pendingRoadmap);
+assert(!fs.existsSync(path.join(workspace,"roadmap.lock.json")));
+assert.equal(videoTool(assembleCommand).status,2);
+assert.equal(videoPrompt("plan ne durumda?").status,0);
+assert(!fs.existsSync(path.join(workspace,"roadmap.lock.json")));
+assert.equal(videoPrompt("Onaylıyorum").status,0);
+assert(fs.existsSync(path.join(workspace,"roadmap.lock.json")));
+assert(!state("codex",session).active.pendingRoadmap);
 const runner=spawnSync("python",["-c",[
  "import sys,json",
  "from pathlib import Path",

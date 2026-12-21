@@ -186,10 +186,10 @@ function recordTarget(root, cwd, p, active) {
 // Returns null (allow) or a reason. `seen` is the hook's own ledger for this task.
 function decide({ name, input = {}, root, cwd, active, repoGranted, userText = "", seen }) {
   const c = cmdOf(input);
-  if (!active || active.closed) {
+  if (!active || active.closed || active.pendingRoadmap || active.discussion) {
     if(READ_ONLY.has(name))return null;
     if(SHELLS.has(name)&&/^\s*(?:cat|head|tail|rg|ls|wc|stat|du|diff|type|Get-Content|Get-ChildItem|Select-String|git\s+(?:status|log|diff|show|rev-parse))\b/i.test(c)&&!/[;&|><`\r\n]|\$\(|\b(?:--no-index|--output|-i)\b/.test(c))return null;
-    return "Onaylı proje formu yok. Proje formunu kullanıcıya sun.";
+    return active?.pendingRoadmap?"Plan kullanıcı onayı bekliyor. Planı göster ve dur.":active?.discussion?"Bu tur yalnız açıklama/inceleme için.":"Onaylı proje formu yok. Proje formunu kullanıcıya sun.";
   }
   const writes = WRITES.has(name) ? writeTargets(name, input) : [];
   const shellTargets = SHELLS.has(name) ? shellWriteTargets(c) : [];
@@ -199,7 +199,7 @@ function decide({ name, input = {}, root, cwd, active, repoGranted, userText = "
   if(active.approval) {
     const planning=!active.roadmap;
     const plannedFile=t=>/[/\\]roadmap-proposal\.json$|^roadmap-proposal\.json$/i.test(String(t));
-    const preparing=/\broadmap\.cjs["']?\s+lock\b/i.test(c);
+    const preparing=/\broadmap\.cjs["']?\s+propose\b/i.test(c);
     if(planning&&(productionStep(name,c)||(writes.length&&!writes.every(plannedFile))||(shellWrite&&!shellTargets.every(plannedFile))||/\b(?:npm\s+(?:install|run)|pip\s+install|git\s+(?:push|commit|clone)|ffmpeg\s+-i|blender\s+-b)\b/i.test(c)))
       return "Üretim öncesinde uzmanlık yol haritasını tamamla ve roadmap-proposal.json üzerinden kilitle.";
     if(planning&&/generate_image|generate_video|imagegen|tts|render/i.test(name)&&!READ_ONLY.has(name))return "Üretim için önce yol haritasını kilitle.";

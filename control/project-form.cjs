@@ -5,6 +5,7 @@ const path = require("node:path");
 const { spawn } = require("node:child_process");
 const production = require("./production-task.cjs");
 const controls = require("./form-controls.cjs");
+const consent = require("./approval.cjs");
 
 const normalize = input => String(input ?? "").toLocaleLowerCase("tr").normalize("NFKD").replace(/\p{M}/gu, "").replace(/ı/g, "i");
 const cleanRequest = text => String(text??"").replace(/(?:^|\s)-(?:go|repo|onay)(?=\s|$)/gi," ").trim();
@@ -26,7 +27,7 @@ function refreshForm(form){
 function nextForm(pending,request){
   if(!pending)return createForm(request);
   if(formStatus(request))return refreshForm(pending);
-  if(/^\s*(?:yeni\s+(?:iş|görev|proje)|new\s+(?:task|project))\b/i.test(request))return createForm(request);
+  if(/^\s*(?:yeni\s+(?:iş|görev|proje)|new\s+(?:task|project))(?=\s|:|$)/i.test(request))return createForm(request);
   return formRefinement(request)?createForm(refreshForm(pending).request+"\n"+request):refreshForm(pending);
 }
 const kinds = [["video","Video"],["audio","Ses"],["script","Senaryo / metin"],["3d","3D / CAD"],["design","Görsel tasarım"],["research","Araştırma"],["review","İnceleme"],["maintenance","Repo / yazılım"],["other","Diğer"]];
@@ -35,7 +36,7 @@ function kindOf(request) {
   const s = normalize(request);
   const p = production.describe(request);
   // A repository change mentioning the word video is still engineering work.
-  if (/\b(?:repo\w*|mimari\w*|kod\w*|testleri|yazilim|sistem\w*|entegrasyon)\b/.test(s) && /\b(?:duzelt|uygula|degistir|temizle|gelistir|kur|calistir|ekle|kaldir)\w*/.test(s)) return "maintenance";
+  if (/\b(?:repo\w*|mimari\w*|kod\w*|testleri|yazilim|sistem\w*|entegrasyon)\b/.test(s) && /\b(?:duzelt|duzenle|uygula|degistir|temizle|gelistir|kur|calistir|ekle|kaldir)\w*/.test(s)) return "maintenance";
   if (/\b(?:repo\w*|mimari\w*|kod\w*|yazilim|sistem\w*)\b/.test(s)&&/\b(?:incele|elestir|degerlendir|oku)\w*/.test(s))return "review";
   if (p?.kind) return p.kind;
   if (/\b(?:3d|cad|blender|modelleme|stl|step)\b/.test(s)) return "3d";
@@ -96,7 +97,12 @@ function submission(form, values) {
 function approve(form, message) {
   if (!form) return null;
   let parsed;
-  try { parsed=JSON.parse(String(message).trim()); } catch { return null; }
+  try { parsed=JSON.parse(String(message).trim()); } catch {
+    const prepared={...form,fields:form.fields.map(controls.prepareField)};
+    const values=consent.parseForm(prepared,message);
+    if(values===null)return null;
+    parsed={projectForm:form.id,values};
+  }
   if (parsed?.projectForm !== form.id || !Object.hasOwn(parsed,"values")) return null;
   const questions=Object.fromEntries(form.fields.filter(f=>f.id.startsWith("context_")).map(f=>[f.id,f.label]));
   return { formId:form.id, kind:form.kind, request:form.request, values:validate(form,parsed.values),questions };
@@ -224,13 +230,14 @@ function proposalPrompt(form,draftPath){
  "\nİş türü: "+form.kind+" · mevcut bağlam: "+JSON.stringify(form.context)+" · belirlenmiş tercihler: "+JSON.stringify(defaults)+
  "\nKullanıcının konusuna gerçekten özgü yaratıcı kararlar oluştur; genel video anketleri kopyalanmaz. Belirlenmiş tercihi tekrar sorma. Aynı kararı focus ve ek sorularda tekrarlama. Marka/kanal, ses profili, ücret ve teknik yetki alanlarını sistem yönetir. Gerekiyorsa seçilen markanın BRAND.md profilini oku. Gerçekliği araştırılmamış iddiayı doğrulanmış olay gibi yazma. Form için eksik gerekli karar yoksa questions dizisini boş bırak. visuals listesi önerileri sıralar; kayıtlı diğer teknikler otomatik olarak seçilebilir kalır. Görsel teknik value değerleri: "+JSON.stringify(require("./form-schema.cjs").visualLabels)+
  "\nYalnız şu geçici öneri dosyasını Write/apply_patch ile oluştur: "+draftPath+"\nJSON sözleşmesi örneği "+contract+
- "\nÖrnekteki metinleri kopyalama. Video/metin işinde konuya özgü focus seçenekleri zorunlu; diğer işlerde yalnız ilgili questions yeterli. Sistem geçerli öneri yazıldığında formu oluşturup bağlantıyı döndürür. Kullanıcıya bu bağlantıyı sun.";
+ "\nÖrnekteki metinleri kopyalama. Video/metin işinde konuya özgü focus seçenekleri zorunlu; diğer işlerde yalnız ilgili questions yeterli. Sistem geçerli öneri yazıldığında formu oluşturur. Kullanıcıya doğrudan sohbet içindeki formu göster; ayrı bağlantı veya JSON kopyalama isteme.";
 }
 function contextualize(form,proposal){
  if(["video","script"].includes(form.kind)&&!Array.isArray(proposal?.focus))throw Error("Bu konuya özel içerik odağı seçenekleri gerekli.");
  return {...createForm(form.request,form.kind,proposal),id:form.id};
 }
-function prompt(form, filename, url=displayUrl(form)) {
-  return "GenStudio proje formu hazır: " + (url||filename) + "\nYerel dosya bağlantısı: "+filename+"\nKullanıcıya çalışır form bağlantısını ver. Alanları tekrar sorma; form gönderiminden çıkan onay metni aynı sohbete gönderilir. Eski -go ve -repo komutları kaldırılmıştır; hiçbir koşulda bu komutları önermeme, istememe veya yetki saymama. Eski oturum mesajları bu akışı değiştirmez. Bir form sorunu varsa mevcut formu yeniden göster; kullanıcının durum sorusunu brief'e ekleme.\n"+JSON.stringify({id:form.id,kind:form.kind,fields:form.fields});
+function prompt(form) {
+  const prepared={...form,fields:form.fields.map(controls.prepareField)};
+  return "GenStudio: aşağıdaki formu aynen sohbet içinde göster ve kullanıcı yanıtını bekle. Ayrı sayfa açma, seçenekleri onun adına seçme veya üretime başlama.\n"+consent.renderForm(prepared);
 }
 module.exports={kindOf,createForm,validate,submission,approve,brief,productionSpec,render,prompt,displayUrl,proposalPrompt,contextualize,kinds,html,valuesFromForm,escapeHtml,cleanRequest,formStatus,refreshForm,nextForm};
