@@ -80,7 +80,7 @@ function payload(form,revision){
  "<script>("+client.toString()+")(document.getElementById("+js(id)+"),"+js(schema)+","+js(revision)+","+controls.readFormValues.toString()+");</script>";
  return {title:"genstudio_project_form_"+form.id.slice(0,12),loading_messages:["Proje formu hazırlanıyor"],widget_code};
 }
-function prompt(){
- return "GenStudio: Claude Desktop sohbetindeki TEK PARÇA interaktif proje widget'ını aç. AskUserQuestion, metin menüsü, tarayıcı ve harici HTML kullanma. Gerekirse ToolSearch ile visualize araçlarını yükle. İlk widget öncesinde "+GUIDE+" aracını kendi güncel araç şemasına uygun interaktif form modülleriyle çağır. Sonra "+TOOL+" aracını "+JSON.stringify({title:"genstudio_project_form",loading_messages:["Proje formu hazırlanıyor"],widget_code:"<p>GenStudio proje formu</p>"})+" girdisiyle çağır. GenStudio hook'u tam widget kodunu ortak şemadan otomatik yerleştirir. Araç çağrısı onay değildir; kullanıcı formu gönderene kadar dur. Araç mevcut değilse bunu açıkça bildir; başka arayüze otomatik geçme.";
+function prompt(form,revision){
+ return "GenStudio: Claude Desktop sohbetindeki TEK PARÇA interaktif proje widget'ını aç. AskUserQuestion, metin menüsü, tarayıcı ve harici HTML kullanma. Gerekirse ToolSearch ile visualize araçlarını yükle. İlk widget öncesinde "+GUIDE+" aracını kendi güncel araç şemasına uygun interaktif form modülleriyle çağır. Sonra "+TOOL+" aracını "+JSON.stringify(payload(form,revision))+" girdisiyle aynen çağır. GenStudio hook'u desteklendiğinde araç girdisini aynı şemadan yeniden doğrular ve oluşturur. Araç çağrısı onay değildir; kullanıcı formu gönderene kadar dur. Araç mevcut değilse bunu açıkça bildir; başka arayüze otomatik geçme.";
 }
 module.exports={TOOL,GUIDE,payload,prompt,client};

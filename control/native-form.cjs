@@ -6,7 +6,7 @@ const controls=require("./form-controls.cjs");
 const consent=require("./approval.cjs");
 const {createHash}=require("node:crypto");
 const hash=v=>createHash("sha256").update(JSON.stringify(v)).digest("hex");
-const HOSTS={claude:{tool:"AskUserQuestion",max:4,multi:true},codex:{tool:"request_user_input",max:3,multi:false},antigravity:{tool:"ask_question",max:3,multi:true}};
+const HOSTS={codex:{tool:"request_user_input",max:3,multi:false},antigravity:{tool:"ask_question",max:3,multi:true}};
 const defaults=form=>Object.fromEntries(form.fields.map(f=>[f.id,f.initial]));
 const prepared=form=>form.fields.map(controls.prepareField);
 const visible=(form,values)=>prepared(form).filter(f=>!f.when||f.when.values.includes(values[f.when.field]));
@@ -84,8 +84,7 @@ function makePage(platform,form,ui){
  const id="gs_"+hash([form.id,ui.revision,ui.screen,ui.field??"",ui.offset,ui.values]).slice(0,18);
  const options=choices.map(({label,description})=>({label,description}));
  let q;
- if(platform==="claude")q={question,header,options,multiSelect:multi};
- else if(platform==="codex")q={id,header,question,options};
+ if(platform==="codex")q={id,header,question,options};
  else q={question,options:options.map(o=>o.label),is_multi_select:multi};
  return {id,tool:host.tool,input:{questions:[q]},choices,question,screen:ui.screen,multi};
 }
@@ -99,7 +98,6 @@ function matches(platform,page,input){
  if(!page||!input||!Array.isArray(input.questions)||input.questions.length!==1||Object.hasOwn(input,"answers"))return false;
  const actual=input.questions[0],expected=page.input.questions[0];
  if(actual.question!==expected.question||!Array.isArray(actual.options)||actual.options.length!==expected.options.length)return false;
- if(platform==="claude"&&(actual.header!==expected.header||Boolean(actual.multiSelect)!==expected.multiSelect))return false;
  if(platform==="codex"&&(actual.id!==expected.id||actual.header!==expected.header))return false;
  if(platform==="antigravity"&&Boolean(actual.is_multi_select)!==expected.is_multi_select)return false;
  return expected.options.every((o,i)=>typeof o==="string"?actual.options[i]===o:actual.options[i]?.label===o.label&&actual.options[i]?.description===o.description);
@@ -108,25 +106,10 @@ function decode(platform,page,response){
  // Only structured host result maps. Never accept arbitrary prose, a model
  // echo, input.answers, empty success, or a merely present tool result.
  let r=response;
- if(typeof r==="string"){
-  try{r=JSON.parse(r);}catch{
-   // Claude's documented/user-observed result wording is also emitted by
-   // some versions. Accept exact complete question/answer pair only.
-   if(platform!=="claude")return null;
-   const prefix="User has answered your questions: "+JSON.stringify(page.question)+"=";
-   if(!r.startsWith(prefix))return null;
-   const rest=r.slice(prefix.length);
-   // The string answer is quoted; require the complete suffix to be the
-   // known host boilerplate or empty. No substring approval.
-   const m=/^("(?:\\.|[^"\\])*")(?:\.\s*(?:You can now continue with the user's answers in mind\.)?)?$/.exec(rest);
-   if(!m)return null;
-   try{return [JSON.parse(m[1])];}catch{return null;}
-  }
- }
+ if(typeof r==="string")try{r=JSON.parse(r);}catch{return null;}
  if(!r||typeof r!=="object"||r.error||r.isError||r.cancelled||r.interrupted||r.success===false)return null;
  let answer;
- if(platform==="claude")answer=r.answers?.[page.question];
- else if(platform==="codex")answer=r.answers?.[page.id]?.answers;
+ if(platform==="codex")answer=r.answers?.[page.id]?.answers;
  else answer=r.answers?.[page.question]; // only a keyed, exact response; unknown formats fail closed
  if(typeof answer==="string"&&answer.trim())return [answer];
  if(Array.isArray(answer)&&answer.length&&answer.every(x=>typeof x==="string"&&x.trim()))return answer;
@@ -138,7 +121,7 @@ function apply(form,ui,page,answers,validate){
  if(!page||page.id!==makePage(Object.keys(HOSTS).find(k=>HOSTS[k].tool===page.tool),form,ui)?.id)return {ui,error:"Eski form ekranı; seçim uygulanmadı."};
  if(!answers?.length)return {ui:next,error:"Gerçek kullanıcı yanıtı alınamadı."};
  let tokens=answers;
- // Claude multi-select answers join labels by commas. Labels generated above
+ // Some native multi-select answers join labels by commas. Labels generated above
  // contain no comma, so only split an exact list of known menu labels.
  if(answers.length===1&&page.multi&&!page.choices.some(o=>o.label===answers[0])){
   const parts=answers[0].split(",").map(s=>s.trim());

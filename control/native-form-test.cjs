@@ -8,7 +8,7 @@ const form={id:"f1",title:"SAHİ Teknoloji",fields:[
  {id:"voiceName",label:"Ses profili",type:"select",initial:"Daro",when:{field:"voice",values:["gemini"]},options:[{label:"Daro",value:"Daro"},{label:"Charon",value:"Charon"}]},
  {id:"budget",label:"Bütçe",type:"range",min:0,max:10,initial:0,section:"advanced"}]};
 const validate=(f,v,final)=>{if(!Number.isFinite(v.budget)||v.budget<0)throw Error("budget");return final?JSON.stringify({projectForm:f.id,values:v}):v;};
-for(const platform of ["claude","codex","antigravity"]){
+for(const platform of ["codex","antigravity"]){
  let ui=nf.start(form),p=nf.makePage(platform,form,ui);
  assert(nf.matches(platform,p,p.input));
  assert(!nf.matches(platform,p,{...p.input,answers:{}}));
@@ -40,11 +40,11 @@ for(const platform of ["claude","codex","antigravity"]){
  const newForm={...form,id:"f2"};assert.equal(nf.current(newForm,ui).formId,"f2");
 }
 assert.equal(nf.makePage("unsupported",form,nf.start(form)),null);
-assert(!nf.decode("claude",nf.makePage("claude",form,nf.start(form)),"User has answered your questions: ."));
-const oldPage=nf.makePage("claude",form,nf.start(form));
+assert.equal(nf.makePage("claude",form,nf.start(form)),null);
+const oldPage=nf.makePage("codex",form,nf.start(form));
 assert(!nf.apply(form,{...nf.start(form),revision:1},oldPage,["Onayla"],validate).approved);
 assert(nf.summary(form,{...nf.start(form).values,topic:"Edited subject"}).includes("Edited subject"));
 const durationForm={id:"duration-test",request:"video",fields:[{id:"topic",label:"Konu",type:"text",initial:"video"},{id:"duration",label:"Süre",type:"range",initial:15,auto:true}]};
 const durationUI={...nf.start(durationForm),screen:"field",field:"duration",values:{topic:"video",duration:null}};
-assert(nf.makePage("claude",durationForm,durationUI).question.includes("Ajana bırak"));
+assert(nf.makePage("codex",durationForm,durationUI).question.includes("Ajana bırak"));
 console.log("PASS: native form state, edits, host limits, conditional fields, no empty/fake approval");

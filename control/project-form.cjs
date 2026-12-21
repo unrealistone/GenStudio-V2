@@ -237,7 +237,7 @@ function contextualize(form,proposal){
  return {...createForm(form.request,form.kind,proposal),id:form.id};
 }
 function prompt(form,platform,interaction) {
-  if(platform==="claude")return require("./widget-form.cjs").prompt();
+  if(platform==="claude")return require("./widget-form.cjs").prompt(form,require("./task.cjs").hash(JSON.stringify(form)));
   return require("./native-form.cjs").prompt(platform,form,interaction);
 }
 module.exports={kindOf,createForm,validate,validateSelection,submission,approve,brief,productionSpec,render,prompt,displayUrl,proposalPrompt,contextualize,kinds,html,renderFields,valuesFromForm,escapeHtml,cleanRequest,formStatus,refreshForm,nextForm};
