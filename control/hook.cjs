@@ -33,13 +33,21 @@ function deny(reason) {
 }
 function allow() { return platform === "antigravity" ? out({ decision: "allow" }) : out({}); }
 
+// The app may put its own context blocks (e.g. the worktree note on a new session's first
+// message) before what the user typed. Those blocks are dropped; the rest is the user's turn.
+const userPrompt = prompt => typeof prompt === "string"
+  ? prompt.replace(/^(?:\s*<system-reminder>[\s\S]*?<\/system-reminder>)+\s*/i, "")
+  : prompt;
+
 // Host notices that arrive as UserPromptSubmit are not user turns.
 function hostNotice(r) {
   if (platform !== "claude" || typeof r.prompt !== "string") return false;
   if (typeof r.source === "string" && !["user", "sdk"].includes(r.source.toLowerCase())) return true;
+  const own = userPrompt(r.prompt);
+  if (!own.trim()) return true;
   if (r.isMeta === true || r.is_meta === true) return true;
-  return /^<(?:task-notification|agent-message|cross-session-message|system-reminder|system-note|relay|wake)(?=[\s>])[^>]*>/i.test(r.prompt.trimStart())
-    || /^Another Claude session sent a message:/i.test(r.prompt.trimStart());
+  return /^<(?:task-notification|agent-message|cross-session-message|system-reminder|system-note|relay|wake)(?=[\s>])[^>]*>/i.test(own.trimStart())
+    || /^Another Claude session sent a message:/i.test(own.trimStart());
 }
 
 function normalize(r) {
@@ -227,6 +235,7 @@ function main() {
 
   if (e.type === "UserPromptSubmit") {
     if (hostNotice(raw)) return out({});
+    if (platform === "claude") e.prompt = userPrompt(e.prompt);
     if (e.promptId && state.lastPromptId === e.promptId) return out({});
     if (e.promptId) state.lastPromptId = e.promptId;
     if (platform === "antigravity" && !state.active) {
@@ -236,6 +245,9 @@ function main() {
     const r = task.onPrompt(state, e.prompt, text => require("./production-task.cjs").describe(text));
     state = r.state;
     if (r.started) {
+      // The grant is stored before the slow preparation: a timeout or error below
+      // costs the brief, never the user's -go.
+      task.save(file, state);
       const job = prepareJob(state.active);
       const brainRoot = resolveBrain();
       const brief = require("./brief.cjs").build({ root, active: job.active, jobPrompt: job.jobPrompt, brainRoot, repo: state.repo });
