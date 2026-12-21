@@ -216,7 +216,7 @@ function explicitShellViolation(command, scopes, policy, shellName, cwd, environ
     repoWrite:p=>strictRepoWrites&&!!targets?.inRepo(p)&&!targets.paths(p,undefined,false).every(x=>repoEntryIgnored?.(x)===true),
     repoEntry:(p,operation)=>{
       if(!targets?.inRepo(p))return null;
-      if(strictRepoWrites&&!targets.paths(p,undefined,false).every(x=>repoEntryIgnored?.(x)===true))return {kind:"repo-entry",message:"Repo yazımı için -repo gerekir: "+p};
+      if(strictRepoWrites&&!targets.paths(p,undefined,false).every(x=>repoEntryIgnored?.(x)===true))return {kind:"repo-entry",message:"Repo yazımı için onaylı repo düzenleme kapsamı gerekir: "+p};
       if(typeof repoEntryExists!=="function")return null;
       if(targets.protected(p)||targets.persistent(p))return {kind:"protected-repo-entry",message:"bu çağrı yapılmadı. Korunan veya kalıcı repo hedefi açık izin olmadan değiştirilemez: "+p};
       if(operation==="add"&&normalRepoAddition(p,targets))return null;

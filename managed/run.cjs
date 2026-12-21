@@ -7,7 +7,8 @@ const {createBackend}=require("./backend.cjs");
 const {runCodex}=require("./codex.cjs");
 const {runDecisionSession}=require("./decision-session.cjs");
 const {createNativeSession}=require("./native-sessions.cjs");
-const contract=require("../control/request-contract.cjs");
+const forms=require("../control/project-form.cjs");
+const roadmap=require("../control/roadmap.cjs");
 const production=require("../control/production-task.cjs");
 const ROOT=path.resolve(__dirname,"..");
 function parse(argv){
@@ -24,9 +25,9 @@ function parse(argv){
 }
 async function runTask(opts,previous=[],existingSource=null){
  const brief=opts.brief;
- if(!contract.markers(brief).includes("-go")||contract.controlOnly(brief))throw Error("A real user task ending in -go is required");
+ if(!opts.approval)throw Error("Onaylı proje formu gerekiyor.");
  if(opts.kind&&!["script","audio","video","research","review"].includes(opts.kind))throw Error("Invalid deliverable");
- const scope=production.reviewOnly(brief)?{kind:"review"}:production.describe(brief)??{};
+ const scope={...(forms.productionSpec(opts.approval)??{}),kind:opts.approval.kind,approvedForm:opts.approval};
  if(opts.kind&&scope.kind&&scope.kind!==opts.kind)throw Error("Conflicting deliverable");
  const sourcePath=opts.source&&path.resolve(opts.source);
  const source=sourcePath
@@ -37,11 +38,11 @@ async function runTask(opts,previous=[],existingSource=null){
  const backend=createBackend();
  const cwd=fs.mkdtempSync(path.join(os.tmpdir(),"genstudio-isolated-"));
  try{
-  const task=createTask({brief,authorized:true,scope:{...scope,...(opts.kind?{kind:opts.kind}:{})},source,backend});
+  const task=createTask({brief,approval:opts.approval,scope:{...scope,...(opts.kind?{kind:opts.kind}:{})},source,backend});
   const rules=fs.readFileSync(path.join(ROOT,"RULES.md"),"utf8");
   const creative=fs.readFileSync(path.join(ROOT,"control","CREATIVE-WORK.md"),"utf8");
   const recipe=creative.slice(creative.indexOf("## Mevcut yürütücü"),creative.indexOf("## Test ve kapsam"));
-  const instructions=rules+"\n"+recipe+
+  const instructions=rules+"\n"+recipe+roadmap.prompt(opts.approval,null)+"\nManaged tool erişiminde JSON dosyası yerine gs_plan ile yol haritasını kilitle. Bu adımı gs_begin sonrasında ve üretim öncesinde çağır."+
    "\nWhen the user asks only to critique the supplied text or previous output, select kind review, use the real supplied text or gs_begin.reviewSource and deliver the critique through gs_review_result. Do not rewrite the reviewed text or start production."+
    "\nYou are a specialist in the managed runtime. The host already owns the actual user grant. Start with gs_begin using the requested deliverable. Use visual for scene manifests and scenes. For each creative phase, use the source path and an exact body quote of at least 12 characters from each matching SKILL.md section in the matching gs_begin.context phase (exclude headings and YAML; bind each through from_basis). For news, bind every spoken sentence verbatim as a claim backed by two observed quotes before composition. Use the context path as basis.source and its literal quote as basis.quote. Bind the actual opening text through basis.value and from_basis. Pass the recipe object above as gs_compose.decision and the actual variable segment contents as gs_compose.fills. In a fiction or other non-news script, omit script/material.md unless the actual sources include it. Tool results contain actionable errors: change the failed proposal or use another listed operation; preserve successful work. Use gs_research for discovery and source reading, gs_material to bind exact observed quotes before writing news, and gs_research_result for research-only products. Use gs_prepare_part for specialist tool context, gs_compose for scene HTML or scene manifest and real selected render operation, gs_operate for registered technical operations, then finish actual video. For new motion scenes prefer the available givemotion render feature, bind its SKILL.md only when used, author self-contained HTML with gm.timeline and /assets/ media in gs_compose. GenStudio retains research, narration, captions and mix. The HTML renderer uses only project scene/assets and vetted local libraries. For an imported clip, gs_begin.inputs lists its project path. Use render with feature clip, then compose a scenes/manifest.json text artifact whose entire JSON value is an ordered array of {\"file\":\"scenes/example.mp4\"} objects pointing to rendered clips. Use the manifest as the source of assemble, then use the assembled MP4 as the source of finish. A narration-only task preserves the selected source and calls gs_operate with voice/style. Do not ask for duplicate consent or add any API, tool, review stage or credit purchase. The user receives the actual output from the host. A text response on its own cannot deliver it.";
   const agent=opts.agent??"codex";
@@ -51,21 +52,22 @@ async function runTask(opts,previous=[],existingSource=null){
 }
 async function main(){
  const opts=parse(process.argv.slice(2));
- if(opts.brief){const result=await runTask(opts);console.log(JSON.stringify(result,null,2));if(!result.ok)process.exitCode=1;return;}
- const conversation=createConversation(contract);
+ const conversation=createConversation();
  const readline=require("node:readline");
  const rl=readline.createInterface({input:process.stdin,output:process.stdout,terminal:process.stdin.isTTY});
- console.log("GenStudio | Mevcut ajan: "+(opts.agent??"codex")+" | İş isteğini normal şekilde yaz. -go ile başlat.");
+ console.log("GenStudio | Mevcut ajan: "+(opts.agent??"codex")+" | İş isteğini normal şekilde yaz.");
+ const showForm=turn=>{if(turn.form)console.log(forms.prompt(turn.form,forms.render(turn.form,path.join(os.tmpdir(),"GenStudioForms"))));else if(turn.error)console.log(turn.error);};
+ if(opts.brief)showForm(conversation.accept(opts.brief));
  if(process.stdin.isTTY)rl.setPrompt("> "),rl.prompt();
  for await(const line of rl){
   if(line.trim()==="/exit")break;
-  const turn=conversation.accept(line);
+  let turn;try{turn=conversation.accept(line);}catch(error){console.log(error.message);continue;}
   if(turn?.ready){
    try{
-    const result=await runTask({...opts,brief:turn.brief},turn.previous,turn.source);
+    const result=await runTask({...opts,brief:turn.brief,approval:turn.approval},turn.previous,turn.source);
     conversation.complete(turn.brief,result);console.log(JSON.stringify(result,null,2));
    }catch(e){console.error(String(e.message).slice(0,1000));}
-  }else if(turn)console.log("Görev yetkisi bekleniyor (-go).");
+  }else if(turn)showForm(turn);
   if(process.stdin.isTTY)rl.prompt();
  }
  rl.close();

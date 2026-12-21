@@ -273,6 +273,11 @@ def execute(project, request):
         fail("Üretim sırasında seçilen yöntem ayrı bir istekle değiştirilemez.")
     chosen = packet["selected"]
     artifact = chosen.get("artifact")
+    from roadmap_guard import allowed
+    allowed(p, j, "creative:" + packet["phase"], output=artifact["path"] if artifact else None)
+    if "operator" in chosen:
+        op = chosen["operator"]
+        allowed(p, j, op["request"]["operation"], op["selected"], op["request"].get("output"))
     fills = request.get("fills", {})
     if not isinstance(fills, dict):
         fail("Üretilecek parça içerikleri geçersiz.")

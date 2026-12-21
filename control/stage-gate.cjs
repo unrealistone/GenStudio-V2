@@ -6,7 +6,7 @@
 // delivery), not after.
 //
 // Rules covered mechanically:
-//   3 scope        -> plan.json: scope + go_basis
+//   3 scope        -> plan.json: scope + approval basis (legacy projects retain go_basis)
 //   4 method       -> plan.json: tools[] with part/tool/why/alternatives
 //   5 cost/limit   -> (cost gates removed)
 //   6 research     -> claims.json: every claim has >=2 independent source hosts
@@ -104,7 +104,8 @@ function planProblems(root, learningOptions={}) {
   if (!plan) return ["plan.json yok"];
   const p = [];
   if (typeof plan.scope !== "string" || plan.scope.trim().length < 20) p.push("scope (kullanıcının istediği işin tek cümlelik kapsamı)");
-  if (typeof plan.go_basis !== "string" || !plan.go_basis.trim()) p.push("go_basis (görevi yetkilendiren kullanıcı isteği/-go)");
+  const basis=plan.approval_basis??plan.go_basis;
+  if (typeof basis !== "string" || !basis.trim()) p.push("Görevi yetkilendiren istek veya form kimliği");
   const tools = Array.isArray(plan.tools) ? plan.tools : [];
   if (!tools.length) p.push("tools[] (iş parçası başına seçilen repo aracı/skill)");
   tools.forEach((t, i) => {

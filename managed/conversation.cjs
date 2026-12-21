@@ -1,15 +1,17 @@
 "use strict";
-// Prior products are reference material, never authorization for a new charge.
-function createConversation(contract){
- let pending=[],history=[],lastScript=null;
+const forms=require("../control/project-form.cjs");
+function createConversation(){
+ let pending=null,history=[],lastScript=null;
  return {
   accept(text){
    if(typeof text!=="string"||!text.trim())return null;
-   const prompt=text.trim(),go=contract.markers(prompt).includes("-go");
-   if(!go){pending.push(prompt);return {ready:false};}
-   if(contract.controlOnly(prompt)&&!pending.length)return {ready:false};
-   const brief=[...pending,prompt].join("\n");pending=[];
-   return {ready:true,brief,previous:history.slice(-6),source:lastScript&&{text:lastScript.text}};
+   const prompt=text.trim();
+   if(/^(?:iptal|dur|cancel|stop)$/i.test(prompt)){pending=null;return {ready:false,cancelled:true};}
+   const approval=forms.approve(pending,prompt);
+   if(approval){pending=null;return {ready:true,approval,brief:forms.brief(approval),previous:history.slice(-6),source:lastScript&&{text:lastScript.text}};}
+   if(/^\s*\{\s*"projectForm"/.test(prompt))return {ready:false,error:"Form geçersiz veya kullanılmış."};
+   pending=forms.nextForm(pending,prompt);
+   return {ready:false,form:pending};
   },
   complete(brief,result){
    if(!result?.ok)return;

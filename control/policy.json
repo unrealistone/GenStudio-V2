@@ -259,8 +259,8 @@
       ]
     },
     "5": {
-      "method": "cost_gates_removed",
-      "limit": "No cost approval, evidence or budget gate is enforced.",
+      "method": "approved_form_and_roadmap_budget",
+      "limit": "Approved provider list and planned cost ceiling apply; actual billing requires provider-side cost evidence.",
       "tests": [
         "native_image_cost_evidence",
         "antigravity_metered_image"

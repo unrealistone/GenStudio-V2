@@ -74,13 +74,23 @@ function videoNeeds(active) {
     for (const m of text.matchAll(pattern)) value = !m[2] && !/^(siz|suz)$/.test(m[1]);
     return !!value;
   };
-  return {
+  const inferred = {
     music: !silent && wants("muzik", editorial),
     sfx: !silent && wants("ses efekt|sfx", editorial),
     captions: wants("altyazi|subtitle", short || p.news),
     motion: wants("motion|animasyon", short || p.news || p.genre === "motion-showreel"),
     footage: wants("gercek (?:goruntu|video|klip|gorsel)", p.realMedia || editorial || p.genre === "documentary-history")
   };
+  const v=active.approval?.values;
+  if(!v)return inferred;
+  if(v.music==="yes"||v.music==="no")inferred.music=v.music==="yes";
+  if(v.sfx==="yes"||v.sfx==="no")inferred.sfx=v.sfx==="yes";
+  if(v.voice==="none")inferred.captions=v.deliverables?.includes("Altyazı dosyası")??false;
+  if(v.visuals?.length){
+    inferred.motion=v.visuals.some(x=>["Motion design","Veri görselleştirme","Taktik animasyonları","3D animasyon"].includes(x));
+    inferred.footage=v.visuals.some(x=>["Gerçek fotoğraflar","Gerçek video görüntüleri"].includes(x));
+  }
+  return inferred;
 }
 // The executor runs tools internally, so there may be no shell event with the tool name.
 // Only consider outputs from this job which still exist and match the recorded bytes.

@@ -1,7 +1,7 @@
 "use strict";
 // Provider-neutral host. Models propose decisions; the host owns the user
 // grant, task record, actual tools, source bytes and delivery.
-const contract=require("../control/request-contract.cjs");
+const roadmap=require("../control/roadmap.cjs");
 const clone=x=>JSON.parse(JSON.stringify(x));
 const object=x=>x!==null&&typeof x==="object"&&!Array.isArray(x);
 const assert=(x,m)=>{if(!x)throw Error(m)};
@@ -26,13 +26,15 @@ const tools=[
  fn("gs_prepare_part","Get the actual selected compatible tool and its task-specific expertise before the creative or technical decision.",{request:jsonObject},["request"]),
  fn("gs_research_result","Return the requested research result with citations to sources actually read.",{text:{type:"string"},urls:{type:"array",items:{type:"string"}}},["text","urls"]),
  fn("gs_review_result","Return a critique of the text supplied in the user request or the previous verified script. Available only for review tasks.",{text:{type:"string"}},["text"]),
+ fn("gs_plan","Lock the professional specialist roadmap for the approved project form before producing any artifact.",{proposal:jsonObject},["proposal"]),
  fn("gs_status","Read the actual current production status.",{},[])
 ];
-function createTask({brief,authorized,scope,source,backend}){
- assert(str(brief)&&typeof authorized==="boolean","Real user request required");
+function createTask({brief,approval,scope,source,backend}){
+ assert(str(brief),"Real user request required");
  const original=String(brief);
- const authorizedRequest=authorized&&contract.markers(original).includes("-go")&&!contract.controlOnly(original);
+ const authorizedRequest=!!(approval?.formId&&approval?.values);
  let job=null,finished=null,busy=false,beginAttempted=false;
+ let plan=null;
  let revision=0,lastProblem=null;
  const seen=new Map();
  const effects=new Map();
@@ -57,7 +59,7 @@ function createTask({brief,authorized,scope,source,backend}){
    checkProposal(args);
    if(args.kind==="audio")assert(source,"The exact existing narration source must be selected by the host, not invented by the model");
    beginAttempted=true;
-   job=await backend.begin(original,clone(args),scope,source);
+   job=await backend.begin(original,clone(args),{...scope,approvedForm:approval},source);
    assert(job?.kind===args.kind,"Invalid prepared task");
    for(const phase of Object.keys(job.context??{}))contextPhases.add(phase);
    return clone(job);
@@ -71,6 +73,13 @@ function createTask({brief,authorized,scope,source,backend}){
    return result;
   }
   if(name==="gs_status"){assert(exact(args,[]),"Invalid status request");return backend.status();}
+  if(name==="gs_plan"){
+   assert(!plan,"Roadmap already locked");
+   const locked=roadmap.lock(approval,args.proposal,job.operations);
+   await backend.lockPlan(locked);
+   plan=locked;
+   return {ok:true,plan};
+  }
   if(name==="gs_research"){
    assert(["script","video","research"].includes(job.kind),"Research is outside this task");
    const valid=args.operation==="read"?exact(args,["operation","url"])&&str(args.url):
@@ -79,6 +88,7 @@ function createTask({brief,authorized,scope,source,backend}){
    return backend.research(clone(args));
   }
   if(name==="gs_material"){
+   assert(plan,"Lock the specialist roadmap before producing material.");
    assert(job.kind==="script"||job.kind==="video","No factual composition in this task");
    assert(exact(args,["claims","material"])&&Array.isArray(args.claims)&&str(args.material),"Invalid factual material");
    return backend.material(clone(args));
@@ -89,17 +99,20 @@ function createTask({brief,authorized,scope,source,backend}){
    return backend.preparePart(clone(args.request));
   }
   if(name==="gs_research_result"){
+   assert(plan,"Lock the specialist roadmap before delivery.");
    assert(job.kind==="research","Only a research task returns research as its product");
    assert(exact(args,["text","urls"])&&str(args.text)&&Array.isArray(args.urls),"Invalid research result");
    const result=await backend.researchResult(clone(args));if(result.ok)finished={kind:"research"};return result;
   }
   if(name==="gs_review_result"){
+   assert(plan,"Lock the specialist roadmap before delivery.");
    assert(job.kind==="review"&&exact(args,["text"])&&str(args.text),"Only a review task returns a critique");
    const result=await backend.reviewResult(args.text);
    if(result.ok)finished={kind:"review"};
    return result;
   }
   if(name==="gs_compose"){
+   assert(plan,"Lock the specialist roadmap before production.");
    assert(exact(args,["decision","fills"])&&object(args.decision)&&object(args.fills),"Invalid decision");
    const d=clone(args.decision);
    assert(d.operation==="creative"&&str(d.id)&&contextPhases.has(d.phase),"Use actual specialist context first");
@@ -116,6 +129,7 @@ function createTask({brief,authorized,scope,source,backend}){
    return result;
   }
   if(name==="gs_operate"){
+   assert(plan,"Lock the specialist roadmap before production.");
    assert(exact(args,["request"])&&object(args.request),"Invalid operation");
    const r=clone(args.request);
    assert(r.operation!=="creative","Use the creative decision tool");

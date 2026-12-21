@@ -1,5 +1,5 @@
 "use strict";
-// The -go brief: what the system itself found for this task, given to the agent once at the start so the
+// Task brief: what the system itself found for this task, given to the agent once at the start so the
 // work is done right from the first step (no end-of-task inspection, no hunting). Kept small on purpose:
 // it is paid for in tokens on every following turn.
 const fs = require("node:fs");
@@ -82,10 +82,10 @@ function checklist(root, active) {
 
 function build({ root, active, jobPrompt, brainRoot, repo }) {
   const out = [];
-  out.push("# GenStudio görevi (-go)");
+  out.push("# GenStudio görevi (onaylı proje formu)");
   out.push("İş: " + one(active.text, 300));
   out.push("Çalışma biçimi: İşi şimdi baştan sona yap. Kullanıcıya soru, onay veya ara durum sorma. Bir yol çalışmazsa aşağıdaki diğer adayla veya başka bir yöntemle devam et; bağımsız parçaları bekletme. Her parçada o parçanın skill'ini en baştan uygula (sonradan düzeltme turu yok). Teslim gerçek çıktıdır. Yanıtların kısa ve sade olsun.");
-  out.push("Sistem şunları işlem anında zorlar: bir skill'e ait aracı (ve metin/altyazı çıktısını) o skill'in SKILL.md'sini okumadan çalıştıramazsın; az önce başarısız olan çağrıyı aynen tekrarlayamazsın; haber metni claims.json'daki kaynaklar gerçekten açılmadan üretilmez; kural/denetim dosyaları -repo olmadan, sistem kayıtları hiç değişmez. Bir skill adımının ölçülebilir kontrolü geçmezse sonraki aşama kapanır; düzeltip aynı adımı yeniden çalıştır.");
+  out.push("Sistem işlem anında skill bağlamını, gerçek kaynakları, onaylı kapsamı, planı ve üretim kontrollerini uygular. Sistem kayıtlarını değiştirme. Başarısız çağrıyı aynı koşullarda tekrarlama; etkilenen çıktıyı düzelt.");
   if (active.production?.kind === "video") {
     const needs = require("./checks.cjs").videoNeeds(active);
     if (needs.motion) out.push('Yeni motion sahnesinde catalog üzerinden GiveMotion, FT-Motion, HyperFrames, ReelForge GPU ve diğer uygun motorları karşılaştır. Seçtiğin motorun visual bağlamı ve creative render operatorünü kullan. Gerçek klipleri koru. Sesi ve altyazıyı GenStudio bir kez bağlar.');
@@ -101,8 +101,9 @@ function build({ root, active, jobPrompt, brainRoot, repo }) {
 
   const seen = new Set();
   const lines = [];
-  const catalog = scan({root, cwd: root});
-  for (const [part, query] of repo && !active.production ? [] : partsFor(active)) {
+  const parts = active.approval || repo && !active.production ? [] : partsFor(active);
+  const catalog = parts.length ? scan({root, cwd: root}) : null;
+  for (const [part, query] of parts) {
     const list = candidates(root, query, 6, catalog).filter(c => !seen.has(c.path)).slice(0, todo.length ? 2 : 3);
     list.forEach(c => seen.add(c.path));
     if (list.length) lines.push("- " + part + ": " + list.map(c => c.path + " (" + one(c.description, todo.length ? 40 : 70) + ")").join("; "));

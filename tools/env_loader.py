@@ -41,7 +41,7 @@ def _load_lines(lines, restricted=False):
             continue
         k, v = s.split("=", 1)
         k, v = k.strip(), v.strip().strip('"').strip("'")
-        if restricted and not (k in {"GEMINI_API_KEY", "GOOGLE_API_KEY", "GEMINI_VOICE_ID", "PEXELS_API_KEY", "PIXABAY_API_KEY"} or k.startswith(("GENSTUDIO_GEMINI_", "CLOUDFLARE_"))):
+        if restricted and not (k in {"GEMINI_API_KEY", "GEMINI_FREE_API_KEY", "GOOGLE_API_KEY", "GEMINI_VOICE_ID", "PEXELS_API_KEY", "PIXABAY_API_KEY"} or k.startswith(("GENSTUDIO_GEMINI_", "CLOUDFLARE_"))):
             continue
         if re.fullmatch(r"[A-Za-z_][A-Za-z0-9_]*", k) and v and not os.environ.get(k):
             os.environ[k] = v

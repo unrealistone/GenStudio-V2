@@ -177,6 +177,7 @@ function createBackend(){
      operations:[],research:!review,...(review?{reviewSource:source?.text??null}:{})};
    }
    const profile=intent.profile(brief);
+   const approved=scope?.approvedForm, values=approved?.values;
    const spec={
     schema:1,id:crypto.randomUUID(),kind:proposal.kind,creative_protocol:proposal.kind!=="audio",managed_host:true,
     durationSeconds:explicit?.durationSeconds??scope?.durationSeconds??proposal.durationSeconds??null,
@@ -190,8 +191,24 @@ function createBackend(){
     gemini:proposal.kind==="audio"||proposal.kind==="video"&&(explicit?.gemini===true||proposal.provider==="gemini-api"||proposal.provider==="gemini"||proposal.clone===true),
     realMedia:explicit?.realMedia===true,requiresPhoto:explicit?.requiresPhoto===true,requiresFootage:explicit?.requiresFootage===true,
     drive:explicit?.drive===true||scope?.drive===true,noOtherProjects:true,
-    brief
+    brief,
+    ...(approved?{projectForm:approved.formId,approvedForm:approved,budget:values.budget,paid:values.paid}:{}),
    };
+   if(values){
+    if(Object.hasOwn(values,"aspect"))spec.aspect=values.aspect==="auto"?proposal.aspect??null:values.aspect;
+    if(Object.hasOwn(values,"duration"))spec.durationSeconds=values.duration??proposal.durationSeconds??null;
+    if(values.brand&&values.brand!=="auto")spec.brand=scope.brand??null;
+    if(values.channel)spec.channel=scope.channel??null;
+    if(values.voice==="none"){spec.voice=false;spec.gemini=false;spec.clone=false;}
+    if(values.voice==="gemini"){spec.voice=true;spec.gemini=true;}
+    if(values.voice==="own"){spec.voice=true;spec.gemini=false;spec.clone=false;}
+    if(values.voice==="clone"){spec.voice=true;spec.gemini=true;spec.clone=true;}
+    if(Object.hasOwn(scope,"voiceName"))spec.voiceName=scope.voiceName;
+    if(scope.voiceProfile)spec.voiceProfile=scope.voiceProfile;
+    if(scope.requiresPhoto)spec.requiresPhoto=true;
+    if(scope.requiresFootage)spec.requiresFootage=true;
+    if(scope.realMedia)spec.realMedia=true;
+   }
    check(proposal.kind!=="audio"||!proposal.provider||proposal.provider==="gemini-api"||proposal.provider==="gemini","Only the existing Gemini voice adapter is registered in this managed slice");
    if(spec.brand)check(/^[a-z0-9_-]+$/.test(spec.brand)&&fs.existsSync(path.join(ROOT,"brands",spec.brand,"BRAND.md")),"Unknown brand");
    if(proposal.kind==="audio"){
@@ -216,6 +233,21 @@ function createBackend(){
    return {kind:spec.kind,context:contexts,operations,brain:prepared.brain,inputs:clip?[clip]:[],
     narration:requestedSource,
     research:spec.kind!=="audio",limits:{canvasFastEncoder:false,cloudBridgeNeedsExistingSDK:true}};
+  },
+  async lockPlan(plan){
+   if(!project)return;
+   assertJob();
+   check(plan.approval.formId===jobRecord.projectForm,"Roadmap scope mismatch");
+   writeJson(path.join(project,"roadmap.lock.json"),plan);
+   // Documentary planning outputs are the actual accepted direction decisions.
+   for(const step of plan.steps.filter(s=>s.operations.length===1&&s.operations[0]==="plan")){
+    for(const rel of step.outputs){
+     const file=inside(project,rel,false);
+     check(!fs.existsSync(file)&&/\.(?:md|json|txt)$/.test(file),"Invalid direction output");
+     fs.mkdirSync(path.dirname(file),{recursive:true});
+     fs.writeFileSync(file,JSON.stringify({goal:step.goal,method:step.method,decisions:step.decisions,reason:step.reason},null,2),"utf8");
+    }
+   }
   },
   async context(phase){
    if(["research","review"].includes(active?.production?.kind)){

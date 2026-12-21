@@ -1,7 +1,5 @@
 "use strict";
-// Session task state. A task exists only after the user's own -go (or a bare "go" that approves
-// what was just discussed). Follow-up messages continue the same task; DUR/iptal ends it.
-// Quoted text, code blocks and quoted lines never carry a command.
+// Session state is owned by the user-prompt hook. A submitted form grants one task.
 const fs = require("node:fs");
 const path = require("node:path");
 const os = require("node:os");
@@ -26,17 +24,12 @@ function ownText(text) {
     .replace(/^\s*>.*$/gm, " ")
     .replace(/"[^"\n]*"|“[^”\n]*”/g, " ");
 }
-const flag = (s, name) => new RegExp("(?:^|\\s)-" + name + "(?=$|\\s|[.,!?;:])", "i").test(s);
 function commands(text) {
   const s = ownText(text);
   return {
-    go: flag(s, "go") || /^\s*go\s*[.!]?\s*$/i.test(s),
-    repo: flag(s, "repo"),
-    learn: flag(s, "learn"),
     stop: /^\s*(?:dur|iptal|stop|cancel)\s*[.!]?\s*$/i.test(s),
   };
 }
-const body = text => String(text ?? "").replace(/(?:^|\s)-(?:go|repo|learn|uzun)(?=$|\s|[.,!?;:])/gi, " ").replace(/\s+/g, " ").trim();
 
 // Critique-only requests ("metni oku, eleştir") must not turn into edits or production (madde 3).
 function review(text) {
@@ -49,36 +42,36 @@ function review(text) {
 function onPrompt(state, text, describe) {
   const next = { ...state };
   const c = commands(text);
-  if (c.repo) next.repo = true;
-  if (c.stop) return { state: { ...next, active: null, suspended: null, pending: [] }, started: false, continued: false };
-  if (!c.go) {
-    // The -go work turn ended (agent stopped): a message without -go is conversation only (madde 1).
-    if (next.active?.closed) {
-      next.pending = [...(next.pending ?? []), body(text)].filter(Boolean).slice(-3);
-      return { state: next, started: false, continued: false };
-    }
-    if (next.active) return { state: next, started: false, continued: true };
-    next.pending = [...(next.pending ?? []), body(text)].filter(Boolean).slice(-3);
-    return { state: next, started: false, continued: false };
+  if (c.stop) return { state: { ...next, active:null, form:null, repo:false }, started:false, continued:false };
+  const forms = require("./project-form.cjs");
+  let approved;
+  try { approved = forms.approve(next.form,text); }
+  catch (error) { return { state:next, started:false, error:error.message }; }
+  if (approved) {
+    const v=approved.values, request=forms.brief(approved);
+    const spec=forms.productionSpec(approved,describe);
+    next.active={id:crypto.randomUUID(),text:request,approval:approved,started:Date.now(),production:spec,
+      review:approved.kind==="review",brainWrite:/\b(?:ai brain|brain|wiki|obsidian)\b[^.!?\n]{0,60}\b(?:kaydet|ekle|yaz|güncelle|guncelle|not al)/i.test(v.topic)};
+    next.repo=approved.kind==="maintenance";
+    next.form=null;
+    return {state:next,started:true,continued:false};
   }
-  let request = body(text);
-  if ((!request || /^go[.!]?$/i.test(request)) && next.pending?.length) request = next.pending.join("\n");
-  const spec = request ? describe(request) : null;
-  const critique = !spec && review(request);
-  const prior = next.active?.review ? next.suspended : next.active;
-  const resume = /^(?:devam|düzelt|go)$|(?:düzelt|değiştir|samimi yap|tekrar dene|kaldığımız yerden|devam et)/i.test(request);
-  if (prior && !spec && !critique && (resume || (!prior.closed && !next.active?.review))) {
-    next.active = prior;
-    next.suspended = null;
-    next.active = { ...next.active, closed: false, refinements: [...(next.active.refinements ?? []), request].slice(-10), learn: next.active.learn || c.learn };
-    return { state: { ...next, pending: [] }, started: false, continued: true };
+  if (/^\s*\{\s*"projectForm"\s*:/.test(String(text))) return {state:next,started:false,error:"Form bu oturuma ait değil veya daha önce kullanıldı."};
+  if (next.active&&!next.active.closed&&!/^\s*(?:yeni\s+(?:iş|görev|proje)|new\s+(?:task|project))\b/i.test(String(text))) return {state:next,started:false,continued:true};
+  const request=String(text??"").trim();
+  if (!request) return {state:next,started:false};
+  if(next.form&&forms.formStatus(request)){
+    const revisePresentation=/ayn[ıi]\s+form|şablon|sablon|konuya\s+uygun/i.test(request);
+    next.form=forms.refreshForm(revisePresentation?{...next.form,proposal:null}:next.form);
+    if(revisePresentation)next.formDisplay=null;
+    return {state:next,started:false,form:next.form};
   }
-  if (!request) return { state: next, started: false, continued: false };
-  next.suspended = critique && prior?.production ? prior : null;
-  next.active = { id: crypto.randomUUID(), text: request, learn: c.learn, started: Date.now(), production: spec ?? null,
-    review: !spec && review(request), brainWrite: /\b(?:ai brain|brain|wiki|obsidian)\b[^.!?\n]{0,60}\b(?:kaydet|ekle|yaz|güncelle|guncelle|not al)/i.test(request) };
-  next.pending = [];
-  return { state: next, started: true, continued: false };
+  // A plain conversational question can be answered without an approval record.
+  if ((/\?\s*$/.test(request)&&forms.kindOf(request)==="other")||/^(?:oku|bak|şunu oku|bunu oku|attığımı oku)(?:\s+la)?[.!]?$/i.test(request)) return {state:next,started:false};
+  next.form=forms.nextForm(next.form,request);
+  next.active=null;
+  next.repo=false;
+  return {state:next,started:false,form:next.form};
 }
 
 // What the hook itself saw during the task (skills read, pages fetched, failed calls, refusals).

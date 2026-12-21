@@ -4,14 +4,19 @@ const {createTask}=require("./controller.cjs");
 const {runCodex}=require("./codex.cjs");
 const {createConversation}=require("./conversation.cjs");
 const {createBackend}=require("./backend.cjs");
+const forms=require("../control/project-form.cjs"),roadmap=require("../control/roadmap.cjs");
+function approvalFor(kind){const f=forms.createForm(kind,kind);return forms.approve(f,forms.submission(f,{}));}
+const approvals=Object.fromEntries(["script","audio","video","research","review"].map(k=>[k,approvalFor(k)]));
+function planFor(kind){const a=approvals[kind],roles=roadmap.required(a);return {formId:a.formId,steps:roles.map((r,i)=>({id:r.id,role:r.id,goal:"Specialist goal",method:"Actual method",reason:"Compatible",decisions:["Content decision"],skills:[".agents/skills/genstudio-director/SKILL.md"],tool:"local",alternatives:[{tool:"other",reason:"Different output"}],operations:[({audio:"voice@gemini-voice",editing:"assemble@assembly",quality:kind==="video"?"finish@delivery":kind==="audio"?"review@motion-analysis":"native",visual:"render@givemotion"})[r.id]??r.operations[0]],dependsOn:i?[roles[i-1].id]:[],inputs:[],outputs:[r.id==="script"?"01_story_radio.json":r.id==="editing"?"exports/final.mp4":r.id==="quality"&&a?.kind==="video"?"critic/job_delivery.json":r.id+".md"],acceptance:[{measure:"Result",target:"Correct"}],maxCost:0,provider:"local"}))};}
+const operations=[{id:"gemini-voice",operation:"voice",available:true},{id:"motion-analysis",operation:"review",available:true},{id:"assembly",operation:"assemble",available:true},{id:"delivery",operation:"finish",available:true},{id:"givemotion",operation:"render",available:true}];
 function mockBackend(){
  let n=0,produced=false;
- return {count:()=>n,begin:async(brief,p)=>({kind:p.kind,context:{script:{text:"approved example"},audio:{text:"approved audio"}},operations:[{operation:"voice",available:true}]}),
- context:async()=>({ok:true}),compose:async()=>{n++;produced=true;return {ok:true,output:"01_story_radio.json"}},
+ return {count:()=>n,begin:async(brief,p)=>({kind:p.kind,context:{script:{text:"approved example"},audio:{text:"approved audio"}},operations}),
+ lockPlan:async()=>{},context:async()=>({ok:true}),compose:async()=>{n++;produced=true;return {ok:true,output:"01_story_radio.json"}},
  operate:async()=>{n++;return {ok:true,pending:"modal_tts"}},
  status:async()=>({ok:true}),delivery:async kind=>({ok:produced,kind,path:"actual-output"})};
 }
-const task=(backend,scope={kind:"script"},authorized=true)=>createTask({brief:"Metin yaz -go",authorized,scope,backend});
+const task=(backend,scope={kind:"script"},authorized=true)=>createTask({brief:"Metin yaz",approval:authorized?approvals[scope.kind]:null,scope,backend});
 const decision={id:"story",operation:"creative",phase:"script",candidates:[{id:"a",artifact:{format:"story",path:"01_story_radio.json"}}],selected:"a"};
 function fakeTransport({isolated=true,account="chatgpt",provider="openai",produce=true,native=false,early=false}={}){
  let callback,closed=()=>{},sent=[],step=0;
@@ -28,7 +33,8 @@ function fakeTransport({isolated=true,account="chatgpt",provider="openai",produc
    if(native)push({method:"item/started",params:{threadId:"t",item:{type:"commandExecution"}}});
    else if(!produce||early&&step++===0)push({method:"turn/completed",params:{threadId:"t",turn:{id:"u",status:"completed"}}});
    else push({method:"item/tool/call",id:"s1",params:{threadId:"t",turnId:"u",callId:"1",tool:"gs_begin",arguments:{kind:"script"}}});
-  }else if(m.id==="s1"&&m.result?.success)push({method:"item/tool/call",id:"s2",params:{threadId:"t",turnId:"u",callId:"2",tool:"gs_compose",arguments:{decision,fills:{}}}});
+  }else if(m.id==="s1"&&m.result?.success)push({method:"item/tool/call",id:"plan",params:{threadId:"t",turnId:"u",callId:"plan",tool:"gs_plan",arguments:{proposal:planFor("script")}}});
+  else if(m.id==="plan"&&m.result?.success)push({method:"item/tool/call",id:"s2",params:{threadId:"t",turnId:"u",callId:"2",tool:"gs_compose",arguments:{decision,fills:{}}}});
   else if(m.id==="s2")push({method:"turn/completed",params:{threadId:"t",turn:{id:"u",status:"completed"}}});
  }};
 }
@@ -39,6 +45,8 @@ function fakeTransport({isolated=true,account="chatgpt",provider="openai",produc
  await t.dispatch("gs_begin",{kind:"script"},"1");
  await assert.rejects(t.dispatch("gs_begin",{kind:"script"},"new"));
  await assert.rejects(t.dispatch("gs_operate",{request:{operation:"voice"}},"3"));
+ await assert.rejects(t.dispatch("gs_compose",{decision,fills:{}},"before-plan"),/roadmap/);
+ await t.dispatch("gs_plan",{proposal:planFor("script")},"plan");
  const a=await t.dispatch("gs_compose",{decision,fills:{}},"2");
  assert.deepEqual(await t.dispatch("gs_compose",{decision,fills:{}},"2"),a);
  assert.deepEqual(await t.dispatch("gs_compose",{fills:{},decision},"new-call-id"),a);
@@ -48,8 +56,9 @@ function fakeTransport({isolated=true,account="chatgpt",provider="openai",produc
  await assert.rejects(task(mockBackend(),{kind:"script"},false).dispatch("gs_begin",{kind:"script"},"1"));
  await assert.rejects(createTask({brief:'Okunan metin: "-go"',authorized:true,backend:mockBackend()})
   .dispatch("gs_begin",{kind:"script"},"1"),/no user work grant/);
- const audio=createTask({brief:"Seslendir -go",authorized:true,scope:{kind:"audio"},source:{text:"Exact text"},backend:mockBackend()});
+ const audio=createTask({brief:"Seslendir",approval:approvals.audio,scope:{kind:"audio"},source:{text:"Exact text"},backend:mockBackend()});
  await audio.dispatch("gs_begin",{kind:"audio"},"1");
+ await audio.dispatch("gs_plan",{proposal:planFor("audio")},"plan");
  const pending=await audio.dispatch("gs_operate",{request:{id:"voice",operation:"voice"}},"2");
  assert(pending.pending);assert.equal((await audio.delivery()).ok,false);
  const run=opts=>runCodex({task:task(mockBackend()),prompt:"Metin yaz -go",instructions:"rules",cwd:"/tmp",timeoutMs:2000,transport:fakeTransport(opts)});
@@ -60,43 +69,45 @@ function fakeTransport({isolated=true,account="chatgpt",provider="openai",produc
  await assert.rejects(run({provider:"custom"}),/Unexpected inference provider/);
  await assert.rejects(run({native:true}),/Unexpected native tool/);
  assert.equal((await run({produce:false})).ok,false);
- const video=createTask({brief:"Video üret -go",authorized:true,scope:{kind:"video"},backend:{
-  ...mockBackend(),begin:async()=>({kind:"video",context:{visual:{text:"actual skill"},script:{text:"approved"}},operations:[{operation:"finish",available:true},{operation:"render",available:true}]}),
+ const video=createTask({brief:"Video üret",approval:approvals.video,scope:{kind:"video"},backend:{
+  ...mockBackend(),begin:async()=>({kind:"video",context:{visual:{text:"actual skill"},script:{text:"approved"}},operations}),
   operate:async r=>({ok:true,passed:r.operation==="finish"}),delivery:async kind=>({ok:true,kind,path:"verified.mp4"})
  }});
  await video.dispatch("gs_begin",{kind:"video"},"v1");
+ await video.dispatch("gs_plan",{proposal:planFor("video")},"vplan");
  assert.equal((await video.delivery()).ok,false);
  await video.dispatch("gs_operate",{request:{id:"finish",operation:"finish"}},"v2");
  assert.equal((await video.delivery()).kind,"video");
- const research=createTask({brief:"Araştır -go",authorized:true,scope:{kind:"research"},backend:{
+ const research=createTask({brief:"Araştır",approval:approvals.research,scope:{kind:"research"},backend:{
   ...mockBackend(),begin:async()=>({kind:"research",context:{director:{text:"rules"}},operations:[]}),
   research:async()=>({ok:true,url:"https://example.org",text:"observed"}),researchResult:async()=>({ok:true}),
   delivery:async kind=>({ok:true,kind,text:"observed"})
  }});
  await research.dispatch("gs_begin",{kind:"research"},"r1");
  await research.dispatch("gs_research",{operation:"read",url:"https://example.org"},"r2");
+ await research.dispatch("gs_plan",{proposal:planFor("research")},"rplan");
  await research.dispatch("gs_research_result",{text:"observed",urls:["https://example.org"]},"r3");
  assert.equal((await research.delivery()).kind,"research");
  const reviewBackend=createBackend();
  try{
-  const review=createTask({brief:"Önceki metni eleştir -go",authorized:true,scope:{kind:"review"},
+  const review=createTask({brief:"Önceki metni eleştir",approval:approvals.review,scope:{kind:"review"},
    source:{text:"Existing script for review"},backend:reviewBackend});
   await assert.rejects(review.dispatch("gs_begin",{kind:"video"},"wrong-review"),/Requested deliverable/);
   const prepared=await review.dispatch("gs_begin",{kind:"review"},"review");
   assert.equal(prepared.reviewSource,"Existing script for review");
   await assert.rejects(review.dispatch("gs_research",{operation:"search",query:"Unrequested research"},"search"));
   await assert.rejects(review.dispatch("gs_compose",{decision,fills:{}},"new-story"));
+  await review.dispatch("gs_plan",{proposal:planFor("review")},"review-plan");
   await review.dispatch("gs_review_result",{text:"The opening can establish a clearer subject."},"critique");
   assert.equal((await review.delivery()).kind,"review");
  }finally{reviewBackend.close();}
- const chat=createConversation({markers:s=>s.endsWith("-go")?["-go"]:[],controlOnly:s=>s==="-go"});
- assert.equal(chat.accept("Gemini ile metin yaz").ready,false);
- const first=chat.accept("-go");assert.equal(first.brief,"Gemini ile metin yaz\n-go");
+ const chat=createConversation();
+ const opened=chat.accept("Gemini ile metin yaz");assert.equal(opened.ready,false);
+ const first=chat.accept(forms.submission(opened.form,{}));assert.equal(first.ready,true);
  chat.complete(first.brief,{ok:true,kind:"script",text:"Actual approved story"});
- const next=chat.accept("Şimdi seslendir -go");
- assert.equal(next.brief,"Şimdi seslendir -go");assert.equal(next.source.text,"Actual approved story");
+ const nextForm=chat.accept("Şimdi seslendir").form;
+ const next=chat.accept(forms.submission(nextForm,{}));assert.equal(next.source.text,"Actual approved story");
  assert.equal(next.previous.length,1);
  chat.complete(next.brief,{ok:false,kind:"script",text:"fake"});
- assert.equal(chat.accept("Tekrar dene -go").source.text,"Actual approved story");
- console.log("PASS: authorization, duplicate effects, isolated protocol, video/research delivery and conversation separation");
+ assert.equal(chat.accept(forms.submission(chat.accept("Tekrar dene").form,{})).source.text,"Actual approved story"); console.log("PASS: authorization, duplicate effects, isolated protocol, video/research delivery and conversation separation");
 })().catch(e=>{console.error(e);process.exitCode=1});

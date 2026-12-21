@@ -407,7 +407,8 @@ def prepare(spec):
     # Only actual fixed steps are prefilled. The director selects the visual
     # engine after the story, and can add relevant tools to the existing plan.
     tools = [{"part": "task preparation", "stage": "research", "tool": "production_run.py", "why": "Aynı yetkiyle proje ve mevcut bağlamı hazırlayan yerleşik iş akışı", "alternatives_considered": ["Elle yeni proje ve tekrar bağlam okuma"]}]
-    write_json(project / "plan.json", {"scope": spec["brief"], "go_basis": spec["brief"], "needs_claims": bool(spec.get("news")), "max_subagents": 2,
+    basis = {"approval_basis": spec["projectForm"]} if spec.get("projectForm") else {"go_basis": spec["brief"]}
+    write_json(project / "plan.json", {"scope": spec["brief"], **basis, "needs_claims": bool(spec.get("news")), "max_subagents": 2,
                                        "paid_calls": [], "tools": tools, "learning_context": context})
     return {"ok": True, "workspace": str(project), "preflight": preflight, "transportMode": transport["mode"], "missingContext": missing, "phaseContexts": phase_contexts, "brain": brain, "workflow": 2, "creativeProtocol": bool(spec.get("creative_protocol"))}
 
@@ -633,7 +634,13 @@ def voice(project, style="", music=None, source=None, retake=False):
         text = read_json(p / "01_story_radio.json")["radio_cut_text"].strip()
     load_genstudio_env()
     model = os.environ.get("GENSTUDIO_GEMINI_MODEL", MODEL)
-    voice_id = j.get("voiceName") or configured_voice(j)
+    # An explicitly selected ready-made voice uses the configured prebuilt
+    # default, even if the brand also has a persistent clone.
+    voice_id = j.get("voiceName")
+    if not voice_id and j.get("voiceProfile") == "prebuilt":
+        voice_id = os.environ.get("GENSTUDIO_GEMINI_PREBUILT_VOICE") or "Charon"
+    if not voice_id:
+        voice_id = configured_voice(j)
     if j.get("clone") and not j.get("voiceName") and (not voice_id or not voice_id.startswith(("voice_", "voicekey_"))):
         raise JobError("Kullanıcının klon ses kimliği yapılandırılmamış. Hazır sesle değiştirilmedi.")
     if not voice_id:
@@ -664,6 +671,31 @@ def voice(project, style="", music=None, source=None, retake=False):
     text_key = hashlib.sha256(json.dumps([spoken, model, voice_id], ensure_ascii=False).encode()).hexdigest()
     have = raw.is_file() and previous.get("sha256") == sha(raw)
     reuse = have and not retake and (previous.get("key") == key or previous.get("text_key") == text_key)
+    if not reuse:
+        approved = j.get("approvedForm")
+        values = approved.get("values", {}) if approved else {}
+        free_only = bool(approved) and (values.get("budget", 0) == 0 or "gemini" not in values.get("paid", []))
+        if approved:
+            from roadmap_guard import allowed
+            step = allowed(p, j, "voice", "gemini-voice", "audio/master_48k.wav")
+            free_only = free_only or step["maxCost"] == 0
+        if free_only:
+            # A separately configured free-tier credential is deliberate. Never
+            # fall through to the existing billed key or cloud TTS.
+            free_key = os.environ.get("GEMINI_FREE_API_KEY")
+            if not free_key:
+                raise JobError("Bu form ek ücretli Gemini çağrısına izin vermiyor; mevcut ücretsiz anahtar veya kullanıcı kaydı gerekli.")
+            prior_key = os.environ.get("GEMINI_API_KEY")
+            os.environ["GEMINI_API_KEY"] = free_key
+            try:
+                synth_gemini(spoken, str(raw), voice_id, style, model, project=p)
+            finally:
+                if prior_key is None:
+                    os.environ.pop("GEMINI_API_KEY", None)
+                else:
+                    os.environ["GEMINI_API_KEY"] = prior_key
+            write_json(cache, {"key": key, "text_key": text_key, "sha256": sha(raw), "model": model, "custom_voice": voice_id.startswith(("voice_", "voicekey_"))})
+            reuse = True
     if not reuse:
         existing_bridge = (p / "audio" / "bridge_tts_request.json").is_file()
         client = modal_voice_client()

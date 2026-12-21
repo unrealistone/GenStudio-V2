@@ -1,0 +1,54 @@
+<!doctype html>
+<html lang="tr">
+<meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>GenStudio · Proje formu</title>
+<style>
+:root{color-scheme:dark;--bg:#101113;--panel:#191b1f;--border:#31343b;--fg:#f0f0f0;--accent:#bddd9a;--muted:#a7abb3}
+*{box-sizing:border-box}body{margin:0;background:var(--bg);color:var(--fg);font:15px/1.5 system-ui,sans-serif}
+main{max-width:850px;margin:0 auto;padding:40px 24px 80px}header{display:flex;justify-content:space-between;align-items:center;border-bottom:1px solid var(--border);padding-bottom:20px;margin-bottom:24px}
+h1{margin:0;font-size:25px;letter-spacing:-.04em}header span{color:var(--muted)}.field{background:var(--panel);padding:20px;border:1px solid var(--border);border-radius:12px;margin-bottom:12px}
+.label{display:block;font-weight:650;margin-bottom:12px}input,textarea,select{font:inherit;color:var(--fg);background:#111216;border:1px solid var(--border);border-radius:8px;padding:11px;width:100%}textarea{min-height:80px;resize:vertical}input[type=range]{padding:0;accent-color:var(--accent);width:100%}input[type=checkbox]{width:auto;accent-color:var(--accent)}
+.options{display:flex;flex-wrap:wrap;gap:8px}.options label{display:flex;align-items:center;gap:7px;border:1px solid var(--border);padding:8px 12px;border-radius:7px;cursor:pointer}.options label:has(:checked){border-color:var(--accent);background:#263023;color:var(--accent)}
+.option-group{margin:12px 0 7px;font-size:12px;color:var(--muted);font-weight:600}
+.range-value{color:var(--accent);font-variant-numeric:tabular-nums;margin-left:8px}.auto{display:flex;gap:8px;align-items:center;color:var(--muted);margin:10px 0}
+footer{position:sticky;bottom:0;background:var(--bg);padding:16px 0;border-top:1px solid var(--border)}button{background:var(--accent);color:#142017;border:0;border-radius:8px;font:inherit;font-weight:700;padding:12px 24px;cursor:pointer}#result{display:none;margin-top:12px}#status{color:var(--muted);margin:8px 0}button:focus-visible,input:focus-visible,textarea:focus-visible,select:focus-visible{outline:2px solid var(--accent)}
+.topic{font-size:18px;font-weight:650;margin:0 0 14px;line-height:1.6}.group{border:1px solid var(--border);border-radius:10px;margin:12px 0;background:var(--panel);padding:0 12px}.group summary{cursor:pointer;padding:12px 8px;font-weight:650}.group summary span{display:block;margin:4px 0 0 20px;color:var(--muted);font-weight:400}.group .field{background:var(--bg)}.group-title{font-size:15px;margin:20px 0 10px}.help{font-size:13px;color:var(--muted);margin:8px 0 0}.field{padding:15px;margin-bottom:9px}.label{margin-bottom:8px}.options label{padding:7px 11px}
+form:not(:has(select[name="brand"] option[value="sahi"]:checked)) [data-field="customChannel"]{display:none}
+form:not(:has(select[name="voice"] option[value="gemini"]:checked)) [data-field="customVoice"]{display:none}
+</style>
+<main>
+<header><h1>GenStudio</h1><span id="kind">Yeni proje / __FORM_KIND__</span></header>
+<form id="project" method="post" action="__FORM_ACTION__">
+__FORM_FIELDS__
+<footer><button id="submit" type="submit">Formu onayla</button><p id="status" role="status">Seçimlerini tamamlayıp formu onayla.</p><textarea id="result" readonly aria-label="Onay metni"></textarea></footer>
+</form>
+</main>
+<script id="data" type="application/json">__FORM_DATA__</script>
+<script>
+const schema=JSON.parse(document.getElementById("data").textContent);
+const project=document.getElementById("project");
+for(const f of schema.fields.filter(f=>f.type==="range")){
+  const range=document.getElementById(f.id),amount=document.getElementById(f.id+"-value"),auto=project.elements.namedItem(f.id+"__auto");
+  const display=()=>{range.disabled=Boolean(auto?.checked);amount.textContent=range.disabled?"Otomatik":f.id==="budget"?"$"+Number(range.value).toFixed(2):Number(range.value)>=60?Math.floor(range.value/60)+" dk "+(range.value%60)+" sn":range.value+" sn";};
+  range.addEventListener("input",display);auto?.addEventListener("change",display);display();
+}
+project.addEventListener("submit",async event=>{
+  // Normal HTML submission handles script-restricted viewers. A normal browser
+  // computes the same approval directly, even if the local listener expired.
+  event.preventDefault();
+  const data=new FormData(project),values={};
+  for(const f of schema.fields){
+    if(f.type==="multi")values[f.id]=data.getAll(f.id);
+    else if(f.type==="range")values[f.id]=f.auto&&data.has(f.id+"__auto")?null:Number(data.get(f.id));
+    else values[f.id]=String(data.get(f.id)??"");
+  }
+  const status=document.getElementById("status"),result=document.getElementById("result");
+  if(!values.topic.trim()||(schema.version===1&&((values.budget===0&&values.paid.length)||(values.budget>0&&!values.paid.length)||(values.paid.includes("other")&&!values.references.trim())))||(schema.freeOnly&&values.budget>0)){
+    status.textContent="Konu, bütçe ve ücretli araç izinlerini kontrol et.";return;
+  }
+  result.value=JSON.stringify({projectForm:schema.id,values});result.style.display="block";
+  try{await navigator.clipboard.writeText(result.value);status.textContent="Onay kopyalandı. Sohbete yapıştırıp gönder.";}
+  catch{result.focus();result.select();status.textContent="Onay metnini seçip kopyala ve sohbete gönder.";}
+});
+</script>
+</html>

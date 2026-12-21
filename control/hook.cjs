@@ -1,7 +1,7 @@
 "use strict";
 // GenStudio hook: one entry for Claude Code, Codex, Kimi and Antigravity.
-//   UserPromptSubmit -> task start/continue; at -go the system prepares the job and gives the brief (control/brief.cjs)
-//   PreToolUse       -> control/guard.cjs (pre-go, rule/control files without -repo, irreversible damage); nothing else
+//   UserPromptSubmit -> dynamic form, approval, then specialist pre-production
+//   PreToolUse       -> scope protection, roadmap lock, existing skill gates
 //   PostToolUse(Failure) -> automatic lessons (control/lessons.cjs)
 //   Stop             -> closes the turn without publishing repository changes
 // The hook never asks the user and never makes the agent redo finished work.
@@ -12,6 +12,8 @@ const { spawnSync } = require("node:child_process");
 const task = require("./task.cjs");
 const guard = require("./guard.cjs");
 const lessons = require("./lessons.cjs");
+const forms = require("./project-form.cjs");
+const roadmap = require("./roadmap.cjs");
 
 const root = path.resolve(__dirname, "..");
 const platform = process.argv[2];
@@ -32,11 +34,40 @@ function deny(reason) {
   process.exitCode = 2;
 }
 function allow() { return platform === "antigravity" ? out({ decision: "allow" }) : out({}); }
+function formDisplay(state,file){
+  const signature=task.hash(JSON.stringify(state.form));
+  let display=state.formDisplay;
+  if(!display||display.signature!==signature||Date.now()-display.createdAt>15*60*1000||!fs.existsSync(display.filename)){
+    const filename=forms.render(state.form,path.join(task.dir(),"forms"));
+    display={signature,formId:state.form.id,filename,url:forms.displayUrl(state.form),createdAt:Date.now()};
+    state.formDisplay=display;
+    task.save(file,state);
+  }
+  return forms.prompt(state.form,display.filename,display.url);
+}
+function draftWrite(e,draft){
+  if(!draft||!guard.WRITES.has(e.tool))return false;
+  const input=e.input??{};
+  let targets=[];
+  if(e.tool==="apply_patch"){
+    const patch=String(input.patch??input.input??input.content??"");
+    if(/^\*\*\* (?:Move to|Delete File):/m.test(patch))return false;
+    targets=[...patch.matchAll(/^\*\*\* (?:Add|Update) File: (.+)$/gm)].map(m=>m[1].trim());
+  }else targets=[input.file_path,input.path,input.Path,input.TargetFile,input.AbsolutePath].filter(Boolean);
+  return targets.length>0&&targets.every(target=>path.resolve(e.cwd||root,target)===draft.path)&&new Set(targets.map(target=>path.resolve(e.cwd||root,target))).size===1;
+}
+function formPostContext(state,file,message){
+  if(platform==="antigravity"){
+    task.save(file,{...state,pendingCheck:message});
+    return out({});
+  }
+  return context("PostToolUse",message);
+}
 
 // The app may put its own context blocks (e.g. the worktree note on a new session's first
 // message) before what the user typed. Those blocks are dropped; the rest is the user's turn.
 const userPrompt = prompt => typeof prompt === "string"
-  ? prompt.replace(/^(?:\s*<system-reminder>[\s\S]*?<\/system-reminder>)+\s*/i, "")
+  ? prompt.replace(/^(?:\s*<system-reminder>[\s\S]*?<\/system-reminder>)+\s*/i, "").replace(/^\s*<pasted_content\b[^>]*>\s*(\{\s*"projectForm"[\s\S]*\})\s*<\/pasted_content\b[^>]*>\s*$/, "$1")
   : prompt;
 
 // Host notices that arrive as UserPromptSubmit are not user turns.
@@ -79,7 +110,14 @@ function resolveBrain() {
 
 // Video/audio/script jobs get their workspace and job.json from the existing executor (production_run.py prepare).
 function prepareJob(active) {
-  if (!active.production) return { active, jobPrompt: "" };
+  if (!active.production) {
+    const kind=active.approval?.kind;
+    if(!kind||kind==="maintenance")return {active,jobPrompt:"Çalışma alanı: "+root};
+    const parent=process.env.GENSTUDIO_JOB_HOME?path.join(process.env.GENSTUDIO_JOB_HOME,"Projects"):kind==="review"?path.join(root,".genstudio","review-plans"):path.join(root,"projects");
+    const workspace=path.join(parent,new Date().toISOString().slice(0,10)+"_"+kind+"_"+active.id.slice(0,12));
+    fs.mkdirSync(workspace,{recursive:true});
+    return {active:{...active,workspace},jobPrompt:"Çalışma alanı: "+workspace};
+  }
   let production = require("./production-task.cjs");
   let shim = { request: { text: active.text }, turnMode: "work", production: active.production };
   try { shim = production.prepare(shim, root, os.homedir()); } catch {}
@@ -245,20 +283,28 @@ function main() {
     const r = task.onPrompt(state, e.prompt, text => require("./production-task.cjs").describe(text));
     state = r.state;
     if (r.started) {
-      // The grant is stored before the slow preparation: a timeout or error below
-      // costs the brief, never the user's -go.
       task.save(file, state);
       const job = prepareJob(state.active);
       const brainRoot = resolveBrain();
-      const brief = require("./brief.cjs").build({ root, active: job.active, jobPrompt: job.jobPrompt, brainRoot, repo: state.repo });
+      const brief = require("./brief.cjs").build({ root, active: job.active, jobPrompt: job.jobPrompt, brainRoot, repo: state.repo })+
+        roadmap.prompt(state.active.approval,job.active.production?.workspace||job.active.workspace);
       state.active = { ...job.active, brainRoot, brief };
       task.save(file, state);
       return context("UserPromptSubmit", brief);
     }
     task.save(file, state);
-    if (r.continued) return context("UserPromptSubmit", "GenStudio: görev sürüyor — " + String(state.active.text).slice(0, 120) + ". Bu mesaj onun devamıysa işi sürdür; yeni bir işse yalnız konuş ve -go bekle.");
-    if (state.active?.closed) return context("UserPromptSubmit", (state.active.undelivered ? "GenStudio: son video teslim denetiminden (finish) geçmedi; bunu kullanıcıya teslim edilmiş gibi anlatma. " : "") + "GenStudio: önceki çalışma turu kapandı. Bu mesajda -go yok: yalnız konuş, araç çalıştırma. Düzeltme veya yeni iş için kullanıcı -go demeli.");
-    return context("UserPromptSubmit", "GenStudio: bu mesajda -go yok. Yalnız konuş ve işi netleştir; araç çalıştırma.");
+    if (r.error) return context("UserPromptSubmit",r.error);
+    if (r.form) {
+      if(r.form.version===2&&!r.form.proposal&&state.formDisplay?.signature!==task.hash(JSON.stringify(r.form))){
+        const folder=path.join(root,".genstudio","form-drafts");fs.mkdirSync(folder,{recursive:true});
+        state.formDraft={formId:r.form.id,path:path.join(folder,r.form.id+".json")};
+        task.save(file,state);
+        return context("UserPromptSubmit",forms.proposalPrompt(r.form,state.formDraft.path));
+      }
+      return context("UserPromptSubmit",formDisplay(state,file));
+    }
+    if (r.continued) return context("UserPromptSubmit", "GenStudio: onaylı görev sürüyor. Formun kapsamı ve yol haritası bağlayıcıdır.");
+    return context("UserPromptSubmit", "GenStudio: sohbet aşaması. Kullanıcıya yanıt ver; üretim için proje formu onayı gerekir.");
   }
 
   if (e.type === "SessionStart") {
@@ -267,15 +313,63 @@ function main() {
   }
 
   if (e.type === "PreToolUse") {
+    if(state.form&&!state.active&&!state.form.proposal&&state.formDraft?.formId===state.form.id&&draftWrite(e,state.formDraft))return allow();
+    if(state.form&&state.formDisplay&&!state.active){
+      const display=state.formDisplay;
+      const permittedTargets=[display.filename,display.url].filter(Boolean);
+      // Read/open the exact pending form, without granting production or
+      // permitting an agent to fill or submit it.
+      const target=e.input?.url??e.input?.URL??e.input?.path??e.input?.file_path;
+      if(typeof target==="string"&&permittedTargets.includes(target)&&/(?:^|[_:])(?:navigate|open_url|open_file|open_page|new_tab|create_tab)$/i.test(e.tool))return allow();
+    }
     const seen = state.active ? task.ledger(file, state.active.id) : null;
     const userText = state.active ? [state.active.text, ...(state.active.refinements ?? [])].join("\n") : "";
     const reason = guard.check({ name: e.tool, input: e.input, root, cwd: e.cwd || root, active: state.active, repoGranted: state.repo === true, userText, seen });
     if (reason) return deny(reason);
+    const command=String(e.input?.command??e.input?.CommandLine??e.input?.cmd??"");
+    const lockCommand=/^\s*node\s+(?:"[^"]*roadmap\.cjs"|[^\s"]*roadmap\.cjs)\s+lock\s+(?:"([^"]+)"|'([^']+)'|([^\s;&|]+))\s*$/i.exec(command);
+    if (guard.SHELLS.has(e.tool)&&lockCommand&&state.active?.approval) {
+      const filename=path.resolve(e.cwd||root,lockCommand[1]??lockCommand[2]??lockCommand[3]);
+      const workspace=state.active.production?.workspace||state.active.workspace;
+      if (path.basename(filename)!=="roadmap-proposal.json" || ![workspace,root].filter(Boolean).some(dir=>filename.startsWith(path.resolve(dir)+path.sep))) return deny("Yol haritası önerisi görev çalışma alanında olmalı.");
+      try {
+        let catalog;
+        if (state.active.production?.workspace) {
+          const result=spawnSync(process.platform==="win32"?"python":"python3",[path.join(root,"tools","production_run.py"),"catalog"],{cwd:root,encoding:"utf8",timeout:12000,windowsHide:true});
+          if (result.status!==0) throw Error("Üretim envanteri erişilemiyor.");
+          catalog=JSON.parse(result.stdout);
+        }
+        const proposal=JSON.parse(fs.readFileSync(filename,"utf8"));
+        if (state.active.roadmap) {
+          if (!seen.failed.size||!proposal.revisionReason) throw Error("Plan kilitli. Revizyon gerçek işlem hatası ve revizyon gerekçesi gerektirir.");
+          const previous=state.active.roadmap.steps;
+          if(previous.some(s=>s.outputs.some(o=>workspace&&fs.existsSync(path.join(workspace,o)))&&!proposal.steps.some(t=>JSON.stringify(t)===JSON.stringify(s))))throw Error("Tamamlanmış veya çıktı üretmiş adımlar değiştirilemez.");
+        }
+        const locked=roadmap.lock(state.active.approval,proposal,catalog);
+        for(const step of locked.steps)for(const skill of step.skills){
+          const skillName=path.basename(path.dirname(skill));
+          const absolute=path.resolve(root,skill);
+          if(!seen.skills.has(skillName)&&![...seen.read].some(read=>path.resolve(e.cwd||root,read)===absolute))throw Error("Yol haritasındaki uzmanlık henüz okunmadı: "+skill);
+        }
+        if(workspace)fs.writeFileSync(path.join(workspace,"roadmap.lock.json"),JSON.stringify(locked),"utf8");
+        state.active.roadmap=locked;
+        task.save(file,state);
+      } catch(error){return deny(error.message);}
+    }
     if (platform === "antigravity" && e.tool === "invoke_subagent" && state.active) handOver(e.input, state.active);
     return allow();
   }
 
   if (e.type === "PostToolUse" || e.type === "PostToolUseFailure") {
+    if(e.type==="PostToolUse"&&state.form&&!state.active&&!state.form.proposal&&state.formDraft?.formId===state.form.id&&draftWrite(e,state.formDraft)){
+      try{
+        const proposal=JSON.parse(fs.readFileSync(state.formDraft.path,"utf8"));
+        state.form=forms.contextualize(state.form,proposal);
+        fs.rmSync(state.formDraft.path,{force:true});state.formDraft=null;
+        task.save(file,state);
+        return formPostContext(state,file,formDisplay(state,file));
+      }catch(error){return formPostContext(state,file,"Form önerisi geçersiz. Yalnız öneri dosyasını düzelt: "+error.message);}
+    }
     if (!state.active || state.active.closed) return out({});
     const seenNow = observe(file, state.active.id, e);
     let check = "";
@@ -301,11 +395,34 @@ function main() {
   }
 
   if (e.type === "Stop") {
-    // The authorized work turn is over; the job stays known so "düzelt -go" continues it.
-    if (state.active && !raw.agent_id && raw.stop_hook_active !== true) {
-      const ws = state.active.production?.kind === "video" && state.active.production.workspace;
-      const undelivered = Boolean(ws) && !fs.existsSync(path.join(ws, "delivery_report.json"));
-      task.save(file, { ...state, active: { ...state.active, closed: true, undelivered } });
+    if(state.form&&!state.active&&state.formDisplay?.formId!==state.form.id){
+      const message=formDisplay(state,file);
+      return out(require("./native-evidence.cjs").stopOutput(platform,message,true));
+    }
+    if (state.active && !raw.agent_id) {
+      const active=state.active,p=active.production,ws=p?.workspace;
+      let undelivered=Boolean(active.approval&&!active.roadmap);
+      if(p){
+        if(!ws)undelivered=true;
+        else if(p.kind==="video"){
+          try{
+            const receipt=JSON.parse(fs.readFileSync(path.join(ws,"critic","job_delivery.json"),"utf8"));
+            const output=path.resolve(ws,receipt.video);
+            undelivered ||= receipt.id!==p.id||receipt.passed!==true||!output.startsWith(path.join(ws,"exports")+path.sep)||require("./native-evidence.cjs").sha256(output)!==receipt.sha256||Boolean(p.drive&&!receipt.driveVerified);
+          }catch{undelivered=true;}
+        }else{
+          const status=spawnSync(process.platform==="win32"?"python":"python3",[path.join(root,"tools","production_run.py"),"status","--project",ws],{encoding:"utf8",timeout:10000,windowsHide:true,env:{...process.env,GENSTUDIO_PREFLIGHT_LOCAL_ONLY:"1"}});
+          try{const checked=JSON.parse(status.stdout);undelivered ||= status.status!==0||!(p.kind==="audio"?checked.audioCurrent:checked.storyCurrent);}catch{undelivered=true;}
+        }
+      }
+      if(undelivered){
+        // One continuation nudge. A blocked task remains open rather than
+        // creating a second grant or repeatedly restarting finished work.
+        task.save(file,{...state,active:{...active,undelivered:true,stopNudged:true}});
+        if(!active.stopNudged&&raw.stop_hook_active!==true)return out(require("./native-evidence.cjs").stopOutput(platform,"İstenen gerçek teslim veya kilitli yol haritası tamamlanmadı. Eksik bağımsız parçaları sürdür; mevcut görev ve yetki korunuyor.",true));
+        return out({});
+      }
+      task.save(file, { ...state, repo:false, active: { ...active, closed: true, undelivered:false } });
     }
     // Never commit or push project files as a side effect of stopping a production turn.
     return out({});
@@ -315,8 +432,10 @@ function main() {
 
 try { main(); }
 catch (err) {
-  if (!written && (raw?.hookEventName ?? raw?.hook_event_name) === "PreToolUse") deny("İşlem koşulları doğrulanamadı: " + String(err.message).slice(0, 160));
+  if (!written && (raw?.hookEventName ?? raw?.hook_event_name) === "PreToolUse") {
+    deny("İşlem koşulları doğrulanamadı: " + String(err.message).slice(0, 160));
+    return;
+  }
   process.stderr.write("GenStudio hook hatası: " + String(err?.message ?? err).slice(0, 200));
-  if (!written) out(platform === "antigravity" && raw?.hookEventName === "PreToolUse" ? { decision: "allow" } : {});
-  process.exitCode = 0;
+  if (!written) out({});
 }

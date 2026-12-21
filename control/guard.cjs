@@ -3,7 +3,7 @@
 // always available, so the work continues on the next call; nothing is checked after the fact and
 // nothing is asked of the user.
 //
-//   madde 1  before -go only reading; rule/control files only with -repo
+//   madde 1  before form approval only reading; rule/control files need repository scope
 //   madde 2  messages to other sessions only to a target the user named
 //   madde 3  a critique-only task does not edit or produce
 //   madde 4  a tool that belongs to a skill runs only after that skill was read (system sees the read);
@@ -13,7 +13,6 @@
 //   madde 8  AI Brain is written only when the user asked for it
 //   madde 9  the agent does not write task/authorization records (~/.genstudio, job.json, lessons)
 //   safety   force push, deleting root/home/repo
-// A safety valve lets an identical call through on its third refusal, so a wrong rule can never freeze a task.
 const fs = require("node:fs");
 const path = require("node:path");
 const os = require("node:os");
@@ -32,7 +31,7 @@ const PROTECTED = ["RULES.md", "CLAUDE.md", "AGENTS.md", "control", ".claude", "
   ...["production_run.py", "production_gate.py", "tts_natural.py", "audio_master.py", "voice_integrity.py", "voice_pipeline.py", "script_check.py", "asset_gate.py",
     "givemotion_render.py", "motion_engines.py", "subtitle_check.py", "motion_check.py", "speech_gap_check.py", "critic_pack.py", "cut_boundary_check.py", "cad_verify.py", "color_check.py", "type_check.py", "sahi_scene_check.py", "design_check.py",
     "capabilities.cjs", "plan_parts.cjs", "brain_path.py", "modal_bridge.py", "modal_job.py", "creative_work.py", "work_units.py",
-    "production_inputs.py", "input_contract.py", "learning.cjs", "route_project.py"].map(f => "tools/" + f)];
+    "production_inputs.py", "input_contract.py", "learning.cjs", "route_project.py", "roadmap.cjs", "roadmap_guard.py"].map(f => "tools/" + f)];
 const WRITE_OPS = /(?:(?:^|[^0-9&<])>>?(?!&)|\btee\b|\brm\b|\bmv\b|\bcp\b|\bsed\s+-i|\bperl\s+-[a-z]*i|\btruncate\b|\bdd\b|\bln\b|\binstall\b|\bchmod\b|\bSet-Content\b|\bAdd-Content\b|\bOut-File\b|\bRemove-Item\b|\bMove-Item\b|\bCopy-Item\b|\bNew-Item\b|\bgit\s+(?:checkout|restore|rm|mv)\b)/i;
 // Executor and environment helpers are not part of any one skill.
 const FREE_TOOLS = new Set(["production_run.py", "capabilities.cjs", "plan_parts.cjs", "check_env.py", "setup_env.py", "env_loader.py",
@@ -177,26 +176,62 @@ function shellDanger(c, root, cwd) {
 function recordTarget(root, cwd, p, active) {
   const abs = absOf(cwd, p);
   if (abs.startsWith(path.join(os.homedir(), ".genstudio") + path.sep)) return true;
-  if (active.production?.workspace) {
-    const rel = path.relative(active.production.workspace, abs).split(path.sep).join("/");
-    if (rel === "job.json" || rel.startsWith("parts/.receipts/") || rel === "critic/job_delivery.json") return true;
+  if (active.production?.workspace||active.workspace) {
+    const rel = path.relative(active.production?.workspace||active.workspace, abs).split(path.sep).join("/");
+    if (rel === "job.json" || rel === "roadmap.lock.json" || rel.startsWith("parts/.receipts/") || rel === "critic/job_delivery.json") return true;
   }
   return relInRoot(root, cwd, p) === "knowledge/lessons.jsonl";
 }
 
 // Returns null (allow) or a reason. `seen` is the hook's own ledger for this task.
 function decide({ name, input = {}, root, cwd, active, repoGranted, userText = "", seen }) {
-  if (!active || active.closed) return READ_ONLY.has(name) ? null : "GO yok: kullanıcı -go demeden yalnız konuş ve işi netleştir; araç çalıştırma.";
   const c = cmdOf(input);
+  if (!active || active.closed) {
+    if(READ_ONLY.has(name))return null;
+    if(SHELLS.has(name)&&/^\s*(?:cat|head|tail|rg|ls|wc|stat|du|diff|type|Get-Content|Get-ChildItem|Select-String|git\s+(?:status|log|diff|show|rev-parse))\b/i.test(c)&&!/[;&|><`\r\n]|\$\(|\b(?:--no-index|--output|-i)\b/.test(c))return null;
+    return "Onaylı proje formu yok. Proje formunu kullanıcıya sun.";
+  }
   const writes = WRITES.has(name) ? writeTargets(name, input) : [];
   const shellTargets = SHELLS.has(name) ? shellWriteTargets(c) : [];
   const shellWrite = shellTargets.length > 0;
 
   if (SHELLS.has(name)) { const d = shellDanger(c, root, cwd); if (d) return d; }
+  if(active.approval) {
+    const planning=!active.roadmap;
+    const plannedFile=t=>/[/\\]roadmap-proposal\.json$|^roadmap-proposal\.json$/i.test(String(t));
+    const preparing=/\broadmap\.cjs["']?\s+lock\b/i.test(c);
+    if(planning&&(productionStep(name,c)||(writes.length&&!writes.every(plannedFile))||(shellWrite&&!shellTargets.every(plannedFile))||/\b(?:npm\s+(?:install|run)|pip\s+install|git\s+(?:push|commit|clone)|ffmpeg\s+-i|blender\s+-b)\b/i.test(c)))
+      return "Üretim öncesinde uzmanlık yol haritasını tamamla ve roadmap-proposal.json üzerinden kilitle.";
+    if(planning&&/generate_image|generate_video|imagegen|tts|render/i.test(name)&&!READ_ONLY.has(name))return "Üretim için önce yol haritasını kilitle.";
+    if(active.roadmap) {
+      const workspace=active.production?.workspace||active.workspace||root;
+      const declared=active.roadmap.steps.flatMap(s=>s.outputs).map(p=>({absolute:path.resolve(workspace,p),directory:p.endsWith("/")}));
+      const partInputs=active.production?.workspace?path.resolve(workspace,"parts")+path.sep:null;
+      const permittedFile=t=>{
+        const absolute=absOf(cwd,t);
+        return plannedFile(t)||declared.some(d=>absolute===d.absolute||d.directory&&absolute.startsWith(d.absolute+path.sep))||
+          Boolean(partInputs&&absolute.startsWith(partInputs)&&!absolute.startsWith(path.join(partInputs,".receipts")+path.sep));
+      };
+      if(writes.some(t=>!permittedFile(t)))return "Dosya hedefi kilitli yol haritasındaki çıktılarda yok. Etkilenen adımın kapsamını kontrol et.";
+    }
+    const toolCall=String(name)+" "+c;
+    if(/(?:image_cloud\.py|generate_image|generate_video|imagegen|elevenlabs|runway.*generate|higgsfield.*generate)/i.test(toolCall)){
+      const subscription=/^(?:image_gen__imagegen|generate_image|imagegen)$/i.test(name)&&active.roadmap?.steps.some(s=>s.provider==="subscription"&&s.maxCost===0&&s.operations.includes("native")&&s.tool===name);
+      if(!subscription){
+        if(!(active.approval.values.budget>0&&active.approval.values.paid.includes("other")))return "Form bu ücretli üretim aracına izin vermiyor. Yerel veya mevcut aboneliğe dahil aday seç.";
+        const planned=active.roadmap?.steps.find(s=>s.maxCost>0&&s.provider!=="gemini"&&s.operations.includes("native")&&(toolCall.toLowerCase().includes(String(s.provider).toLowerCase())||toolCall.toLowerCase().includes(path.basename(String(s.tool)).toLowerCase())));
+        if(!planned)return "Ücretli sağlayıcı ve üst maliyet kilitli yol haritasında yer almalı.";
+      }
+    }
+    if(active.production&&productionStep(name,c)&&!preparing&&!/production_run\.py["']?\s+(?:execute|voice|assemble|finish)\b/.test(c)){
+      const nativeStep=active.roadmap?.steps.find(s=>s.operations.includes("native")&&s.tool&&runTokens(c).some(t=>path.basename(t)===path.basename(s.tool)));
+      if(!nativeStep)return "Kayıtlı yürütücü veya yol haritasında seçilmiş yerel üretim aracı gerekli.";
+    }
+  }
   // madde 1: rule/control files
   if (!repoGranted) {
-    for (const t of writes) { const rel = relInRoot(root, cwd, t); if (isProtected(rel)) return "Kural/denetim dosyası (" + rel + ") yalnız kullanıcının -repo komutuyla değişir; bu dosyaya dokunmadan devam et. Bir kontrol takılıyorsa kontrolü değil çıktıyı düzelt."; }
-    if (shellWrite) for (const t of shellTargets) { const rel = relInRoot(root, cwd, t); if (rel && rel !== ".git" && isProtected(rel)) return "Kural/denetim dosyası (" + rel + ") yalnız kullanıcının -repo komutuyla değişir; bu dosyaya dokunmadan devam et."; }
+    for (const t of writes) { const rel = relInRoot(root, cwd, t); if (isProtected(rel)) return "Kural/denetim dosyası (" + rel + ") için onaylı repo değişikliği kapsamı gerekli."; }
+    if (shellWrite) for (const t of shellTargets) { const rel = relInRoot(root, cwd, t); if (rel && rel !== ".git" && isProtected(rel)) return "Kural/denetim dosyası (" + rel + ") için onaylı repo değişikliği kapsamı gerekli."; }
   }
   // madde 9: records the system keeps
   for (const t of writes) if (recordTarget(root, cwd, t, active)) return "Bu dosya sistemin görev/yetki kaydıdır (" + path.basename(t) + "); ajan yazmaz. İşe devam et.";
@@ -207,7 +242,8 @@ function decide({ name, input = {}, root, cwd, active, repoGranted, userText = "
     if (!target || !userText.includes(target)) return "Başka sohbete mesaj yalnız kullanıcının adını verdiği hedefe gönderilir. Mesaj göndermeden işe devam et.";
   }
   // madde 3
-  if (active.review && (writes.length || shellWrite || /production_run\.py|ffmpeg|render/i.test(c)))
+  const proposalOnly = [...writes,...shellTargets].length>0&&[...writes,...shellTargets].every(t=>/(?:^|[/\\])roadmap-proposal\.json$/i.test(t));
+  if (active.review && !proposalOnly && (writes.length || shellWrite || /production_run\.py|ffmpeg|render/i.test(c)))
     return "Bu görev yalnız eleştiri/değerlendirme: dosya değiştirme veya üretim yok. Değerlendirmeni yanıt olarak yaz.";
   // madde 8
   if (active.brainRoot && !active.brainWrite) {
@@ -259,6 +295,7 @@ function decide({ name, input = {}, root, cwd, active, repoGranted, userText = "
 }
 
 function isSahiTask(active, userText) {
+  if(active?.approval&&active.production)return active.production.brand==="sahi";
   if (active?.production?.brand === "sahi") return true;
   const src = [active?.text, ...(active?.refinements ?? []), userText].join(" ");
   return /(?:^|\s)-sahi\b|\bsahi\s+(?:futbol|teknoloji|gündem|gundem|belgesel|ekonomi|spor|bilim|kültür|kultur|sinema)\b/i.test(src);
@@ -339,7 +376,7 @@ function nextStageBlocked(root, name, input, cwd, unmet) {
       if (/[\\/]exports[\\/][^\s]+\.(?:mp4|mov|webm)$/.test(tok) && intoExports(tok)) next = true;
     }
   }
-  if (!next) return null;
+  unmet = unmet.filter(x => !/_context\.md$/.test(x.out)); if (!next || !unmet.length) return null;
   const u = unmet[0];
   return u.skill + " kontrolü geçmedi (" + u.rule + "): " + (u.msg || "ayrıntı yok") + ". Bir sonraki aşama bu düzelene kadar kapalı; düzeltme ve aynı adımı yeniden çalıştırma açık. Kontrol: " + u.run;
 }

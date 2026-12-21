@@ -1,31 +1,21 @@
 # GenStudio çalışma katmanı
 
-`RULES.md` kuralların kaynağıdır. `CLAUDE.md` ve `AGENTS.md`, `RULES.md` ile `control/entry-context.md`'den `node control/sync-rules.cjs --write` ile üretilir.
+Normal sohbet isteği → işe özel proje formu → onay → uzmanlık planı → üretim → teslim.
 
-## Nasıl çalışır
+`form-schema.cjs` tek form ve fiyat yetkisi şemasıdır. Native oturumun ajanı konuya özel içerik odağını, görsel yaklaşımı ve eksik yaratıcı soruları geçici JSON önerisine yazar. Hook öneriyi doğrular ve formu oluşturur; yetki alanları öneriden gelmez. Önceden belirlenmiş tercihler bir özet grubunda düzenlenebilir. SAHİ alt kanalları seçilebilir, ses profili seçilen seslendirme yöntemine göre görünür. Ek ücret için tek proje tavanı vardır; izinli sağlayıcılar seçim ve açık kullanıcı kısıtlarından türetilir. İzole CLI veya öneri oluşturamayan istemciler için konu temelli aynı şema kullanılabilir.
 
-Bu katman ajanı sonradan denetlemez: işi en baştan doğru kurar ve kuralları işlem anında zorlar.
+Formun HTML alanları doğrudan oluşturulur; JavaScript çalışmayan yerel önizleyicilerde de görünür. Yerel bağlantı `project-form-server.cjs` tarafından en fazla 20 dakika sunulur. **Formu onayla** düğmesi standart HTML gönderimiyle de çalışır. Çıkan onay metnini aynı sohbete gönder. Form kimliği aynı oturumda yalnız bir defa kullanılabilir. Durum soruları form kimliğini veya proje konusunu değiştirmez.
 
-| Olay | Ne olur | Dosya |
-|---|---|---|
-| Kullanıcı mesajı | `-go` görevi başlatır (tek başına `go`, az önce konuşulan işi onaylar). Ajan turunu bitirince (Stop) görev kapanır; sonraki `-go`'suz mesaj yalnız sohbettir, `... -go` aynı işi aynı klasörde sürdürür; `DUR`/`iptal` bitirir. `-repo` oturum boyunca kural/denetim dosyalarını açar. Alıntı ve kod bloğu komut sayılmaz. | `task.cjs` |
-| `-go` anı | Video/ses/metin işinde `production_run.py prepare` ile çalışma klasörü ve `job.json` hazırlanır. Sistem işi parçalara ayırır, her parça için gerçek envanterden en uygun hazır araç/skill/playbook adaylarını bulur, geçmiş hatalardan dersleri ve AI Brain notlarını ekler; hepsi tek bir kısa özetle (≤6,5 KB) ajana verilir. Bağlam sıkışması veya devam etmede aynı özet yeniden verilir. | `brief.cjs`, `candidates.cjs` |
-| Araç çağrısı | Kurallar işlem anında zorlanır; her ret doğru adımı söyler, iş durmaz, kullanıcıya soru sorulmaz. Madde 1: `-go`'dan önce yalnız okuma, kural/denetim dosyaları yalnız `-repo` ile. Madde 2: başka sohbete mesaj yalnız kullanıcının verdiği hedefe. Madde 3: eleştiri görevinde dosya değişmez. Madde 4: bir skill'in aracı ve metin/altyazı çıktısı o skill okunmadan çalışmaz. Madde 5: başarısız çağrı aynen tekrarlanmaz. Madde 6: haber metni `claims.json` kaynakları gerçekten açılmadan üretilmez. Madde 8: AI Brain'e yalnız istenince yazılır. Madde 9: sistem kayıtlarına ajan yazmaz; yürütücü, kontrol araçları, skill'ler, marka profilleri ve köprü `-repo` olmadan değişmez (ajan kendi çıktısının geçmesi gereken kontrolü gevşetemez). Gereken parçalar iş türü, marka ve kullanıcı talebinden seçilir. Force push ve kök/ev/repo silme yok. Tekrar sayısı yetki vermez. Başarısız veya tamamlanmamış kontrol başarılı sayılamaz. | `guard.cjs` |
-| Skill okunduğunda / aracı çalıştığında | O anda skill'in `## Uygulama kontrolü` listesi ve parçanın diğer hazır adayları ajanın önüne konur (her skill ve araç için görevde bir kez). Ajan kendini işi yaparken kontrol eder; sonradan denetim turu yok. Antigravity'de bir sonraki model çağrısında verilir. | `hook.cjs` |
-| Skill adımı bittiğinde | Skill'in `checks.json`'undaki ölçülebilir kural kontrolü (`asset_gate.py`, `subtitle_check.py`, `script_check.py`, `cad_verify.py`…) çıktı oluştuğu an çalıştırılır. Geçmezse sonraki aşama kapanır, düzeltme açık kalır; geçince kendiliğinden açılır. Aynı hata tekrarlandığında geçiş açılmaz. `checks.json` ayrıca "önce bu" kurallarını taşır (`before` + `requires`): tam 3D render'dan önce önizleme, kesimden önce döküm, video üretiminden önce tür rotası. Kontrolü olan skill'ler: altyazı, görsel, ses, metin, video kalitesi, CAD, hareket tasarımı (`motion_check.py`), 3D, görüntü kurgusu, yönetmen. Yeni skill'e kontrol eklemek için o skill'in klasörüne `checks.json` koymak yeter. | `checks.cjs`, `guard.cjs` |
-| Araç sonucu | Bir adım hata verip sonra başka biçimde başarılı olursa sistem bunu ders olarak `knowledge/lessons.jsonl`'e yazar; sonraki işlerin özetine girer. | `lessons.cjs` |
-| Yanıt sonu | Hiçbir zaman engellemez, tekrar yaptırmaz. Ders kaydı otomatik commit veya push başlatmaz. | `hook.cjs` |
+## Uzun üretim akışı
 
-Antigravity alt ajanları ayrı sohbet olarak açılır; ana görev, gönderilen istem üzerinden bir kez devredilir.
+- `task.cjs` kullanıcı gönderimini doğrular, görev kapsamını kaydeder. Repo düzenleme izni yalnız ilgili onaylı iş için geçerlidir.
+- `roadmap.cjs` uzmanlık kataloglarını, yetenek adaylarını, bağımlılık grafiğini, gerekli teslim işlemlerini ve planlanan maliyet tavanını doğrular. Native ajan `roadmap-proposal.json` önerisini yazıp `node tools/roadmap.cjs lock <yol>` çağırır. Hook kilidi proje klasöründe üretir. Bu çağrı bir kullanıcı onay komutu değildir. İzole managed oturumu aynı sözleşmeyi `gs_plan` ile kullanır.
+- `production_run.py` ve `work_units.py` iş parçasının mevcut kayıtlı motorunu seçer. `roadmap_guard.py` onaylı formu, planlanan operatörü, çıktı yolunu ve bağımlılık dosyalarını karşılaştırır. Yaratıcı derleyici de seçilen artefakt ve operatörü üretim öncesinde kontrol eder. Mevcut ses, hareket, sahne, altyazı ve teslim araçları korunur.
+- Ücretli sağlayıcılar formdan gelir. Sıfır bütçeli Gemini çağrısı yalnız ayrı `GEMINI_FREE_API_KEY` ile çalışır; eski ücretli anahtara veya ücretli köprüye otomatik geçmez. Planlanan maliyet sınırının gerçek fatura tutarını garanti edebilmesi için sağlayıcı tarafından sunulan maliyet/harcama kontrolü ayrıca gereklidir.
+- Native hook'lar yalnız kendilerine ulaşan çağrıları karara bağlayabilir. İzole managed transport dışındaki araçlar işletim sistemi düzeyinde izole değildir. Mevcut teknik kontroller bağımsız çalışır; yaratıcı kabul açıklamalarının kendisi ölçüm kanıtı değildir.
 
 ## Platformlar
 
-`.claude/settings.json`, `.codex/hooks.json`, `.agents/hooks.json` (Antigravity) ve `control/adapters/kimi.config.toml` aynı `control/hook.cjs`'i çağırır.
+`.claude/settings.json`, `.codex/hooks.json`, `.agents/hooks.json` ve Kimi adapteri aynı hook'u çağırır. `managed/` ayrı izole çalıştırma seçeneğidir. Form, plan ve üretim sözleşmeleri ortaktır; gerçek platform oturumlarında arayüz ve hook olaylarının erişilebilirliği ayrıca doğrulanmalıdır.
 
-## Diğer dosyalar
-
-`production-task.cjs`, `creative-intent.cjs`, `request-contract.cjs`, `phase-contract.cjs`, `stage-gate.cjs`, `native-evidence.cjs` ve yardımcıları video işinin tanımı ve `managed/` sunucusu içindir; kanca yalnız `production-task.cjs`'in iş tanımı ve hazırlığını kullanır.
-
-## Test
-
-`npm test` — gerçek kanca süreçleriyle Claude Code, Codex ve Antigravity senaryoları, öğrenme ve video hattı testleri.
+`RULES.md` ve `entry-context.md` ortak talimatların kaynağıdır. `node control/sync-rules.cjs --write` AGENTS ve CLAUDE talimatlarını günceller.
