@@ -99,7 +99,7 @@ def basis_value(refs, anchors, bound):
 
 
 def recipe(project, option, anchors=None, bound=None):
-    from work_units import read_part, select
+    from work_units import read_part, select_for_project
     if not isinstance(option, dict):
         fail("Üretim seçeneği nesne olmalı.")
     anchors = anchors if anchors is not None else []
@@ -159,7 +159,7 @@ def recipe(project, option, anchors=None, bound=None):
         q = read_part(project, concrete)
         if q.get("operation") == "creative":
             fail("İç içe yaratıcı yürütme yok.")
-        selected, _ = select(q)
+        selected, _ = select_for_project(project, q)
         if artifact is not None and q.get("source") != out["artifact"]["path"]:
             fail("Seçilen araç, oluşturulan gerçek çıktıyı girdi almalı.")
         out["operator"] = {"request": q, "selected": selected["id"]}
@@ -258,7 +258,7 @@ def prepare(project, request):
 
 def execute(project, request):
     from production_run import job_at, read_json, write_json, sha
-    from work_units import execute as run, select
+    from work_units import execute as run, select_for_project
     p, j = job_at(project)
     part = ident(request.get("id"))
     packet = read_json(packet_path(p, part))
@@ -273,11 +273,10 @@ def execute(project, request):
         fail("Üretim sırasında seçilen yöntem ayrı bir istekle değiştirilemez.")
     chosen = packet["selected"]
     artifact = chosen.get("artifact")
-    from roadmap_guard import allowed
-    allowed(p, j, "creative:" + packet["phase"], output=artifact["path"] if artifact else None)
-    if "operator" in chosen:
-        op = chosen["operator"]
-        allowed(p, j, op["request"]["operation"], op["selected"], op["request"].get("output"))
+    from roadmap_guard import allowed, remember
+    planned = allowed(p, j, "creative:" + packet["phase"], output=artifact["path"] if artifact else None)
+    if planned and not artifact:
+        fail("Onaylı yaratıcı iş adımı gerçek bir üretim girdisi oluşturmalı.")
     fills = request.get("fills", {})
     if not isinstance(fills, dict):
         fail("Üretilecek parça içerikleri geçersiz.")
@@ -312,11 +311,12 @@ def execute(project, request):
         else:
             dest.write_text(text, encoding="utf-8", newline="\n")
         result.update(output=artifact["path"], sha256=sha(dest), text=text if packet["phase"] == "script" else None)
+        remember(p, j, planned, artifact["path"], result)
     elif fills:
         fail("Bu karar yalnız seçilen aracı çalıştırır.")
     if "operator" in chosen:
         op = chosen["operator"]
-        actual, _ = select(op["request"])
+        actual, _ = select_for_project(p, op["request"])
         if actual["id"] != op["selected"]:
             fail("Seçilen aracın erişimi değişti; yalnız bu iş parçasını yeniden seç.")
         execution = run(p, op["request"], _compiled=artifact is not None)

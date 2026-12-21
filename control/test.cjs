@@ -122,13 +122,13 @@ const assembleCommand='python tools/production_run.py assemble --project "'+work
 assert.equal(videoTool(assembleCommand).status,2);
 const videoPlan=planFor(videoState.active.approval);
 for(const step of videoPlan.steps){
- if(step.role==="visual"){step.operations=["render@clip"];step.outputs=["scenes/normalized.mp4"];}
+ if(step.role==="visual"){step.operations=["render@clip"];step.outputs=["scenes/normalized.mp4"];step.skills=[".agents/skills/genstudio-footage/SKILL.md"];}
  if(step.role==="editing"){step.operations=["assemble@assembly"];step.outputs=["exports/final.mp4"];}
- if(step.role==="quality"){step.operations=["finish@delivery"];step.outputs=["critic/job_delivery.json"];}
+ if(step.role==="quality"){step.operations=["finish@delivery"];step.outputs=["critic/job_delivery.json"];step.skills=[".agents/skills/genstudio-critic/SKILL.md"];}
 }
 const proposalPath=path.join(workspace,"roadmap-proposal.json");
 fs.writeFileSync(proposalPath,JSON.stringify(videoPlan));
-call("codex",session,{hook_event_name:"PostToolUse",tool_name:"Read",tool_input:{file_path:path.join(root,".agents","skills","genstudio-director","SKILL.md")},tool_response:{exitCode:0}});
+for(const skill of new Set(videoPlan.steps.flatMap(s=>s.skills)))call("codex",session,{hook_event_name:"PostToolUse",tool_name:"Read",tool_input:{file_path:path.join(root,skill)},tool_response:{exitCode:0}});
 const proposedPlan=videoTool('node tools/roadmap.cjs propose "'+proposalPath+'"');
 assert.equal(proposedPlan.status,0,proposedPlan.stderr);
 assert(state("codex",session).active.pendingRoadmap);
@@ -163,6 +163,9 @@ const executed=spawnSync("python",["-c",[
  "assert (p/'direction.md').is_file()",
  "(p/'research.md').write_text('Synthetic input, no external claims')",
  "(p/'01_story_radio.json').write_text('{}')",
+ "job=pr.read_json(p/'job.json'); from roadmap_guard import remember,allowed",
+ "step=allowed(p,job,'creative:script',output='01_story_radio.json')",
+ "remember(p,job,step,'01_story_radio.json',{'ok':True})",
  "pr.run(['ffmpeg','-v','error','-y','-f','lavfi','-i','color=c=red:s=270x480:r=30:d=1','-c:v','libx264','-threads','1','-pix_fmt','yuv420p',p/'scenes/source.mp4'])",
  "request={'id':'visual','operation':'render','feature':'clip','source':'scenes/source.mp4','output':'scenes/normalized.mp4','duration':1}",
  "try: wu.execute(p,{**request,'output':'scenes/undeclared.mp4'})",

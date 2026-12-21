@@ -246,6 +246,13 @@ def context(project, job, request, chosen):
     return {'text':'\n\n'.join(texts),'sources':files,'warnings':warnings}
 
 
+def select_for_project(project, request):
+    from production_run import job_at
+    from roadmap_guard import candidates_for
+    p, j = job_at(project)
+    return select(request, candidates=candidates_for(p, j, request, catalog()))
+
+
 def prepare(project, request):
     from production_run import job_at, inside, read_json
     p,j = job_at(project)
@@ -262,7 +269,7 @@ def prepare(project, request):
     q = read_part(p,raw)
     if j.get("kind") == "audio" and q.get("operation") != "voice":
         error("Bu görev yalnız seslendirmedir.")
-    chosen, compatible = select(q)
+    chosen, compatible = select_for_project(p, q)
     return {'ok':True,'part':q['id'],'selected':chosen,'compatible':compatible,'context':context(p,j,q,chosen)}
 
 
@@ -288,13 +295,9 @@ def execute(project, request, *, _compiled=False):
     # Always resolve the operator and its actual context inside execution.
     prepared = prepare(p, q)
     chosen = prepared["selected"]
-    from roadmap_guard import allowed
-    output = q.get("output")
-    if q["operation"] == "voice":
-        output = "audio/master_48k.wav"
-    elif q["operation"] == "finish":
-        output = "critic/job_delivery.json"
-    planned = allowed(p, j, q["operation"], chosen["id"], output)
+    from roadmap_guard import allowed, remember, output_for
+    planned_output = output_for(q)
+    planned = allowed(p, j, q["operation"], chosen["id"], planned_output)
     if planned and q["operation"] == "voice":
         if q.get("retake"):
             error("Aynı ücretli seslendirme için yeni çağrı yol haritasında ayrı yetki gerektirir.")
@@ -428,6 +431,7 @@ def execute(project, request, *, _compiled=False):
         if cacheable and output.is_file() and previous.get('key')==key and previous.get('sha256')==pr.sha(output):
             reused={**previous,'part':q['id'],'cached':True}
             pr.write_json(recfile,reused)
+            remember(p,j,planned,planned_output,reused)
             return reused
         try:
             pr.run(argv,1800)
@@ -467,5 +471,9 @@ def execute(project, request, *, _compiled=False):
             rec.update(music=bool(q.get("music")) or score_input, sfx=bool(q.get("sfx_plan")))
         pr.write_json(recfile,rec)
         if cacheable: pr.write_json(cachefile,rec)
+        remember(p,j,planned,planned_output,rec)
         return rec
+    if planned and result.get('noise_gate_passed') is False:
+        error('Ses kalite kontrolü geçmedi; ham kayıt korunuyor, yeni ücretli çağrı yapılmadı.')
+    remember(p,j,planned,planned_output,result)
     return {**result,'part':q['id'],'operation':op,'selected':chosen['id'],'tool':tool,'context_sources':ctx['sources']}
