@@ -57,7 +57,7 @@ async function main(){
  const readline=require("node:readline");
  const rl=readline.createInterface({input:process.stdin,output:process.stdout,terminal:process.stdin.isTTY});
  console.log("GenStudio | Mevcut ajan: "+(opts.agent??"codex")+" | İş isteğini normal şekilde yaz.");
- const showForm=turn=>{if(turn.form)console.log(consent.renderForm({...turn.form,fields:turn.form.fields.map(require("../control/form-controls.cjs").prepareField)}));else if(turn.error)console.log(turn.error);};
+ const showForm=turn=>{if(turn.form)console.log(consent.renderForm({...turn.form,fields:turn.form.fields.map(require("../control/form-controls.cjs").prepareField)}));else if(turn.error)console.log(turn.error);else if(turn.editing)console.log("Tercih kaydedildi. Onaylamak için Onaylıyorum yaz.");};
  const input=rl[Symbol.asyncIterator]();
  const approvePlan=async plan=>{
   console.log(consent.renderRoadmap(plan));

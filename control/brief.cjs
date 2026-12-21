@@ -83,8 +83,8 @@ function checklist(root, active) {
 function build({ root, active, jobPrompt, brainRoot, repo }) {
   const out = [];
   out.push("# GenStudio görevi (onaylı proje formu)");
-  out.push("İş: " + one(active.text, 300));
-  out.push("Çalışma biçimi: İşi şimdi baştan sona yap. Kullanıcıya soru, onay veya ara durum sorma. Bir yol çalışmazsa aşağıdaki diğer adayla veya başka bir yöntemle devam et; bağımsız parçaları bekletme. Her parçada o parçanın skill'ini en baştan uygula (sonradan düzeltme turu yok). Teslim gerçek çıktıdır. Yanıtların kısa ve sade olsun.");
+  out.push("İş: " + active.text);
+  out.push("Çalışma biçimi: Önce somut planı sun ve kullanıcı onayını bekle. Plan onaylandıktan sonra işi baştan sona yap; aynı yetki için tekrar onay veya ara durum sorma. Bir yol çalışmazsa aşağıdaki diğer adayla veya başka bir yöntemle devam et; bağımsız parçaları bekletme. Her parçada o parçanın skill'ini en baştan uygula (sonradan düzeltme turu yok). Teslim gerçek çıktıdır. Yanıtların kısa ve sade olsun.");
   out.push("Sistem işlem anında skill bağlamını, gerçek kaynakları, onaylı kapsamı, planı ve üretim kontrollerini uygular. Sistem kayıtlarını değiştirme. Başarısız çağrıyı aynı koşullarda tekrarlama; etkilenen çıktıyı düzelt.");
   if (active.production?.kind === "video") {
     const needs = require("./checks.cjs").videoNeeds(active);

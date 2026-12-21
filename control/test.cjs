@@ -160,7 +160,7 @@ const executed=spawnSync("python",["-c",[
  "sys.path.insert(0,'tools')",
  "import production_run as pr, work_units as wu",
  "p=Path(sys.argv[1])",
- "(p/'direction.md').write_text('Synthetic test direction')",
+ "assert (p/'direction.md').is_file()",
  "(p/'research.md').write_text('Synthetic input, no external claims')",
  "(p/'01_story_radio.json').write_text('{}')",
  "pr.run(['ffmpeg','-v','error','-y','-f','lavfi','-i','color=c=red:s=270x480:r=30:d=1','-c:v','libx264','-threads','1','-pix_fmt','yuv420p',p/'scenes/source.mp4'])",

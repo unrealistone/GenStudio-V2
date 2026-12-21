@@ -2,7 +2,7 @@
 
 Modelden, platformdan, cihazdan ve NLE ve MCP'ye zorunlu olarak bağımlı olmayan profesyonel yapay zekâ video prodüksiyon sistemi.
 
-Normal sohbetten iş isteğini yaz. GenStudio konuya ve iş türüne özel proje formunu hazırlar; onaylı formdan sonra ilgili uzmanlıkları, araçları ve kaynakları karşılaştırıp bağlayıcı üretim yol haritasını oluşturur. Mevcut üretim araçları bu yol haritasından çalışır. Form, plan ve yürütme akışı [çalışma katmanı](control/README.md) içinde açıklanır.
+Normal sohbetten iş isteğini yaz. GenStudio konuya ve iş türüne özel proje formunu hazırlar; onaylı formdan sonra ilgili uzmanlıkları, araçları ve kaynakları karşılaştırıp üretim yol haritasını oluşturur ve kullanıcıya sunar. İkinci onaydan önce üretim başlamaz. Mevcut üretim araçları onaylanan yol haritasından çalışır. Form, plan ve yürütme akışı [çalışma katmanı](control/README.md) içinde açıklanır.
 
 ## Hızlı Başlangıç (Herhangi Bir PC veya Bulut)
 ```bash

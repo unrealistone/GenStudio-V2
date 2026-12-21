@@ -178,7 +178,7 @@ function recordTarget(root, cwd, p, active) {
   if (abs.startsWith(path.join(os.homedir(), ".genstudio") + path.sep)) return true;
   if (active.production?.workspace||active.workspace) {
     const rel = path.relative(active.production?.workspace||active.workspace, abs).split(path.sep).join("/");
-    if (rel === "job.json" || rel === "roadmap.lock.json" || rel.startsWith("parts/.receipts/") || rel === "critic/job_delivery.json") return true;
+    if (rel === "job.json" || rel === "roadmap.lock.json" || rel.startsWith("parts/.receipts/") || rel === "critic/job_delivery.json" || active.roadmap?.steps.some(s=>s.operations.length===1&&s.operations[0]==="plan"&&s.outputs.includes(rel))) return true;
   }
   return relInRoot(root, cwd, p) === "knowledge/lessons.jsonl";
 }
@@ -360,6 +360,8 @@ function productionStep(name, c) {
   return SHELLS.has(name) && /production_run\.py["']?\s+(?:execute|voice|assemble|finish)\b|givemotion_render\.py|motion_engines\.py|givemotion\s+render|render_webgl\.mjs|render_webcodecs\.mjs|hyperframes\s+render|remotion\s+render|\bblender\b[^\n]*\s-a\b/.test(c);
 }
 function nextStageBlocked(root, name, input, cwd, unmet) {
+  unmet=unmet.filter(x=>!/_context\.md$/i.test(String(x.out)));
+  if(!unmet.length)return null;
   const c = cmdOf(input), skills = new Set(unmet.map(u => u.skill)), outs = new Set(unmet.map(u => u.out));
   const intoExports = p => /[\\/]exports[\\/]/.test(absOf(cwd, p)) && !outs.has(absOf(cwd, p));
   let next = name === "SendUserFile";
@@ -376,7 +378,7 @@ function nextStageBlocked(root, name, input, cwd, unmet) {
       if (/[\\/]exports[\\/][^\s]+\.(?:mp4|mov|webm)$/.test(tok) && intoExports(tok)) next = true;
     }
   }
-  unmet = unmet.filter(x => !/_context\.md$/.test(x.out)); if (!next || !unmet.length) return null;
+  if (!next) return null;
   const u = unmet[0];
   return u.skill + " kontrolü geçmedi (" + u.rule + "): " + (u.msg || "ayrıntı yok") + ". Bir sonraki aşama bu düzelene kadar kapalı; düzeltme ve aynı adımı yeniden çalıştırma açık. Kontrol: " + u.run;
 }

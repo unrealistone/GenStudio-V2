@@ -293,14 +293,7 @@ function main() {
     if(r.planApproved){
       const active=state.active, workspace=active.production?.workspace||active.workspace;
       const plan=active.roadmap;
-      const {sha256,...body}=plan;
-      if(roadmap.digest(body)!==sha256)throw Error("Onaylanan planın bütünlüğü değişti.");
-      if(workspace){
-        const target=path.join(workspace,"roadmap.lock.json");
-        const tmp=target+"."+process.pid+".tmp";
-        fs.writeFileSync(tmp,JSON.stringify(plan),"utf8");
-        fs.renameSync(tmp,target);
-      }
+      if(workspace)roadmap.publish(workspace,plan);
       task.save(file,state);
       return context("UserPromptSubmit","GenStudio: kullanıcı yol haritasının bu sürümünü onayladı. Sadece bu planla üretime başla.");
     }

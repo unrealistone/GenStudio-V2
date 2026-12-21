@@ -1,4 +1,5 @@
 "use strict";
+const roadmap=require("../control/roadmap.cjs");
 // Host-only adapter to the existing Python production system. The model
 // never sees or invokes the executable/arguments, session store or secrets.
 const fs=require("node:fs"),path=require("node:path"),os=require("node:os"),crypto=require("node:crypto");
@@ -238,16 +239,7 @@ function createBackend(){
    if(!project)return;
    assertJob();
    check(plan.approval.formId===jobRecord.projectForm,"Roadmap scope mismatch");
-   writeJson(path.join(project,"roadmap.lock.json"),plan);
-   // Documentary planning outputs are the actual accepted direction decisions.
-   for(const step of plan.steps.filter(s=>s.operations.length===1&&s.operations[0]==="plan")){
-    for(const rel of step.outputs){
-     const file=inside(project,rel,false);
-     check(!fs.existsSync(file)&&/\.(?:md|json|txt)$/.test(file),"Invalid direction output");
-     fs.mkdirSync(path.dirname(file),{recursive:true});
-     fs.writeFileSync(file,JSON.stringify({goal:step.goal,method:step.method,decisions:step.decisions,reason:step.reason},null,2),"utf8");
-    }
-   }
+   roadmap.publish(project,plan);
   },
   async context(phase){
    if(["research","review"].includes(active?.production?.kind)){

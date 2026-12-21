@@ -122,8 +122,26 @@ function lock(approval,proposal,available){
  const plan=validate(approval,proposal,available);
  return {...plan,sha256:digest(plan)};
 }
+// Only a host with actual user confirmation may publish.
+function publish(workspace,plan){
+ const {sha256,...body}=plan;
+ pass(digest(body)===sha256,"Onaylanan planın bütünlüğü değişti.");
+ const rootDir=path.resolve(workspace),docs=[];
+ for(const step of plan.steps.filter(s=>s.operations.length===1&&s.operations[0]==="plan")){
+  for(const rel of step.outputs){
+   const target=path.resolve(rootDir,rel);
+   pass(target.startsWith(rootDir+path.sep)&&/\.(?:md|json|txt)$/i.test(target),"Plan belgesi proje içinde olmalı.");
+   const data=JSON.stringify({goal:step.goal,method:step.method,decisions:step.decisions,reason:step.reason},null,2);
+   pass(!fs.existsSync(target)||fs.readFileSync(target,"utf8")===data,"Onaylı plan belgesi başka bir dosyanın üzerine yazamaz: "+rel);
+   docs.push({target,data});
+  }
+ }
+ for(const {target,data} of docs){fs.mkdirSync(path.dirname(target),{recursive:true});fs.writeFileSync(target,data,"utf8");}
+ const target=path.join(rootDir,"roadmap.lock.json"),tmp=target+"."+process.pid+".tmp";
+ fs.writeFileSync(tmp,JSON.stringify(plan),"utf8");fs.renameSync(tmp,target);
+}
 function prompt(approval,workspace,transport="native"){
  return "\n## Profesyonel ön prodüksiyon\nForm onayı yalnız hazırlık ve planlamayı açtı. Üretim başlamadan önce ilgili mesleki bağlamı, gerçek aday araçları ve AI Brain'i incele. Her uzman rolü içeriğe özgü yaratıcı ve teknik kararları, diğer uzmanlarla bağlantısını, seçilen araçları, alternatiflerin neden elendiğini, gerçek girdi/çıktıyı ve ölçülebilir kabul şartlarını yaz. Aynı şablonu her işe kopyalama.\n"+JSON.stringify(candidateList(approval).map(r=>({...r,candidates:r.candidates.slice(0,3).map(c=>c.path),external:r.external.slice(0,2).map(c=>c.path)})))+
  "\nYol haritası JSON alanları: {formId:"+JSON.stringify(approval.formId)+",steps:[{id,role,goal,method,reason,decisions:[...],skills:[gerçek SKILL.md yolları],tool,alternatives:[{tool,reason}],operations:[işlem veya işlem@operatorId],dependsOn:[adım kimlikleri],inputs:[kaynak veya girdi yolları],outputs:[proje içi yollar],acceptance:[{measure,target}],maxCost:0,provider:\"local\"}]}. Kayıtlı render/media/audio vb. için catalog'daki TAM operatör kimliğini operation@id biçiminde yaz. Planı "+(workspace||"repo içindeki geçici çalışma klasörü")+" altında roadmap-proposal.json olarak yaz. "+(transport==="managed"?"gs_plan ile öneriyi ana yürütücüye gönder.":"Sonra tek başına `node tools/roadmap.cjs propose \"<roadmap-proposal.json yolu>\"` çalıştır.")+" Sistem planı kullanıcıya sunar; kullanıcı onaylamadan kilit veya üretim oluşmaz. Onay beklerken dur. Başarısızlıkta gerekçeli plan revizyonu da kullanıcı onayı gerektirir; bütçe değişmez.";
 }
-module.exports={required,candidateList,validate,lock,prompt,digest};
+module.exports={required,candidateList,validate,lock,publish,prompt,digest};
