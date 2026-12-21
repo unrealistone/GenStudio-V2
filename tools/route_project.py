@@ -225,12 +225,13 @@ ROUTES = {
     "motion-showreel": {
         "label": "Motion Design Showreel / Ürün Showreel’i / Kinetik Marka Filmi",
         "primary_engines": [
-            "HyperFrames + GSAP + SVG (frame-seekable browser scenes) or Motionsmith (if installed locally; pure-function-of-time scenes, deterministic parallel render)",
+            "GiveMotion, HyperFrames + GSAP + SVG, FT-Motion (Canvas, shape morph, easing graph, 3D) and Motionsmith (deterministic parallel render): compare available engines with actual scene requirements",
             "FFmpeg local master",
         ],
-        "optional_engines": ["earshot (if installed; real/foley sounds and measured listening to audio)"],
+        "optional_engines": ["ReelForge GPU (native GLSL/SDF, only when OpenGL context probe passes)", "FT-Motion electronic score (shared beat clock)", "earshot (if installed; real/foley sounds and measured listening to audio)"],
         "playbooks": [
             "playbooks/motion-design/motion-showreel.md",
+            "playbooks/motion-design/motion-reel-recipes.md",
             "playbooks/motion-design/motion-art-direction.md",
             "playbooks/motion-design/shot-composition.md",
             "playbooks/design-craft/better-typography.md",
@@ -243,7 +244,9 @@ ROUTES = {
             "playbooks/design-craft/design-system-importer.md",
         ],
         "tools_sequence": [
-            "python tools/setup_env.py --with-showreel --skip-pip",
+            "python tools/production_run.py catalog (compare compatible installed operators)",
+            "python tools/setup_env.py --with-motion-engines --skip-pip --skip-npm (only when selected native motion engine is unavailable)",
+            "python tools/setup_env.py --with-showreel --skip-pip (only when HyperFrames selected and unavailable)",
             "python tools/asset_gate.py <visual_assets> --min-width <output_short_edge>",
             "python tools/chroma_key.py <flat_background_photo> <cutout.png> (only for a flat-colour background)",
             "node tools/showreel_check.cjs <composition/index.html> <checks.json> (HyperFrames/GSAP scenes)",

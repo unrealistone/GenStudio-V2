@@ -31,3 +31,13 @@ tmp/
 .DS_Store
 Thumbs.db
 desktop.ini
+
+# Project work folders (media and scratch files stay local or on Drive)
+projects/*
+!projects/README.md
+!projects/2026-12-21_sistem-plani/
+# Licensed fonts, third-party reference images, local session records
+brands/sahi/Fonts/
+brands/sahi/references/
+knowledge/lessons.jsonl
+debug.log

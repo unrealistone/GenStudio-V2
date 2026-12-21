@@ -44,18 +44,66 @@ def chunk_words(words: list[dict], max_words: int = 4, max_chars: int = 24) -> l
     return chunks
 
 
+def _discover_brand_defaults(out_ass: str, project: str | None = None) -> dict[str, str]:
+    """Read Sahi/GenStudio color_script.json & type_script.json when available."""
+    found: dict[str, str] = {}
+    search_roots = []
+    if project:
+        search_roots.append(os.path.abspath(project))
+    cur = os.path.dirname(os.path.abspath(out_ass))
+    for _ in range(5):
+        search_roots.append(cur)
+        parent = os.path.dirname(cur)
+        if parent == cur:
+            break
+        cur = parent
+    for root in search_roots:
+        if "primary_hex" not in found:
+            cp = os.path.join(root, "color_script.json")
+            if os.path.isfile(cp):
+                try:
+                    with open(cp, "r", encoding="utf-8") as f:
+                        sc = json.load(f).get("subtitle_colors") or {}
+                    for k in ("primary_hex", "highlight_hex", "outline_hex"):
+                        if sc.get(k):
+                            found[k] = str(sc[k])
+                except (OSError, ValueError):
+                    pass
+        if "font" not in found:
+            tp = os.path.join(root, "type_script.json")
+            if os.path.isfile(tp):
+                try:
+                    with open(tp, "r", encoding="utf-8") as f:
+                        tj = json.load(f)
+                    fam = (tj.get("subtitle_font") or {}).get("family") or (tj.get("roles") or {}).get("sans")
+                    if fam:
+                        found["font"] = str(fam)
+                except (OSError, ValueError):
+                    pass
+        if len(found) >= 4:
+            break
+    return found
+
+
 def main() -> None:
     p = argparse.ArgumentParser(description="Build kinetic word-highlighted ASS subtitles from words.json.")
     p.add_argument("words_json", help="Path to words.json from footage_sync.py transcribe")
     p.add_argument("out_ass", help="Output .ass file path")
+    p.add_argument("--project", default="", help="Optional project dir to auto-load color_script.json & type_script.json")
     p.add_argument("--aspect", choices=["16:9", "9:16"], default="9:16")
-    p.add_argument("--font", default="DejaVu Sans")
-    p.add_argument("--primary-hex", default="#F6F3EC", help="Base text color")
-    p.add_argument("--highlight-hex", default="#F2B705", help="Active spoken word color")
-    p.add_argument("--outline-hex", default="#141414", help="Outline/shadow color")
+    p.add_argument("--font", default=None)
+    p.add_argument("--primary-hex", default=None, help="Base text color (auto-loaded from color_script.json if omitted)")
+    p.add_argument("--highlight-hex", default=None, help="Active spoken word color (auto-loaded from color_script.json if omitted)")
+    p.add_argument("--outline-hex", default=None, help="Outline/shadow color (auto-loaded from color_script.json if omitted)")
     p.add_argument("--max-words", type=int, default=4)
     p.add_argument("--uppercase", action="store_true")
     args = p.parse_args()
+
+    brand_defaults = _discover_brand_defaults(args.out_ass, args.project or None)
+    args.font = args.font or brand_defaults.get("font") or "DejaVu Sans"
+    args.primary_hex = args.primary_hex or brand_defaults.get("primary_hex") or "#F6F3EC"
+    args.highlight_hex = args.highlight_hex or brand_defaults.get("highlight_hex") or "#F2B705"
+    args.outline_hex = args.outline_hex or brand_defaults.get("outline_hex") or "#141414"
 
     with open(args.words_json, "r", encoding="utf-8") as f:
         data = json.load(f)

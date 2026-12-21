@@ -35,6 +35,18 @@ function outputOf(command, cwd) {
   return null;
 }
 
+// A check that declares "outputs" validates only that kind of file, and only when its tool really ran:
+// help screens and commands that merely mention the tool (cat, grep) produce nothing.
+function producing(command, check) {
+  const tool = new RegExp("(?:^|\\s)(?:python[\\d.]*|py|node)(?:\\.exe)?[\"']?\\s+(?:-\\S+\\s+)*[\"']?[^\\s\"']*(?:" + check.after.cmd + ")", "i");
+  return String(command).split(/&&|\|\||[;|\n]/).filter(s => tool.test(s) && !/(?:^|\s)(?:-h|--help)(?:\s|$)/.test(s)).pop() ?? null;
+}
+// Also drops records that an earlier, wrong guess left behind (a folder or a text file as "audio").
+function valid(root, u) {
+  const c = all(root).find(c => c.id === u.id && c.skill === u.skill);
+  return !c?.outputs || new RegExp(c.outputs, "i").test(String(u.out));
+}
+
 // Checks triggered by a successful step. Returns [{check, out, cmd}]
 // Conditions a check can carry: jobs (job kinds), genresExcept (job genres it does not apply to), news.
 // Apply the same selection in the brief and in the actual step guard.
@@ -76,7 +88,7 @@ function completedParts(active) {
       const file = fs.realpathSync(r.output);
       if (!file.startsWith(fs.realpathSync(p.workspace) + path.sep)) continue;
       if (!["audio","render","subtitles"].includes(r.operation)) continue;
-      if (r.operation === "render" && !["web-page","web-canvas","givemotion"].includes(r.selected)) continue;
+      if (r.operation === "render" && !["web-page","web-canvas","givemotion","ft-motion","reelforge-gpu","hyperframes"].includes(r.selected)) continue;
       const hash = require("node:crypto").createHash("sha256");
       const fd = fs.openSync(file, "r"), buf = Buffer.allocUnsafe(65536);
       try {
@@ -118,9 +130,11 @@ function triggered(root, e, cwd, active) {
   for (const c of all(root)) {
     if (!c.after || !c.run || !applies(c, active)) continue;
     let target = null;
-    if (cmd && c.after.cmd && new RegExp(c.after.cmd, "i").test(cmd) && !/(?:asset_gate|subtitle_check|script_check|cad_verify|speech_gap_check|motion_check)\.py/.test(cmd)) {
+    if (cmd && c.after.cmd && new RegExp(c.after.cmd, "i").test(cmd) && !/(?:asset_gate|subtitle_check|script_check|cad_verify|speech_gap_check|motion_check|color_check|type_check|sahi_scene_check)\.py/.test(cmd)) {
       // A check may name its own target inside the job (e.g. the voice stem production_run writes).
-      target = c.target ? path.resolve(cwd, String(c.target).replace(/\{workspace\}/g, active?.production?.workspace ?? cwd)) : outputOf(cmd, cwd);
+      const step = c.outputs ? producing(cmd, c) : cmd;
+      if (step) target = c.target ? path.resolve(cwd, String(c.target).replace(/\{workspace\}/g, active?.production?.workspace ?? cwd)) : outputOf(step, cwd);
+      if (target && c.outputs && !new RegExp(c.outputs, "i").test(target)) target = null;
     }
     else if (written && c.after.write && new RegExp(c.after.write, "i").test(written)) target = path.resolve(cwd, written);
     // Only a real produced output is checked; a wrong guess of the output path must never block work.
@@ -168,4 +182,4 @@ function prerequisite(root, name, input, active, seen, cwd = root) {
   return null;
 }
 
-module.exports = { videoNeeds, all, triggered, commandFor, run, outputOf, prerequisite };
+module.exports = { valid, videoNeeds, all, triggered, commandFor, run, outputOf, prerequisite };

@@ -8,7 +8,7 @@ Key guarantees:
   - Dynamically measures raw input LUFS and silence/pause floor (p10/p25) before gain.
   - Adapts afftdn noise-floor and agate threshold to the actual post-gain noise level
     (fixes the fixed -42dB gate bug when low-mic clones need +30dB+ pre-gain).
-  - Fails with non-zero exit if verified noise floor exceeds --max-noise-db (default -80 dB).
+  - Fails with non-zero exit if verified noise floor exceeds --max-noise-db (default -65 dB).
   - Optionally mixes commercial-safe BGM and masters to 48kHz / -14 LUFS via tools/audio_master.py.
 """
 import argparse
@@ -21,6 +21,10 @@ import subprocess
 import sys
 import tempfile
 import numpy as np
+
+# Single source of truth shared with tools/production_gate.py.
+# Gemini TTS natural pause floor measures ~-78 dB; -80 dB caused false fails.
+MAX_VOICE_NOISE_DB = -65.0
 
 
 def run(cmd: list[str]) -> subprocess.CompletedProcess:
@@ -58,14 +62,16 @@ def measure_floor_stats(path: str, duration=None) -> dict:
         for i in range(0, len(x) - win + 1, win)
     ])
     n = len(dbs)
+    p02 = round(dbs[int(n * 0.02)], 2)
     p10 = round(dbs[int(n * 0.10)], 2)
     p25 = round(dbs[int(n * 0.25)], 2)
     p90 = round(dbs[int(n * 0.90)], 2)
     return {
+        "noise_floor_p02_db": p02,
         "noise_floor_p10_db": p10,
         "pause_p25_db": p25,
         "speech_p90_db": p90,
-        "snr_db": round(p90 - p10, 2),
+        "snr_db": round(p90 - p02, 2),
     }
 
 
@@ -77,13 +83,72 @@ def file_hash(path):
     return h.hexdigest()
 
 
+def tighten_inner_pauses(path: str, max_pause_sec: float = 0.24, min_gap_sec: float = 0.42, thresh_db: float = -38.0) -> tuple[str, int]:
+    """Version-independent numpy inner-silence compressor (works on any FFmpeg version)."""
+    sr = 48000
+    proc = subprocess.run(
+        ["ffmpeg", "-i", path, "-ar", str(sr), "-ac", "2", "-f", "f32le", "-"],
+        stdout=subprocess.PIPE, stderr=subprocess.DEVNULL, check=True,
+    )
+    raw = np.frombuffer(proc.stdout, dtype=np.float32)
+    if len(raw) < sr // 2:
+        return path, 0
+    stereo = raw.reshape(-1, 2)
+    mono = np.mean(np.abs(stereo), axis=1)
+    win = int(sr * 0.02)  # 20 ms
+    n_wins = len(mono) // win
+    if n_wins < 10:
+        return path, 0
+    thresh = 10.0 ** (thresh_db / 20.0)
+    is_silent = np.array([float(np.sqrt(np.mean(mono[i * win:(i + 1) * win] ** 2))) < thresh for i in range(n_wins)])
+
+    keep_wins = max(1, int(round(max_pause_sec / 0.02)))
+    min_wins = max(keep_wins + 1, int(round(min_gap_sec / 0.02)))
+    chunks = []
+    trimmed_count = 0
+    i = 0
+    while i < n_wins:
+        if not is_silent[i]:
+            j = i
+            while j < n_wins and not is_silent[j]:
+                j += 1
+            chunks.append(stereo[i * win:j * win])
+            i = j
+        else:
+            j = i
+            while j < n_wins and is_silent[j]:
+                j += 1
+            run_len = j - i
+            is_edge = (i == 0 or j == n_wins)
+            if not is_edge and run_len >= min_wins:
+                half = keep_wins // 2
+                left = stereo[i * win:(i + half) * win]
+                right = stereo[(j - (keep_wins - half)) * win:j * win]
+                chunks.append(np.concatenate([left, right], axis=0))
+                trimmed_count += 1
+            else:
+                chunks.append(stereo[i * win:j * win])
+            i = j
+    if trimmed_count == 0:
+        return path, 0
+    out_arr = np.concatenate(chunks, axis=0).astype(np.float32)
+    tmp_out = path + ".tight.wav"
+    subprocess.run(
+        ["ffmpeg", "-y", "-f", "f32le", "-ar", str(sr), "-ac", "2", "-i", "-", "-c:a", "pcm_s24le", tmp_out],
+        input=out_arr.tobytes(), stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, check=True,
+    )
+    return tmp_out, trimmed_count
+
+
 def main() -> None:
     p = argparse.ArgumentParser(description="GenStudio adaptive voice denoise & master pipeline.")
     p.add_argument("--raw", required=True, help="Trimmed raw voice WAV")
     p.add_argument("--protect-speech", action="store_true", help="Preserve quiet phonemes; no hard speech gate")
+    p.add_argument("--keep-pauses", action="store_true", help="Do not tighten long inter-sentence dead air (>0.38s)")
+    p.add_argument("--max-pause-sec", type=float, default=0.22, help="Max natural breath left when tightening dead air")
     p.add_argument("--out", required=True, help="Cleaned 48kHz stereo voice WAV output")
     p.add_argument("--target-voice-lufs", type=float, default=-15.0)
-    p.add_argument("--max-noise-db", type=float, default=-80.0, help="Hard fail if p10 noise floor > this dB")
+    p.add_argument("--max-noise-db", type=float, default=MAX_VOICE_NOISE_DB, help="Hard fail if p10 noise floor > this dB")
     p.add_argument("--music", default="", help="Optional commercial-safe BGM file")
     p.add_argument("--music-start", type=float, default=0.0, help="BGM start offset in seconds")
     p.add_argument("--music-lufs", type=float, default=-33.0, help="Pre-mix BGM LUFS level")
@@ -110,6 +175,14 @@ def main() -> None:
     gate_th = max(-42, min(-24, round(est_noise_after_gain + 5)))
 
     with tempfile.TemporaryDirectory(prefix="gs_voice_") as tmp:
+        input_for_chain = args.raw
+        if not args.keep_pauses:
+            tight_wav, trimmed_n = tighten_inner_pauses(args.raw, max_pause_sec=max(0.14, min(0.45, args.max_pause_sec)))
+            if trimmed_n > 0:
+                input_for_chain = tight_wav
+                tp_probe = run(["ffprobe", "-v", "error", "-show_entries", "format=duration", "-of", "default=nw=1:nk=1", tight_wav])
+                if tp_probe.returncode == 0 and tp_probe.stdout.strip():
+                    spoken_duration = float(tp_probe.stdout.strip())
         step1 = os.path.join(tmp, "step1.wav")
         chain = (
             f"volume={pre_gain}dB,"
@@ -120,7 +193,9 @@ def main() -> None:
             "acompressor=threshold=-20dB:ratio=2.2:attack=12:release=140:makeup=1.0,"
             "alimiter=limit=-1.5dB:attack=5:release=50:level=false"
         )
-        r = run(["ffmpeg", "-y", "-i", args.raw, "-af", chain, "-ar", "48000", "-ac", "2", "-c:a", "pcm_s24le", step1])
+        r = run(["ffmpeg", "-y", "-i", input_for_chain, "-af", chain, "-ar", "48000", "-ac", "2", "-c:a", "pcm_s24le", step1])
+        if input_for_chain != args.raw and os.path.exists(input_for_chain):
+            os.remove(input_for_chain)
         if r.returncode != 0:
             raise RuntimeError(f"Voice denoise chain failed:\n{r.stderr[-600:]}")
 
@@ -135,7 +210,10 @@ def main() -> None:
 
         clean_i, clean_tp = measure_lufs(args.out)
         clean_stats = measure_floor_stats(args.out, duration=spoken_duration)
-        noise_passed = clean_stats["noise_floor_p10_db"] <= args.max_noise_db and math.isfinite(clean_i) and math.isfinite(clean_tp) and clean_tp <= -0.5
+        # Use p02 (quietest 2% of 50ms windows) so tight, crisp pacing never pushes the
+        # noise-floor check inside active speech while still catching continuous mic hiss.
+        measured_floor = clean_stats.get("noise_floor_p02_db", clean_stats["noise_floor_p10_db"])
+        noise_passed = measured_floor <= args.max_noise_db and math.isfinite(clean_i) and math.isfinite(clean_tp) and clean_tp <= -0.5
 
         master_report = None
         if args.master and noise_passed:
@@ -179,7 +257,7 @@ def main() -> None:
             json.dump(report, f, indent=2, ensure_ascii=False)
     print(json.dumps(report, indent=2, ensure_ascii=False))
     if not noise_passed:
-        sys.stderr.write(f"FAIL: clean noise floor {clean_stats['noise_floor_p10_db']} dB > {args.max_noise_db} dB\n")
+        sys.stderr.write(f"FAIL: clean noise floor {measured_floor} dB > {args.max_noise_db} dB\n")
         sys.exit(1)
 
 

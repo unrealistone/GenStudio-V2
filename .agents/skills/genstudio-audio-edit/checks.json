@@ -1,6 +1,7 @@
 [
   {
     "id": "audio-master",
+    "outputs": "\\.(?:wav|mp3|m4a|aac|flac)$",
     "after": {
       "cmd": "(?:audio_master|voice_pipeline)\\.py"
     },
@@ -9,6 +10,7 @@
   },
   {
     "id": "voice-gaps",
+    "outputs": "\\.(?:wav|mp3|m4a|aac|flac)$",
     "after": {
       "cmd": "production_run\\.py[\"']?\\s+voice\\b"
     },
@@ -18,6 +20,7 @@
   },
   {
     "id": "voice-gaps-direct",
+    "outputs": "\\.(?:wav|mp3|m4a|aac|flac)$",
     "after": {
       "cmd": "(?:voice_pipeline|tts_natural|voice_clone_tr)\\.py"
     },

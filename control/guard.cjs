@@ -30,7 +30,7 @@ const SHELLS = new Set(["Bash", "PowerShell", "exec_command", "shell_command", "
 const PROTECTED = ["RULES.md", "CLAUDE.md", "AGENTS.md", "control", ".claude", ".codex", ".agents", ".git", "brands", "modal_app", "managed",
   // the executor and every checker: an agent must not loosen the test its own output has to pass
   ...["production_run.py", "production_gate.py", "tts_natural.py", "audio_master.py", "voice_integrity.py", "voice_pipeline.py", "script_check.py", "asset_gate.py",
-    "givemotion_render.py", "subtitle_check.py", "motion_check.py", "speech_gap_check.py", "critic_pack.py", "cut_boundary_check.py", "cad_verify.py",
+    "givemotion_render.py", "motion_engines.py", "subtitle_check.py", "motion_check.py", "speech_gap_check.py", "critic_pack.py", "cut_boundary_check.py", "cad_verify.py", "color_check.py", "type_check.py", "sahi_scene_check.py",
     "capabilities.cjs", "plan_parts.cjs", "brain_path.py", "modal_bridge.py", "modal_job.py", "creative_work.py", "work_units.py",
     "production_inputs.py", "input_contract.py", "learning.cjs", "route_project.py"].map(f => "tools/" + f)];
 const WRITE_OPS = /(?:(?:^|[^0-9&<])>>?(?!&)|\btee\b|\brm\b|\bmv\b|\bcp\b|\bsed\s+-i|\bperl\s+-[a-z]*i|\btruncate\b|\bdd\b|\bln\b|\binstall\b|\bchmod\b|\bSet-Content\b|\bAdd-Content\b|\bOut-File\b|\bRemove-Item\b|\bMove-Item\b|\bCopy-Item\b|\bNew-Item\b|\bgit\s+(?:checkout|restore|rm|mv)\b)/i;
@@ -239,8 +239,40 @@ function decide({ name, input = {}, root, cwd, active, repoGranted, userText = "
   const pre = require("./checks.cjs").prerequisite(root, name, input, active, seen, cwd);
   if (pre) return pre.skill + ": " + pre.say + " (" + pre.rule + "). Bunu yap, sonra aynı çağrıyı tekrarla.";
   // madde 7: a stage whose skill check failed is not handed to the next stage until it passes
-  if (seen.unmet?.size) { const p = nextStageBlocked(root, name, input, cwd, [...seen.unmet.values()]); if (p) return p; }
+  const unmet = [...(seen.unmet?.values() ?? [])].filter(u => require("./checks.cjs").valid(root, u));
+  if (unmet.length) { const p = nextStageBlocked(root, name, input, cwd, unmet); if (p) return p; }
+  // hard -sahi / Sahi brand enforcement: block visual render/assemble/finish until all Sahi pillars are actually read & generated
+  if (active.production?.kind === "video" && isSahiTask(active, userText) && visualProductionStep(name, c)) {
+    const sm = sahiMissing(root, active, seen);
+    if (sm) return sm;
+  }
   return null;
+}
+
+function isSahiTask(active, userText) {
+  if (active?.production?.brand === "sahi") return true;
+  const src = [active?.text, ...(active?.refinements ?? []), userText].join(" ");
+  return /(?:^|\s)-sahi\b|\bsahi\s+(?:futbol|teknoloji|gündem|gundem|belgesel|ekonomi|spor|bilim|kültür|kultur|sinema)\b/i.test(src);
+}
+function visualProductionStep(name, c) {
+  return SHELLS.has(name) && /production_run\.py["']?\s+(?:assemble|finish)\b|givemotion_render\.py|motion_engines\.py|givemotion\s+render|render_webgl\.mjs|render_webcodecs\.mjs|hyperframes\s+render|remotion\s+render|\bblender\b[^\n]*\s-a\b/.test(c);
+}
+function sahiMissing(root, active, seen) {
+  const read = [...(seen?.read ?? [])].map(p => String(p).replace(/\\/g, "/"));
+  const hasRead = rel => read.some(p => p.endsWith("/" + rel) || p === rel);
+  const missing = [];
+  if (!hasRead("brands/sahi/BRAND.md")) missing.push("brands/sahi/BRAND.md oku");
+  for (const sk of ["genstudio-color", "genstudio-typography", "sahi-style", "sahi-canvas"]) {
+    if (!seen?.skills?.has(sk)) missing.push(skillPath(sk) + " oku");
+  }
+  if (!hasRead("brands/sahi/canvas-kit/sahi-canvas-kit.js")) missing.push("brands/sahi/canvas-kit/sahi-canvas-kit.js oku");
+  const ws = active?.production?.workspace;
+  if (ws) {
+    if (!fs.existsSync(path.join(ws, "color_script.json"))) missing.push("color_palette.py çalıştır (color_script.json yok)");
+    if (!fs.existsSync(path.join(ws, "type_script.json"))) missing.push("type_system.py çalıştır (type_script.json yok)");
+  }
+  if (!missing.length) return null;
+  return "Sahi (-sahi) zorunluluğu: görsel/render/birleştirme öncesi şu adımlar eksik: " + missing.join("; ") + ". Bunları tamamla, sonra aynı çağrıyı tekrarla.";
 }
 
 // AI Brain notes the brand profile names as its expertise (e.g. Sahi: vertical editorial design, natural Turkish voice).
@@ -268,7 +300,7 @@ function brainLooked(active, seen) {
   return false;
 }
 function productionStep(name, c) {
-  return SHELLS.has(name) && /production_run\.py["']?\s+(?:execute|voice|assemble|finish)\b|givemotion_render\.py|givemotion\s+render|render_webgl\.mjs|render_webcodecs\.mjs|hyperframes\s+render|remotion\s+render|\bblender\b[^\n]*\s-a\b/.test(c);
+  return SHELLS.has(name) && /production_run\.py["']?\s+(?:execute|voice|assemble|finish)\b|givemotion_render\.py|motion_engines\.py|givemotion\s+render|render_webgl\.mjs|render_webcodecs\.mjs|hyperframes\s+render|remotion\s+render|\bblender\b[^\n]*\s-a\b/.test(c);
 }
 function nextStageBlocked(root, name, input, cwd, unmet) {
   const c = cmdOf(input), skills = new Set(unmet.map(u => u.skill)), outs = new Set(unmet.map(u => u.out));
@@ -294,4 +326,4 @@ function nextStageBlocked(root, name, input, cwd, unmet) {
 
 const check = decide;
 
-module.exports = { check, decide, callKey, isProtected, relInRoot, READ_ONLY, WRITES, SHELLS, skillMap };
+module.exports = { check, decide, callKey, isProtected, relInRoot, READ_ONLY, WRITES, SHELLS, skillMap, isSahiTask, sahiMissing };

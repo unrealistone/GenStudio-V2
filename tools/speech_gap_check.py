@@ -15,7 +15,7 @@ import sys
 def main() -> int:
     p = argparse.ArgumentParser(description=__doc__)
     p.add_argument("audio")
-    p.add_argument("--max", type=float, default=0.75)
+    p.add_argument("--max", type=float, default=0.55)
     p.add_argument("--noise", type=float, default=-35.0)
     a = p.parse_args()
     if not shutil.which("ffmpeg"):

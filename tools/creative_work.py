@@ -196,7 +196,8 @@ def prepare(project, request):
             if item and item["format"] == "story" and phase != "script":
                 fail("Metin yalnız script uzmanlığı ile oluşturulur.")
             if item and item["format"] == "text":
-                if phase != "visual" or not re.fullmatch(r"(?:scenes|build)/[a-zA-Z0-9_/-]+\.(?:html|json)", item["path"]):
+                score = phase == "audio" and selected.get("operator", {}).get("selected") == "ft-score" and re.fullmatch(r"audio/[a-zA-Z0-9_/-]+\.json", item["path"])
+                if not score and (phase != "visual" or not re.fullmatch(r"(?:scenes|build)/[a-zA-Z0-9_/-]+\.(?:html|json)", item["path"])):
                     fail("Yaratıcı sahne yalnız visual bağlamında ve sahne klasöründe oluşturulur.")
         # In current workflows, an attached quote alone cannot satisfy the
         # specialist/factual input requirement. The compiled value must be
@@ -290,7 +291,9 @@ def execute(project, request):
             accepted = None
             if j.get("workflow") == 2:
                 from input_contract import check_story, check_facts
-                check_story(j["phase_contexts"]["script"], text)
+                script_ctx = j.get("phase_contexts", {}).get("script")
+                if script_ctx:
+                    check_story(script_ctx, text)
                 if j.get("news"):
                     check_facts(text, read_json(p / "claims.json"))
             if j.get("workflow") == 2 and j.get("news"):

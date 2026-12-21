@@ -1,0 +1,6 @@
+moderngl==5.13.0
+glcontext==3.3.0
+imageio-ffmpeg==0.8.2
+numpy>=1.26
+scipy>=1.11
+pillow>=10

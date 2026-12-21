@@ -32,6 +32,7 @@ def main() -> None:
                    help="Install the optional Playwright renderer dependency when the approved task needs it.")
     p.add_argument("--with-showreel", action="store_true", help="Install the local showreel renderer and browser.")
     p.add_argument("--with-givemotion", action="store_true", help="Check GiveMotion and install Chrome if missing.")
+    p.add_argument("--with-motion-engines", action="store_true", help="Install FT-Motion and optional ReelForge GPU dependencies.")
     args = p.parse_args()
 
     if not args.skip_pip:
@@ -69,12 +70,23 @@ def main() -> None:
             p.error("--with-showreel requires npm and Node.js 22+")
         prefix = os.path.join(ROOT, ".genstudio", "showreel-tools")
         if run([npm_bin, "install", "--prefix", prefix, "--save-exact", "--no-audit",
-                "--no-fund", "hyperframes@0.10.10"]) != 0:
+                "--no-fund", "hyperframes@0.10.58"]) != 0:
             sys.exit(1)
         cli = os.path.join(prefix, "node_modules", "hyperframes", "bin", "hyperframes.mjs")
         node = shutil.which("node")
         if not node or run([node, cli, "browser", "ensure"]) != 0:
             sys.exit(1)
+    if args.with_motion_engines:
+        if not npm_bin or run([npm_bin, "ci", "--no-audit", "--no-fund", "--ignore-scripts"],
+                              cwd=os.path.join(ROOT, "engine", "ft-motion")):
+            sys.exit("FT-Motion dependency installation failed")
+        gpu_target = os.path.join(ROOT, "tools", ".runtime", "reelforge-gpu")
+        if run([sys.executable, "-m", "pip", "install", "--target", gpu_target,
+                "-r", os.path.join(ROOT, "engine", "reelforge-gpu", "requirements.txt")]):
+            print("[WARN] ReelForge optional GPU dependencies could not be installed.")
+        from motion_engines import ready
+        for engine in ("ft-motion", "ft-score", "reelforge-gpu"):
+            print(engine, "ready" if ready(engine) else "unavailable in this environment")
 
     print("\n--- Verifying environment & control tests ---")
     rc = run([sys.executable, os.path.join(ROOT, "tools", "check_env.py")])

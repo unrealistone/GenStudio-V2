@@ -13,8 +13,12 @@ function candidates(root, need, limit = 8, catalog = null) {
   try {
     const query = words(need);
     const inventory = catalog ?? scan({ root, cwd: root, query });
-    return select(inventory, query, limit * 3).items
-      .filter(i => KINDS.has(i.kind) && String(i.entry ?? "").startsWith(root))
+    const local = inventory.items.filter(i => {
+      if (!KINDS.has(i.kind) || !i.entry) return false;
+      const relative = path.relative(root, i.entry);
+      return relative && !relative.startsWith(".." + path.sep) && relative !== ".." && !path.isAbsolute(relative);
+    });
+    return select({...inventory, items: local}, query, limit * 3).items
       .map(i => ({ kind: i.kind, name: i.name, path: rel(root, i.entry), description: String(i.description ?? "").replace(/\s+/g, " ").slice(0, 140) }))
       .filter((c, i, all) => c.kind !== "skill" || all.findIndex(o => o.kind === "skill" && o.name === c.name) === i)
       .slice(0, limit);

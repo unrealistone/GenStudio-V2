@@ -8,7 +8,7 @@ description: >-
 
 # Ses Tasarımı, Miksaj ve Yayın Çıkışı
 
-Ses kalitesi, videonun profesyonellik algısının yarısıdır. **Python sinüs dalgalarıyla yapay ses efekti (ıslık, bip, sahte patlama/rüzgâr) üretmek kesinlikle yasaktır.**
+Ses kalitesi, videonun profesyonellik algısının yarısıdır. Gerçekçi ortam, Foley ve fiziksel ses efektleri için kaydedilmiş ticari güvenli malzeme kullan. Özgün elektronik müzik ve beat tabanlı motion score gerektiğinde FT-Motion DSP'nin müzik enstrümanları, `operation=score` ve `feature=ft-score`, uygun bir kayıtlı adaydır. Beat'leri proje görsel zaman çizelgesiyle paylaş; score WAV'ını mevcut miks aşamasına geçir.
 
 ## 1. Gerçek ve Ticari Güvenli Ses Kaynakları (Google Drive Kütüphanesi)
 - Google Drive ortak klasörünü açmak için (henüz yoksa):
@@ -50,7 +50,7 @@ Bu araç şunları teknik olarak garanti eder:
 
 ## Uygulama kontrolü
 Bu skill'i uygularken, her adımdan önce ve adımı yaptıktan hemen sonra kendine sor. Bir maddeye "hayır" diyorsan devam etmeden o anda düzelt.
-- Ses efekti gerçek, ticari güvenli kaynaktan mı (Sonniss/Freesound CC0/Kenney); sinüs dalgasıyla sahte efekt yok mu?
+- Gerçekçi ortam ve ses efekti ticari güvenli kaynaktan mı (Sonniss/Freesound CC0/Kenney)? Elektronik score varsa seçilen müzikal hit'ler gerçek görsel event'lerle uyumlu mu?
 - Ham ses çok kısıksa önce LUFS ölçüp ön kazanç/temizlik yaptın mı?
 - Miksi `audio_master.py --polish` ile mi yapıyorsun (sidechain ducking, -14 LUFS / -1.5 dBTP, 48 kHz stereo)?
 - Birleştirmede `-c:a aac -b:a 256k -ar 48000 -ac 2` kullanıyor musun?

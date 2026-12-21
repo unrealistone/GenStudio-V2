@@ -33,8 +33,8 @@ function describe(text,profile=intent.profile(text)){
   const brand=profile.brand??null;
   const channel=profile.channel??null;
   const genre=/\b(?:tutorial|ekran kaydi|egitim videosu)\b/.test(s)?"tutorial-screen":/\bbelgesel\b/.test(s)?"documentary-history":/\b(?:roportaj|talking head)\b/.test(s)?"talking-head-broll":/\bshowreel\b/.test(s)?"motion-showreel":aspect==="9:16"?"shorts-kinetic":"hybrid";
-  const voice=/\b(?:seslendirm\w*|ses klon\w*|tts)\b/.test(s),clone=/\b(?:ses klon\w*|kendi sesim\w*)\b/.test(s),gemini=/\bgemini\b/.test(s)||(audio&&profile.voiceProvider==="gemini")||(audio&&profile.brand==="sahi"&&!/\belevenlabs\b/.test(s));
-  return {schema:1,id:crypto.randomUUID(),kind:audio?"audio":script?"script":"video",creative_protocol:!audio,managed_host:true,native_host:true,durationSeconds:duration,aspect,brand,channel,genre,voice:audio||(!script&&voice),clone:!script&&(clone||(audio&&profile.clone===true)),gemini:!script&&gemini,
+  const voice=/\b(?:seslendirm\w*|ses klon\w*|tts)\b/.test(s),clone=/\b(?:ses klon\w*|kendi sesim\w*)\b/.test(s),voiceName=/\b(daro|charon)\b/.exec(s)?.[1]?.replace(/^./,c=>c.toUpperCase())??null,gemini=/\bgemini\b/.test(s)||!!voiceName||(audio&&profile.voiceProvider==="gemini")||(audio&&profile.brand==="sahi"&&!/\belevenlabs\b/.test(s));
+  return {schema:1,id:crypto.randomUUID(),kind:audio?"audio":script?"script":"video",creative_protocol:!audio,managed_host:true,native_host:true,durationSeconds:duration,aspect,brand,channel,genre,voice:audio||(!script&&voice),clone:!script&&(clone||(audio&&profile.clone===true)),gemini:!script&&gemini,voiceName,
     requiresPhoto:/\bgercek\s+(?:gorsel\w*|fotograf\w*)/.test(s),requiresFootage:/\bgercek\s+(?:video\w*|klip\w*|gorsel\w*\s+ve\s+video\w*)/.test(s),
     news:!audio&&(profile.news===true||/\b(?:gundem|haber)\b/.test(s)),realMedia:/\bgercek\s+(?:gorsel\w*|goruntu\w*|video\w*|klip\w*)/.test(s),
     freshProject:/\b(?:yeni klasor|yeni proje|sifirdan)\b/.test(s),drive:/\bdrive\b|\bdrivede\b|\bdrive[’']?da\b/.test(s),
@@ -46,7 +46,7 @@ function prepare(active,root,home=os.homedir()){
   const tool=path.join(root,"tools","production_run.py");
   let failure="Üretim hazırlığı çalışmadı.";
   for(const python of process.platform==="win32"?["python","py"]:["python3","python"]){
-    const r=spawnSync(python,[tool,"prepare"],{input:JSON.stringify(spec),cwd:root,encoding:"utf8",timeout:5000,maxBuffer:512*1024,windowsHide:true,env:{...process.env,GENSTUDIO_PREFLIGHT_LOCAL_ONLY:"1",GENSTUDIO_JOB_HOME:process.env.GENSTUDIO_JOB_HOME||path.join(os.tmpdir(),"GenStudioWork")}});
+    const r=spawnSync(python,[tool,"prepare"],{input:JSON.stringify(spec),cwd:root,encoding:"utf8",timeout:30000,maxBuffer:512*1024,windowsHide:true,env:{...process.env,GENSTUDIO_PREFLIGHT_LOCAL_ONLY:"1",GENSTUDIO_JOB_HOME:process.env.GENSTUDIO_JOB_HOME||path.join(os.tmpdir(),"GenStudioWork")}});
     if(r.error?.code==="ENOENT")continue;
     if(r.status===0){try{const result=JSON.parse(r.stdout);if(result.ok&&path.isAbsolute(result.workspace))return {...active,production:{...p,prepareAttempted:true,...result}};}catch{}}
     break;

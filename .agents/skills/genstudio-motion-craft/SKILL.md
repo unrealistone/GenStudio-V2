@@ -8,8 +8,8 @@ description: >-
 
 # Hareket Tasarımı, Tipografi ve Slop-Karşıtı Zanaat
 
-Yeni motion sahnesinde ilk aday GiveMotion. GenStudio araştırmasını, kanalın görsel dilini, AI Brain notlarını ve temizlenmiş sesin gerçek zamanlarını koru. Görsel bağlamdaki givemotion/SKILL.md kompozisyon ve hareket kurallarını kullan, bir kuralını from_basis ile HTML'e bağla. Paket içindeki ilgili references dosyasına gerektiğinde bak. Bağımsız GiveMotion akışındaki metin, ses ve teslim adımlarını burada tekrarlama.
-Sahneye özel klasöre HTML ve doğrulanmış medya koy. creative visual içinde operator render ve feature=givemotion seç. Hazır değilse mevcut uygun motoru kullan. Klipleri koru. GenStudio assemble ile bağlanacak altyazıyı sahnede tekrarlama. Ayrıntılar engine/givemotion/README.md içinde.
+Yeni motion sahnesinde GiveMotion, FT-Motion, ReelForge GPU ve mevcut diğer motorları kaynak biçimi ve sahnenin ihtiyacına göre karşılaştır. GenStudio araştırmasını, kanalın görsel dilini, AI Brain notlarını ve temizlenmiş sesin gerçek zamanlarını koru. GiveMotion seçildiğinde görsel bağlamdaki givemotion/SKILL.md kurallarını kullan, bir kuralını from_basis ile HTML'e bağla. Paket içindeki ilgili references dosyasına gerektiğinde bak. Bağımsız GiveMotion akışındaki metin, ses ve teslim adımlarını burada tekrarlama.
+HTML sahnesi için creative visual içindeki render operatoründe seçilen HTML motorunu belirt. Canvas morfları, grafikleri ve kod tabanlı 3D için `feature=ft-motion`, SDF ve GLSL GPU sahneleri için `feature=reelforge-gpu` JSON kontratlarını incele. Native HTML/GSAP HyperFrames sahnesinde `feature=hyperframes` ve index.html kullan. Seçilebilirliği catalog üzerinden doğrula. Motor rehberleri engine/ft-motion/README.md, engine/reelforge-gpu/README.md ve engine/hyperframes/README.md içindedir; showreel işinde genstudio-motion-reel uzmanlığını kullan. Klipleri koru. GenStudio assemble ile bağlanacak altyazıyı sahnede tekrarlama.
 
 Profesyonel bir videoyu amatör "yapay zekâ slaytı"ndan ayıran şey teknoloji değil, **kompozisyon, ritim, tipografi ve ölçülü harekettir.**
 

@@ -1,0 +1,27 @@
+[
+  {
+    "id": "palette-before-scene",
+    "jobs": [
+      "video"
+    ],
+    "before": {
+      "write": "(?:^|[\\\\/])scenes?[\\\\/][^\\\\/]+\\.html$"
+    },
+    "requires": [
+      {
+        "ran": "color_palette\\.py",
+        "say": "Sahne HTML'i yazmadan önce python tools/color_palette.py --domain <alan> --mood <duygu> --out-dir <proje> ile color_script.json ve palette.css üret (genstudio-color)"
+      }
+    ],
+    "rule": "sahne yazımı içerik tabanlı renk paleti üretilmeden başlamaz"
+  },
+  {
+    "id": "scene-color-gate",
+    "after": {
+      "write": "(?:^|[\\\\/])scenes?[\\\\/][^\\\\/]+\\.html$"
+    },
+    "skip": "node_modules|(?:^|[\\\\/])(?:tools|control|managed|tests|engine|\\.agents|\\.claude)[\\\\/]",
+    "run": "python tools/color_check.py {out}",
+    "rule": "sahne HTML'i palet disiplini, data-beat rolü, APCA kontrast, OLED halation ve H.264 4:2:0 renk kapısından geçmeli"
+  }
+]

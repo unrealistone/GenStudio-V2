@@ -1,0 +1,18 @@
+[
+  {
+    "id": "read-sahi-canvas-kit",
+    "jobs": [
+      "video"
+    ],
+    "before": {
+      "write": "(?:^|[\\\\/])scenes?[\\\\/][^\\\\/]+\\.html$"
+    },
+    "requires": [
+      {
+        "read": "brands[\\\\/]sahi[\\\\/]canvas-kit[\\\\/]sahi-canvas-kit\\.js$",
+        "say": "Sahne yazmadan önce brands/sahi/canvas-kit/sahi-canvas-kit.js dosyasını oku ve mekaniklerini gerçekten kullan (sahi-canvas)"
+      }
+    ],
+    "rule": "Sahi sahnesi canvas-kit kodunu okumadan yazılmaz"
+  }
+]

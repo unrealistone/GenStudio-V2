@@ -1,0 +1,27 @@
+[
+  {
+    "id": "type-before-scene",
+    "jobs": [
+      "video"
+    ],
+    "before": {
+      "write": "(?:^|[\\\\/])scenes?[\\\\/][^\\\\/]+\\.html$"
+    },
+    "requires": [
+      {
+        "ran": "type_system\\.py",
+        "say": "Sahne HTML'i yazmadan önce python tools/type_system.py --domain <alan> --mood <duygu> --aspect <oran> --out-dir <proje> ile type_script.json ve typography.css üret (genstudio-typography)"
+      }
+    ],
+    "rule": "sahne yazımı yerel Türkçe doğrulanmış tipografi sistemi üretilmeden başlamaz"
+  },
+  {
+    "id": "scene-type-gate",
+    "after": {
+      "write": "(?:^|[\\\\/])scenes?[\\\\/][^\\\\/]+\\.html$"
+    },
+    "skip": "node_modules|(?:^|[\\\\/])(?:tools|control|managed|tests|engine|\\.agents|\\.claude)[\\\\/]",
+    "run": "python tools/type_check.py {out}",
+    "rule": "sahne HTML'i lang=tr, Türkçe doğrulanmış foundry font, aksan kesilme koruması ve mobil boyut kapısından geçmeli"
+  }
+]

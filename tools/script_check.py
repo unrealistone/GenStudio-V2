@@ -195,9 +195,13 @@ def find_project(path: str) -> str | None:
         d = parent
 
 
-def read(path: str) -> str:
+def raw_read(path: str) -> str:
     with open(path, "r", encoding="utf-8-sig") as f:
-        text = f.read()
+        return f.read()
+
+
+def read(path: str) -> str:
+    text = raw_read(path)
     # 01_story_radio.json: check the spoken text itself, not the JSON wrapper.
     if path.lower().endswith(".json"):
         try:
@@ -234,7 +238,7 @@ def evaluate_story(project: str, text: str, job: dict) -> dict:
         problems.append("metin Drive'daki bir proje klasöründe değil (adım 0); geçici klasörde kontrol yöntemden geçmiş sayılmaz")
     problems.extend(material_problems(material))
     try:
-        claims = json.loads(read(os.path.join(project, "claims.json")))
+        claims = json.loads(raw_read(os.path.join(project, "claims.json")))
         if not isinstance(claims, list) or not claims:
             problems.append("claims.json boş (adım 2: iddialar iki kaynakla kaydedilir)")
         else:
@@ -254,7 +258,7 @@ def evaluate_story(project: str, text: str, job: dict) -> dict:
             problems.append(f"critic/{name}.json yok: ayrı ajanla {name} kontrolü yapılmadı (adım {step})")
             continue
         try:
-            rec = json.loads(read(rec_path))
+            rec = json.loads(raw_read(rec_path))
         except Exception:
             rec = {}
         if str(rec.get("verdict", "")).upper() != "PASS":
@@ -289,11 +293,11 @@ def record_result(project: str, out: dict) -> None:
             os.remove(stale)
 def final(project: str) -> int:
     try:
-        job = json.loads(read(os.path.join(project, "job.json")))
+        job = json.loads(raw_read(os.path.join(project, "job.json")))
     except (OSError, ValueError):
         job = {}
     try:
-        story = json.loads(read(os.path.join(project, "01_story_radio.json")))
+        story = json.loads(raw_read(os.path.join(project, "01_story_radio.json")))
         text = story.get("radio_cut_text") or ""
     except Exception as e:
         print(json.dumps({"passed": False, "problems": [f"01_story_radio.json okunamadı: {e}"]}, ensure_ascii=False))

@@ -33,6 +33,8 @@ Tasarım odaklı kompozisyonlarda (marka, ürün, lansman, showreel, motion grap
 7. **Ses Sağlığı:** `report.json` içinde `audio_sample_rate == 48000`, hedef `-14 LUFS` civarı ve kırpılma (`TP > -0.5`) yok mu?
 8. **İlkel Çizim, AI Slayt Şablonu ve Önizleme Kapısı:** Gerçek varlık yerine ilkel şekil/kaba harita çizimi, tekrar eden AI slayt kalıbı, konuya/cümleye aykırı yabancı görsel unsur ya da temizlenmemiş kesim artığı varsa çıktı doğrudan **KALDI** sayılır; uzun tam render başlatılmadan önce tüm sahneleri kapsayan hızlı bir önizleme tablosu mutlaka gözle kontrol edilir.
 
+Motion reel için `operation=review`, `feature=motion-analysis` kayıtlı analizini seçebilirsin. engine/motion-review/README.md içindeki Mort1d ve Motionsmith native ölçümleri görsel hit/beat, ses onset ve frekans dengesini gösterir. Seamless loop isteniyorsa loop-analysis özelliğini kullan. Gerçek görsel hit zamanlarını event_times olarak ver ve native kare tablolarına bak.
+
 ## 3. Karar ve Dürüstlük Kuralı
 - Herhangi bir kriter **3 veya altındaysa** ya da `report.json` içinde teknik uyarı (`warnings`) varsa çıktı **KALDI** sayılır; sorunlar maddelenip kökünden düzeltilir.
 - Dinleyemediğin ses hissiyatını dinlemiş gibi iddia etme; teknik ölçümleri verip kulak kontrolü gerektiğini açıkça söyle.

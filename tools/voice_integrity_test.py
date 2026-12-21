@@ -25,4 +25,22 @@ class IntegrityTests(unittest.TestCase):
     def test_no_cut_close_words(self):
         w=words(('Hazırız',.1,.5),('bir',.51,.7),('şey',.8,1.2),('Bitti',1.6,2))
         with self.assertRaises(ValueError): crop_bounds('bir şey',w,2.1,True)
+    def test_tolerates_foreign_proper_noun_asr_variants(self):
+        res=align('Dune ve Villeneuve ile Chani sahnesi',words(('Dün',0,.3),('ve',.35,.5),('Vilnöv',.55,.9),('ile',.95,1.1),('Çani',1.15,1.5),('sahnesi',1.55,2.0)))
+        self.assertTrue(res['complete'])
+        self.assertGreaterEqual(len(res['tolerated_proper_nouns']),2)
+    def test_still_rejects_wrong_turkish_word(self):
+        res=align('kısa bir hikaye başladı',words(('kısa',0,.3),('bir',.35,.5),('araba',.55,.9),('başladı',.95,1.3)))
+        self.assertFalse(res['complete'])
+    def test_spelling_variants_never_reject_clean_speech(self):
+        res=align('OpenAI 15 bin ajan ve %77 oran',words(('Open',0,.2),('AI',.2,.4),('15000',.5,1.0),('ajan',1.1,1.4),('ve',1.5,1.6),('yüzde',1.7,1.9),('77',1.9,2.2),('oran',2.3,2.6)))
+        self.assertTrue(res['complete'],res['errors'])
+    def test_number_words(self):
+        from voice_integrity import number_words
+        self.assertEqual(number_words(15000),['on','beş','bin'])
+        self.assertEqual(number_words(1000),['bin'])
+        self.assertEqual(number_words(365),['üç','yüz','altmış','beş'])
+    def test_dropped_word_still_rejected(self):
+        res=align('OpenAI yeni ajan modelini duyurdu',words(('Open',0,.2),('AI',.2,.4),('ajan',.5,.8),('modelini',.9,1.2),('duyurdu',1.3,1.6)))
+        self.assertFalse(res['complete'])
 if __name__=='__main__':unittest.main()

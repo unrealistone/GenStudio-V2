@@ -1,0 +1,256 @@
+{
+  "schema_version": "1.0",
+  "brand": "sahi",
+  "domain": "doc",
+  "domain_label": "Sahi Belgesel",
+  "mood": "cinematic",
+  "theme": "dark",
+  "harmony": "split-complementary",
+  "subject_hex": null,
+  "extraction": null,
+  "avoid_pair": null,
+  "tokens": {
+    "bg-canvas": "#141311",
+    "surface-1": "#1D1B18",
+    "surface-2": "#272420",
+    "surface-tinted": "#291F12",
+    "border": "#3A352E",
+    "text-high": "#F2EDE4",
+    "text-headline": "#E6E0D5",
+    "text-mid": "#C2BBB0",
+    "text-low": "#8E877C",
+    "accent-primary": "#E6AF67",
+    "accent-secondary": "#96EFF8",
+    "accent-muted": "#A68A66",
+    "accent-tension": "#FFA59B"
+  },
+  "token_details": {
+    "bg-canvas": {
+      "hex": "#141311",
+      "oklch": [
+        0.1871,
+        0.0043,
+        84.59
+      ],
+      "apca_on_canvas": 0.0
+    },
+    "surface-1": {
+      "hex": "#1D1B18",
+      "oklch": [
+        0.2232,
+        0.0065,
+        78.19
+      ],
+      "apca_on_canvas": 0.0
+    },
+    "surface-2": {
+      "hex": "#272420",
+      "oklch": [
+        0.2621,
+        0.0086,
+        75.22
+      ],
+      "apca_on_canvas": 0.0
+    },
+    "surface-tinted": {
+      "hex": "#291F12",
+      "oklch": [
+        0.2473,
+        0.0274,
+        73.3
+      ],
+      "apca_on_canvas": 0.0
+    },
+    "border": {
+      "hex": "#3A352E",
+      "oklch": [
+        0.3318,
+        0.0139,
+        76.39
+      ],
+      "apca_on_canvas": 0.0
+    },
+    "text-high": {
+      "hex": "#F2EDE4",
+      "oklch": [
+        0.9475,
+        0.0131,
+        82.4
+      ],
+      "apca_on_canvas": 95.74
+    },
+    "text-headline": {
+      "hex": "#E6E0D5",
+      "oklch": [
+        0.9084,
+        0.0162,
+        82.79
+      ],
+      "apca_on_canvas": 87.56
+    },
+    "text-mid": {
+      "hex": "#C2BBB0",
+      "oklch": [
+        0.7947,
+        0.0172,
+        79.33
+      ],
+      "apca_on_canvas": 65.52
+    },
+    "text-low": {
+      "hex": "#8E877C",
+      "oklch": [
+        0.6263,
+        0.0182,
+        79.3
+      ],
+      "apca_on_canvas": 37.86
+    },
+    "accent-primary": {
+      "hex": "#E6AF67",
+      "oklch": [
+        0.7899,
+        0.1103,
+        72.51
+      ],
+      "apca_on_canvas": 64.04
+    },
+    "accent-secondary": {
+      "hex": "#96EFF8",
+      "oklch": [
+        0.8992,
+        0.0863,
+        203.96
+      ],
+      "apca_on_canvas": 87.74
+    },
+    "accent-muted": {
+      "hex": "#A68A66",
+      "oklch": [
+        0.6503,
+        0.0605,
+        73.42
+      ],
+      "apca_on_canvas": 41.22
+    },
+    "accent-tension": {
+      "hex": "#FFA59B",
+      "oklch": [
+        0.8087,
+        0.1085,
+        26.62
+      ],
+      "apca_on_canvas": 66.11
+    }
+  },
+  "beats": {
+    "hook": {
+      "role": "Açılış / dikkat çekme — yüksek okunabilirlik, ana vurgu aktif",
+      "bg": "#141311",
+      "surface": "#1D1B18",
+      "headline": "#E6E0D5",
+      "accent": "#E6AF67",
+      "accent_alt": "#96EFF8",
+      "accent_budget_pct": "10-15%"
+    },
+    "context": {
+      "role": "Bağlam / arka plan — sakin nötr yüzey, yumuşatılmış vurgu",
+      "bg": "#141311",
+      "surface": "#291F12",
+      "headline": "#E6E0D5",
+      "accent": "#A68A66",
+      "accent_alt": "#C2BBB0",
+      "accent_budget_pct": "5-8%"
+    },
+    "tension": {
+      "role": "Çatışma / kırılma anı — gerilim vurgusu devrede",
+      "bg": "#11100E",
+      "surface": "#1D1B18",
+      "headline": "#F2EDE4",
+      "accent": "#FFA59B",
+      "accent_alt": "#E6AF67",
+      "accent_budget_pct": "8-12%"
+    },
+    "data": {
+      "role": "Veri / karşılaştırma — CVD güvenli iki seri (birincil + ikincil)",
+      "bg": "#141311",
+      "surface": "#1D1B18",
+      "headline": "#E6E0D5",
+      "accent": "#E6AF67",
+      "accent_alt": "#96EFF8",
+      "accent_budget_pct": "10-15%"
+    },
+    "quote": {
+      "role": "Alıntı / tanıklık — editoryal kart hissi, sakin odak",
+      "bg": "#1D1B18",
+      "surface": "#272420",
+      "headline": "#E6E0D5",
+      "accent": "#A68A66",
+      "accent_alt": "#E6AF67",
+      "accent_budget_pct": "5-8%"
+    },
+    "resolution": {
+      "role": "Sonuç / toparlama — dengeli ana vurgu ve temiz nefes alanı",
+      "bg": "#141311",
+      "surface": "#1D1B18",
+      "headline": "#E6E0D5",
+      "accent": "#E6AF67",
+      "accent_alt": "#C2BBB0",
+      "accent_budget_pct": "6-10%"
+    },
+    "outro": {
+      "role": "Sahi kapanış / logo imzası — saf Sahi DNA'sına dönüş",
+      "bg": "#141311",
+      "surface": "#1D1B18",
+      "headline": "#F2EDE4",
+      "accent": "#E6AF67",
+      "accent_alt": "#C2BBB0",
+      "accent_budget_pct": "3-6%"
+    }
+  },
+  "subtitle_colors": {
+    "primary_hex": "#F2EDE4",
+    "highlight_hex": "#FFC77E",
+    "outline_hex": "#141311",
+    "apca_highlight_on_outline": 78.01
+  },
+  "footage_grade": {
+    "preset": "mystic",
+    "temperature": "warm_archival",
+    "target_saturation": 0.8,
+    "note": "Use with tools/footage_fetch.py --grade <preset> so B-roll matches Sahi filmic matte obsidian + warm stone."
+  },
+  "allowed_hexes": [
+    "#11100E",
+    "#141311",
+    "#1D1B18",
+    "#272420",
+    "#291F12",
+    "#3A352E",
+    "#8E877C",
+    "#96EFF8",
+    "#A68A66",
+    "#C2BBB0",
+    "#E6AF67",
+    "#E6E0D5",
+    "#EBE4D8",
+    "#F2EDE4",
+    "#F6F3EC",
+    "#FFA59B",
+    "#FFC77E"
+  ],
+  "audit": {
+    "apca_headline": 87.56,
+    "apca_body": 95.74,
+    "apca_mid": 65.52,
+    "apca_accent_primary": 64.04,
+    "apca_accent_secondary": 87.74,
+    "primary_chroma_oklch": 0.1103,
+    "secondary_chroma_oklch": 0.0863,
+    "accent_dl_separation": 0.1093,
+    "mud_fixed_primary": false,
+    "mud_fixed_secondary": false,
+    "cvd_adjusted": true,
+    "all_gates_pass": true
+  }
+}

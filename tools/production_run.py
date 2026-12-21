@@ -219,9 +219,18 @@ def build_phase_context(project, spec, route, brand):
     profile = ROOT / "brands" / brand / "BRAND.md"
     phases = {
         "director": [skill("director"), ROOT / "knowledge" / "README.md", profile],
-        "visual": [skill("visuals"), skill("motion-craft")],
+        "visual": [skill("visuals"), skill("motion-craft"), skill("color"), skill("typography")],
         "quality": [skill("critic")],
     }
+    if spec.get("kind") == "video" and spec.get("genre") == "motion-showreel":
+        phases["visual"].append(skill("motion-reel"))
+        phases["audio"] = [skill("audio-edit"), skill("motion-reel")]
+    elif spec.get("kind") == "video":
+        from production_inputs import terms
+        if terms(spec["brief"]) & {"muzik", "score", "soundtrack", "music", "sound", "ses"}:
+            phases["audio"] = [skill("audio-edit")]
+    if brand == "sahi":
+        phases["visual"] += [skill_root / "sahi-style" / "SKILL.md", skill_root / "sahi-canvas" / "SKILL.md"]
     if spec.get("realMedia") or spec.get("news") or spec.get("genre") in ("tutorial-screen", "documentary-history", "talking-head-broll"):
         phases["visual"].append(skill("footage"))
     if narration:
@@ -230,7 +239,7 @@ def build_phase_context(project, spec, route, brand):
         if examples.is_file() or brand == "sahi":
             phases["script"].append(examples)
         phases["script"] += [SCRIPT / "references" / n for n in ("anlatim-ve-izleyici-tutma.md", "turkce-cumle-kurulusu.md", "kullanici-itirazlari.md", "yapay-kaliplar.md", "okuma-kontrolu.md", "dogruluk-kontrolu.md", "kanitlar.md")]
-        phases["audio"] = [skill("audio-edit")]
+        phases.setdefault("audio", [skill("audio-edit")])
     phases["subtitles"] = [skill("subtitles")]
     if spec.get("kind") == "script":
         phases = {"director": [ROOT / "knowledge" / "README.md", profile], "script": phases["script"]}
@@ -611,8 +620,8 @@ def voice(project, style="", music=None, source=None):
         text = read_json(p / "01_story_radio.json")["radio_cut_text"].strip()
     load_genstudio_env()
     model = os.environ.get("GENSTUDIO_GEMINI_MODEL", MODEL)
-    voice_id = configured_voice(j)
-    if j.get("clone") and (not voice_id or not voice_id.startswith(("voice_", "voicekey_"))):
+    voice_id = j.get("voiceName") or configured_voice(j)
+    if j.get("clone") and not j.get("voiceName") and (not voice_id or not voice_id.startswith(("voice_", "voicekey_"))):
         raise JobError("Kullanıcının klon ses kimliği yapılandırılmamış. Hazır sesle değiştirilmedi.")
     if not voice_id:
         voice_id = os.environ.get("GENSTUDIO_GEMINI_PREBUILT_VOICE")
@@ -731,7 +740,7 @@ def validate_media(p, j):
             raise JobError("İstenen gerçek fotoğraf/klip birlikte bulunmadı.")
 
 
-def assemble(project, scenes, audio, output="exports/final.mp4", captions=None):
+def assemble(project, scenes, audio, output="exports/final.mp4", captions=None, fps=30):
     """Combine already-rendered, deliberately designed scene clips; never make placeholder visuals."""
     p, j = job_at(project)
     if j["kind"] != "video":
@@ -754,6 +763,8 @@ def assemble(project, scenes, audio, output="exports/final.mp4", captions=None):
         for clip in inputs:
             if (str(clip), sha(clip)) not in rendered:
                 raise JobError("Kurgu girdisi bu görevde üretilmedi veya değişti: " + clip.name)
+    if type(fps) is not int or not 1 <= fps <= 120:
+        raise JobError("Kurgu kare hızı geçersiz.")
     width, height = ASPECTS[j.get("aspect") or "16:9"]
     measured = sum(float(probe(f)["format"]["duration"]) for f in inputs)
     duration = float(j.get("durationSeconds") or measured)
@@ -785,17 +796,36 @@ def assemble(project, scenes, audio, output="exports/final.mp4", captions=None):
             args += ["-i", aud]
         filters = []
         for i in range(len(inputs)):
-            filters.append(f"[{i}:v]scale={width}:{height}:force_original_aspect_ratio=decrease,pad={width}:{height}:(ow-iw)/2:(oh-ih)/2,setsar=1,fps=30,format=yuv420p,setpts=PTS-STARTPTS[v{i}]")
+            # Use clean cover crop (no black letterbox bars or blurry side/top fillers)
+            filters.append(f"[{i}:v]scale={width}:{height}:force_original_aspect_ratio=increase,crop={width}:{height},setsar=1,fps={fps},format=yuv420p,setpts=PTS-STARTPTS[v{i}]")
         filters.append("".join(f"[v{i}]" for i in range(len(inputs))) + f"concat=n={len(inputs)}:v=1:a=0[v]")
         if subs:
-            # Use a constant filter argument even for paths with quotes or spaces.
+            # Use constant relative filter args (immune to spaces, apostrophes, and drive letters).
             shutil.copyfile(subs, Path(tmp) / "captions.ass")
-            filters.append("[v]ass=filename=captions.ass[with_subs]")
+            fonts_arg = ""
+            ts_file = p / "type_script.json"
+            if ts_file.is_file():
+                try:
+                    ts_data = json.loads(ts_file.read_text(encoding="utf-8"))
+                    fonts_tmp = Path(tmp) / "fonts"
+                    copied_any = False
+                    for face_list in (ts_data.get("faces") or {}).values():
+                        for face in face_list:
+                            fp = Path(face.get("path", ""))
+                            if fp.is_file() and fp.suffix.lower() in (".ttf", ".otf"):
+                                fonts_tmp.mkdir(exist_ok=True)
+                                shutil.copyfile(fp, fonts_tmp / fp.name)
+                                copied_any = True
+                    if copied_any:
+                        fonts_arg = ":fontsdir=fonts"
+                except (OSError, ValueError):
+                    fonts_arg = ""
+            filters.append(f"[v]ass=filename=captions.ass{fonts_arg}[with_subs]")
         args += ["-filter_complex", ";".join(filters), "-map", "[with_subs]" if subs else "[v]"]
         if aud:
             from production_inputs import audio_settings
             args += ["-map", f"{len(inputs)}:a:0", "-af", "apad", *audio_settings(ROOT)["export"]]
-        args += ["-t", str(duration), "-c:v", "libx264", "-threads", "2", "-preset", "fast", "-crf", "18", "-movflags", "+faststart", Path(tmp) / "final.mp4"]
+        args += ["-t", str(duration), "-r", str(fps), "-fps_mode", "cfr", "-c:v", "libx264", "-threads", "2", "-preset", "fast", "-crf", "18", "-movflags", "+faststart", Path(tmp) / "final.mp4"]
         run(args, 1800, cwd=tmp)
         shutil.copyfile(Path(tmp) / "final.mp4", dst)
     result = {"ok": True, "video": str(dst), "sha256": sha(dst)}
@@ -906,6 +936,7 @@ def main():
             q.add_argument("--scenes", required=True)
             q.add_argument("--audio")
             q.add_argument("--captions", help="Project ASS file to burn into the final cut")
+            q.add_argument("--fps", type=int, default=30, help="Final assembly frame rate")
             q.add_argument("--output", default="exports/final.mp4")
         elif name == "finish":
             q.add_argument("--video", required=True)
@@ -921,7 +952,7 @@ def main():
             import work_units
             req={"id":a.command,"operation":a.command}
             if a.command=="voice": req.update(style=a.style,music=a.music,**({"source":a.source} if a.source else {}))
-            elif a.command=="assemble": req.update(source=a.scenes,audio=a.audio,output=a.output,captions=a.captions)
+            elif a.command=="assemble": req.update(source=a.scenes,audio=a.audio,output=a.output,captions=a.captions,fps=a.fps)
             else: req.update(source=a.video,html=a.html)
             result=work_units.execute(a.project,req)
         else:

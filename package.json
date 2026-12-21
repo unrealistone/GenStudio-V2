@@ -12,6 +12,7 @@
     "route": "python tools/route_project.py",
     "test:media-control": "node control/native-evidence-test.cjs",
     "test:givemotion": "python tools/givemotion_test.py",
+    "test:motion-engines": "python tools/motion_engines_test.py",
     "test:production": "python tools/production_run_test.py",
     "test:creative": "node control/creative-intent-test.cjs && python tools/creative_work_test.py",
     "test:managed": "node managed/test.cjs && python tools/voice_integrity_test.py && node managed/decision-test.cjs",

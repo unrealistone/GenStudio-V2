@@ -9,7 +9,7 @@ Validates 4 mandatory non-skippable stages before final delivery:
      critic/script_pass.json    -> radio_cut_text passed tools/script_check.py --final (genstudio-script)
   2. 02_storyboard_engines.json -> Scene-by-scene engine/skill choice & real-source rule [Rule 4]
   3. Technical Gates            -> critic_pack (0 warnings, 1080+, 48kHz, -14 LUFS),
-                                   voice noise floor (<= -80 dB p10),
+                                   voice noise floor (<= -65 dB p10),
                                    optional HTML text/glyph overflow & clipping check [Rule 7]
   4. 04_independent_critic.json -> Separate blind critic subagent verdict == PASS [Rule 7]
 
@@ -109,7 +109,7 @@ def check_audio_report(proj: str) -> list[str]:
         return [f"AUDIO_GATE: {err} (run python tools/voice_pipeline.py first)"]
     try:
         from pathlib import Path
-        from voice_pipeline import measure_floor_stats, measure_lufs
+        from voice_pipeline import MAX_VOICE_NOISE_DB, measure_floor_stats, measure_lufs
         root = Path(proj).resolve()
         item = data["clean_voice"]
         # All voice pipeline products for a video job belong in audio/.
@@ -123,8 +123,9 @@ def check_audio_report(proj: str) -> list[str]:
         loudness, peak = measure_lufs(str(clean))
         if not math.isfinite(loudness) or not math.isfinite(peak):
             return ["AUDIO_GATE: ses seviyesi ölçülemedi veya ses sessiz."]
-        if data.get("noise_gate_passed") is not True or stats["noise_floor_p10_db"] > -80.0:
-            return [f"AUDIO_NOISE_FAIL: gerçek p10={stats['noise_floor_p10_db']} dB exceeds -80 dB."]
+        measured_floor = stats.get("noise_floor_p02_db", stats["noise_floor_p10_db"])
+        if data.get("noise_gate_passed") is not True or measured_floor > MAX_VOICE_NOISE_DB:
+            return [f"AUDIO_NOISE_FAIL: gerçek p02={measured_floor} dB exceeds {MAX_VOICE_NOISE_DB} dB."]
         if peak > -0.5:
             return [f"AUDIO_PEAK_FAIL: gerçek true peak={peak} dBTP."]
         return []

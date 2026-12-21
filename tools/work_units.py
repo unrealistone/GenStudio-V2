@@ -19,6 +19,9 @@ OPERATORS = (
     ('image-source', 'media', 'media_fetch.py', 'footage', 'image', 'directory', ('image',)),
     ('video-source', 'media', 'footage_fetch.py', 'footage', 'video', 'directory', ('video',)),
     ('givemotion', 'render', 'givemotion_render.py', 'motion-craft', '.html', '.mp4', ('givemotion',)),
+    ('ft-motion', 'render', 'motion_engines.py', 'motion-craft', '.json', '.mp4', ('ft-motion',)),
+    ('reelforge-gpu', 'render', 'motion_engines.py', 'motion-craft', '.json', '.mp4', ('reelforge-gpu',)),
+    ('hyperframes', 'render', 'motion_engines.py', 'motion-craft', '.html', '.mp4', ('hyperframes',)),
     ('web-canvas', 'render', 'render_webcodecs.mjs', 'motion-craft', '.html', '.mp4', ('canvas',)),
     ('web-page', 'render', 'render_webgl.mjs', 'motion-craft', '.html', '.mp4', ('page', 'canvas')),
     ('clip', 'render', 'ffmpeg', 'footage', '.mp4,.mov,.mkv,.webm', '.mp4', ('clip',)),
@@ -27,6 +30,8 @@ OPERATORS = (
     ('matte', 'cutout', 'chroma_key.py', 'visuals', '.png,.jpg,.jpeg,.webp', '.png', ()),
     ('depth-map', 'depth', 'depth_map.py', 'visuals', '.png,.jpg,.jpeg,.webp', '.png', ()),
     ('mix', 'audio', 'audio_master.py', 'audio-edit', '.wav,.mp3,.m4a', '.wav', ()),
+    ('ft-score', 'score', 'motion_engines.py', 'audio-edit', '.json', '.wav', ('ft-score',)),
+    ('motion-analysis', 'review', 'motion_review.py', 'critic', '.mp4,.mov,.mkv,.webm', 'directory', ('motion-analysis','loop-analysis')),
     ('gemini-voice', 'voice', 'production_run.py', 'audio-edit', 'story', '.wav', ()),
     ('assembly', 'assemble', 'production_run.py', 'director', '.json', '.mp4', ()),
     ('delivery', 'finish', 'production_run.py', 'critic', '.mp4', 'delivery', ()),
@@ -38,7 +43,13 @@ def tool_path(tool):
     return ROOT / (tool if '/' in tool else 'tools/' + tool)
 
 
-def available(tool):
+def available(tool, operator=None):
+    if tool == 'motion_engines.py':
+        from motion_engines import ready
+        return ready(operator)
+    if tool == 'motion_review.py':
+        import importlib.util
+        return all(shutil.which(x) for x in ('node','ffmpeg','ffprobe')) and all(importlib.util.find_spec(x) for x in ('numpy','PIL'))
     if tool == 'givemotion_render.py':
         from givemotion_render import ready
         return ready()
@@ -60,7 +71,7 @@ def available(tool):
 
 def catalog():
     return [dict(id=i, operation=k, tool=t, skill=s, input=src, output=dst,
-                 features=list(f), available=available(t)) for i,k,t,s,src,dst,f in OPERATORS]
+                 features=list(f), available=available(t,i)) for i,k,t,s,src,dst,f in OPERATORS]
 
 
 def error(msg):
@@ -86,7 +97,7 @@ def select(request, *, candidates=None):
             continue
         if kind == 'media' and feature not in ('image','video'):
             continue
-        if c['id'] == 'givemotion' and feature != 'givemotion':
+        if c['id'] in ('givemotion', 'ft-motion', 'reelforge-gpu', 'ft-score', 'hyperframes') and feature != c['id']:
             continue
         if feature and feature not in c['features']:
             continue
@@ -107,7 +118,7 @@ def read_part(project, request):
     from production_run import inside, read_json
     if not isinstance(request, dict):
         request = read_json(inside(project, request))
-    allowed = {'id','operation','feature','source','output','query','duration','fps','music','audio','captions','sfx_plan','style','language','sources','limit','font','primary_hex','highlight_hex','outline_hex','max_words','mode','html','genre','technique','domain','inputs'}
+    allowed = {'id','operation','feature','source','output','query','duration','fps','music','audio','captions','sfx_plan','style','language','sources','limit','font','primary_hex','highlight_hex','outline_hex','max_words','mode','html','genre','technique','domain','inputs','bpm','first','event_times'}
     if not isinstance(request, dict) or set(request) - allowed:
         error('İş parçası alanları geçersiz.')
     if not re.fullmatch(r'[a-zA-Z0-9_-]{1,80}', str(request.get('id',''))):
@@ -140,6 +151,13 @@ def context(project, job, request, chosen):
                 error('Zorunlu kaynak bulunamadı: ' + label)
             warnings.append(label + ': erişilemedi')
     add(ROOT/'.agents'/'skills'/('genstudio-'+skill)/'SKILL.md', 'Skill: '+skill)
+    if chosen['id'] in ('ft-motion', 'reelforge-gpu', 'ft-score', 'hyperframes'):
+        engine = 'ft-motion' if chosen['id'] == 'ft-score' else chosen['id']
+        add(ROOT/'engine'/engine/'README.md', 'Motor: '+engine)
+        if job.get('genre') == 'motion-showreel':
+            add(ROOT/'.agents/skills/genstudio-motion-reel/SKILL.md', 'Skill: motion-reel')
+    if chosen['id'] == 'motion-analysis':
+        add(ROOT/'engine/motion-review/README.md', 'Motor: motion-review')
     brand = job.get('brand') or '_template'
     if re.fullmatch(r'[a-z0-9_-]+', brand):
         add(ROOT/'brands'/brand/'BRAND.md', 'Marka: '+brand)
@@ -151,7 +169,7 @@ def context(project, job, request, chosen):
     if chosen['operation'] == 'voice':
         item = job.get('phase_contexts', {}).get('script')
         if item: add(project/item['path'], 'Onaylı anlatım', item['sha256'])
-    stages = {'media':'visual-research','render':'motion','subtitles':'subtitles','transcribe':'edit','cutout':'design','depth':'3d','audio':'audio','voice':'voice','assemble':'edit','finish':'quality','timeline':'edit'}
+    stages = {'media':'visual-research','render':'motion','subtitles':'subtitles','transcribe':'edit','cutout':'design','depth':'3d','audio':'audio','score':'audio','review':'quality','voice':'voice','assemble':'edit','finish':'quality','timeline':'edit'}
     lc = dict(job.get('learning_context') or {})
     lc.update({k:request[k] for k in ('genre','technique','domain') if isinstance(request.get(k),str)})
     lc['tool'] = chosen['tool']
@@ -220,9 +238,9 @@ def execute(project, request, *, _compiled=False):
     # Always resolve the operator and its actual context inside execution.
     prepared = prepare(p, q)
     chosen = prepared["selected"]
-    if j.get("creative_protocol") and not _compiled and q.get("operation") == "render" and chosen["id"] in ("web-canvas","web-page","givemotion"):
+    if j.get("creative_protocol") and not _compiled and q.get("operation") in ("render", "score") and chosen["id"] in ("web-canvas","web-page","givemotion","ft-motion","reelforge-gpu","ft-score","hyperframes"):
         source = pr.inside(p,q["source"])
-        if source.relative_to(p).parts[0] in ("scenes","build"):
+        if source.relative_to(p).parts[0] in ("scenes","build","audio"):
             error("Yazılan sahne, seçilen yaratıcı kararın artifact/operator girdisiyle yürütülür.")
     ctx=prepared["context"]
     op=q['operation']; tool=chosen['tool']
@@ -249,7 +267,7 @@ def execute(project, request, *, _compiled=False):
     if op=='voice':
         result=pr.voice(p,q.get('style',''),str(src('music')) if q.get('music') else None,q.get('source'))
     elif op=='assemble':
-        result=pr.assemble(p,str(src()),str(src('audio')) if q.get('audio') else None,str(dst()),q.get('captions'))
+        result=pr.assemble(p,str(src()),str(src('audio')) if q.get('audio') else None,str(dst()),q.get('captions'),fps=fps())
     elif op=='finish':
         result=pr.finish(p,str(src()),str(src('html')) if q.get('html') else None)
     elif op=='media':
@@ -275,6 +293,8 @@ def execute(project, request, *, _compiled=False):
             argv=['ffmpeg','-v','error','-y','-i',source,'-t',str(d),'-vf',f'scale={w}:{h}:force_original_aspect_ratio=decrease,pad={w}:{h}:(ow-iw)/2:(oh-ih)/2,setsar=1,fps={fr}', '-an','-c:v','libx264','-pix_fmt','yuv420p','-crf','18','-threads','2',output]
         elif chosen['id']=='givemotion':
             argv=cmd('--project',p,'--html',source,'--out',output,'--duration',str(d),'--fps',str(fr),'--width',str(w),'--height',str(h))
+        elif chosen['id'] in ('ft-motion', 'reelforge-gpu', 'hyperframes'):
+            argv=cmd('--engine',chosen['id'],'--project',p,'--source',source,'--out',output,'--duration',str(d),'--fps',str(fr),'--width',str(w),'--height',str(h))
         else:
             argv=['node',tool_path(tool),'--html',source,'--out',output,'--duration',str(d),'--fps',str(fr),'--width',str(w),'--height',str(h)]
             if j.get("managed_host") and chosen["id"] == "web-page":
@@ -291,6 +311,25 @@ def execute(project, request, *, _compiled=False):
         output=dst(); argv=cmd(src(),output,'--mode',q.get('mode','green'))
     elif op=='depth':
         output=dst(); argv=cmd(src(),output)
+    elif op=='review':
+        import math
+        output=dst()
+        argv=cmd(src(),'--out',output)
+        if q.get('bpm') is not None:
+            bpm=float(q['bpm']); first=float(q.get('first',0))
+            if not 40<=bpm<=300 or not 0<=first<=36000: error('Beat analizi zamanları geçersiz.')
+            argv+=['--bpm',str(bpm),'--first',str(first)]
+        elif q.get('first') is not None:
+            error('İlk beat zamanı için BPM gerekli.')
+        events=q.get('event_times')
+        if events is not None:
+            if not isinstance(events,list) or not all(type(x) in (int,float) and math.isfinite(x) and x>=0 for x in events):
+                error('Görsel event zamanları geçersiz.')
+            if events: argv+=['--events',','.join(map(str,events))]
+        if q.get('feature')=='loop-analysis': argv+=['--loop']
+    elif op=='score':
+        output=dst()
+        argv=cmd('--engine','ft-score','--project',p,'--source',src(),'--out',output,'--duration',str(duration()))
     elif op=='audio':
         from production_inputs import audio_settings
         standard=audio_settings(ROOT)
@@ -343,6 +382,9 @@ def execute(project, request, *, _compiled=False):
         if op=='render':
             meta=pr.probe(output); v=next((s for s in meta['streams'] if s.get('codec_type')=='video'),{})
             if (v.get('width'),v.get('height'))!=(w,h) or abs(float(meta['format']['duration'])-duration())>max(.1,2/fps()): error('Üretilen sahne görev parametreleriyle uyumsuz.')
+        if op=='score':
+            meta=pr.probe(output); a=next((s for s in meta['streams'] if s.get('codec_type')=='audio'),{})
+            if (a.get('sample_rate'),a.get('channels'))!=('48000',2) or abs(float(meta['format']['duration'])-duration())>0.001: error('Skor süresi veya ses formatı geçersiz.')
         if op=='timeline' and not any(output.with_suffix(ext).is_file() for ext in ('.otio','.fcpxml','.edl')): error('Zaman çizelgesi çıktısı yok.')
         if output.is_file() and output.stat().st_size==0: error('Boş çıktı.')
         if not output.exists() and op!='timeline': error('Seçilen araç gerçek çıktı oluşturmadı.')
@@ -351,7 +393,16 @@ def execute(project, request, *, _compiled=False):
         if output.is_file(): result['sha256']=pr.sha(output)
         rec={**result,'job':j['id'],'part':q['id'],'operation':op,'selected':chosen['id'],'tool':tool,'key':key,'context_sources':ctx['sources']}
         if op == "audio":
-            rec.update(music=bool(q.get("music")), sfx=bool(q.get("sfx_plan")))
+            # A score is music evidence only when the actual current WAV was
+            # used as a mix input, just like an explicit music file.
+            score_input = False
+            for f in receipts.glob("operation-*.json"):
+                r = pr.read_json(f)
+                if (r.get("job") == j["id"] and r.get("ok") and r.get("selected") == "ft-score"
+                        and r.get("output") == str(src()) and r.get("sha256") == pr.sha(src())):
+                    score_input = True
+                    break
+            rec.update(music=bool(q.get("music")) or score_input, sfx=bool(q.get("sfx_plan")))
         pr.write_json(recfile,rec)
         if cacheable: pr.write_json(cachefile,rec)
         return rec

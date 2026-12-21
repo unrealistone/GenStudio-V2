@@ -1,0 +1,34 @@
+{
+  "name": "ft-motion",
+  "version": "0.1.0",
+  "description": "Motion graphics as a pure function of time: Canvas 2D scenes, headless-Chrome rendering with motion blur, ffmpeg encoding and synthesized sound.",
+  "type": "module",
+  "license": "MIT",
+  "scripts": {
+    "preview": "node ft.mjs preview",
+    "stills": "node ft.mjs stills",
+    "sheet": "node ft.mjs sheet",
+    "render": "node ft.mjs render",
+    "new": "node ft.mjs new",
+    "anim": "node ft.mjs anim"
+  },
+  "dependencies": {
+    "@fontsource/archivo-black": "^5.3.0",
+    "@fontsource/barlow-condensed": "^5.3.0",
+    "@fontsource/exo-2": "^5.3.0",
+    "@fontsource/fredoka": "^5.3.0",
+    "@fontsource/inter": "^5.2.0",
+    "@fontsource/jetbrains-mono": "^5.2.0",
+    "p5": "^2.3.3",
+    "p5.brush": "^2.2.3",
+    "puppeteer-core": "^24.0.0",
+    "three": "^0.186.1"
+  },
+  "engines": {
+    "node": ">=18"
+  },
+  "author": {
+    "name": "Serhat Demir",
+    "email": "serhatdemir1235@gmail.com"
+  }
+}

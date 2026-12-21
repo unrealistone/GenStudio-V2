@@ -16,7 +16,7 @@ const STAGES = {
     ["Araştırma ve kaynak", "research source fact check claims news archive fetch"],
     ["Metin", "script narration writing story news text"],
     ["Ses", "voice tts clone narration audio master loudness"],
-    ["Görsel ve sahne", "visual image archive givemotion motion graphics scene animation"],
+    ["Görsel ve sahne", "visual image archive givemotion ft-motion reelforge-gpu hyperframes motion graphics scene animation"],
     ["Altyazı", "subtitle caption word timed kinetic"],
     ["Kurgu ve render", "edit cut timeline render assemble ffmpeg"],
     ["Kalite ve teslim", "quality gate delivery verify check"],
@@ -67,7 +67,7 @@ function build({ root, active, jobPrompt, brainRoot }) {
   out.push("Sistem şunları işlem anında zorlar: bir skill'e ait aracı (ve metin/altyazı çıktısını) o skill'in SKILL.md'sini okumadan çalıştıramazsın; az önce başarısız olan çağrıyı aynen tekrarlayamazsın; haber metni claims.json'daki kaynaklar gerçekten açılmadan üretilmez; kural/denetim dosyaları -repo olmadan, sistem kayıtları hiç değişmez. Bir skill adımının ölçülebilir kontrolü geçmezse sonraki aşama kapanır; düzeltip aynı adımı yeniden çalıştır.");
   if (active.production?.kind === "video") {
     const needs = require("./checks.cjs").videoNeeds(active);
-    if (needs.motion) out.push('Yeni motion sahnelerinde önce GiveMotion uygunluğunu kontrol et. visual bağlamındaki GiveMotion kurallarıyla creative operator render, feature=givemotion kullan. Gerçek klipleri koru. Sesi ve altyazıyı GenStudio bir kez bağlar.');
+    if (needs.motion) out.push('Yeni motion sahnesinde catalog üzerinden GiveMotion, FT-Motion, HyperFrames, ReelForge GPU ve diğer uygun motorları karşılaştır. Seçtiğin motorun visual bağlamı ve creative render operatorünü kullan. Gerçek klipleri koru. Sesi ve altyazıyı GenStudio bir kez bağlar.');
     const names = {music:"müzik",sfx:"ses efektleri",captions:"zamanlı altyazı (assemble --captions ile bağla)",motion:"anlatımla eşleşen hareket",footage:"gerçek görüntü"};
     out.push("Bu işte gerekli parçalar: " + Object.keys(needs).filter(k=>needs[k]).map(k=>names[k]).join(", ") + ". Sahneye işlevine göre dağıt. Her parçanın çıktısını sonraki adıma bağla.");
   }

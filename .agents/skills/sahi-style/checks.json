@@ -1,0 +1,27 @@
+[
+  {
+    "id": "read-sahi-style-kit",
+    "jobs": [
+      "video"
+    ],
+    "before": {
+      "write": "(?:^|[\\\\/])scenes?[\\\\/][^\\\\/]+\\.html$"
+    },
+    "requires": [
+      {
+        "read": "brands[\\\\/]sahi[\\\\/]style-kit[\\\\/]sahi-base\\.css$",
+        "say": "Sahne yazmadan önce brands/sahi/style-kit/sahi-base.css dosyasını oku ve gerçek sınıfları/token'ları kullan (sahi-style)"
+      }
+    ],
+    "rule": "Sahi sahnesi stil kitini okumadan yazılmaz"
+  },
+  {
+    "id": "sahi-style-scene-gate",
+    "after": {
+      "write": "(?:^|[\\\\/])scenes?[\\\\/][^\\\\/]+\\.html$"
+    },
+    "skip": "node_modules|(?:^|[\\\\/])(?:tools|control|managed|tests|engine|brands|\\.agents|\\.claude)[\\\\/]",
+    "run": "python tools/sahi_scene_check.py {out}",
+    "rule": "Sahi sahnesi gerçek stil/canvas mekaniği kullanmalı ve aynı iskeleti 3+ kez tekrarlamamalı"
+  }
+]
