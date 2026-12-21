@@ -43,6 +43,11 @@ class TestSahiSceneCheck(unittest.TestCase):
             res = ssc.check_sahi_scene(good)
             self.assertTrue(res["ok"], f"Expected PASS, got {res['errors']}")
 
+    def test_labels_and_comments_are_not_kit_usage(self) -> None:
+        raw = '<div class="sahi-mask-line"><img src="sahi-logo-v2.svg"></div>'
+        raw += '<script>/* SahiCanvasKit.drawDiamond() */ const label = "sahiReel.trace()";</script>'
+        self.assertEqual(ssc.kit_calls(raw), [])
+
     def test_repeated_beat_template_fails(self) -> None:
         with tempfile.TemporaryDirectory() as tmp:
             tdir = Path(tmp)

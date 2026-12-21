@@ -122,6 +122,12 @@ function validate(approval,proposal,available){
 }
 function lock(approval,proposal,available){
  const plan=validate(approval,proposal,available);
+ if(approval.kind==="video"&&approval.values.brand==="sahi"){
+  const directory=path.resolve(process.env.GENSTUDIO_SAHI_REFERENCES_DIR||path.join(root,"brands","sahi","references"));
+  let images=[];
+  try{images=fs.readdirSync(directory,{withFileTypes:true}).filter(e=>e.isFile()&&/\.(png|jpe?g|webp|avif)$/i.test(e.name)).map(e=>path.join(directory,e.name)).sort();}catch{}
+  plan.brandReferences={directory,images};
+ }
  return {...plan,sha256:digest(plan)};
 }
 // Only a host with actual user confirmation may publish.
@@ -143,7 +149,7 @@ function publish(workspace,plan){
  fs.writeFileSync(tmp,JSON.stringify(plan),"utf8");fs.renameSync(tmp,target);
 }
 function prompt(approval,workspace,transport="native"){
- return "\n## Profesyonel ön prodüksiyon\nForm onayı yalnız hazırlık ve planlamayı açtı. Üretim başlamadan önce ilgili mesleki bağlamı, gerçek aday araçları ve AI Brain'i incele. Her uzman rolü içeriğe özgü yaratıcı ve teknik kararları, diğer uzmanlarla bağlantısını, seçilen araçları, alternatiflerin neden elendiğini, gerçek girdi/çıktıyı ve ölçülebilir kabul şartlarını yaz. Aynı şablonu her işe kopyalama.\n"+JSON.stringify(candidateList(approval).map(r=>({...r,candidates:r.candidates.slice(0,3).map(c=>c.path),external:r.external.slice(0,2).map(c=>c.path)})))+
+ return "\n## Profesyonel ön prodüksiyon\nForm onayı yalnız hazırlık ve planlamayı açtı. Üretim başlamadan önce ilgili mesleki bağlamı, gerçek aday araçları ve AI Brain'i incele. Her uzman rolü içeriğe özgü yaratıcı ve teknik kararları, diğer uzmanlarla bağlantısını, seçilen araçları, alternatiflerin neden elendiğini, gerçek girdi/çıktıyı ve ölçülebilir kabul şartlarını yaz. Aynı şablonu her işe kopyalama. Sahi video ise yerel brands/sahi/references klasöründeki (veya GENSTUDIO_SAHI_REFERENCES_DIR) görselleri görsel okuma aracıyla incele; yön kararlarını planına bağla.\n"+JSON.stringify(candidateList(approval).map(r=>({...r,candidates:r.candidates.slice(0,3).map(c=>c.path),external:r.external.slice(0,2).map(c=>c.path)})))+
  "\nYol haritası JSON alanları: {formId:"+JSON.stringify(approval.formId)+",steps:[{id,role,goal,method,reason,decisions:[...],skills:[gerçek SKILL.md yolları],tool,alternatives:[{tool,reason}],operations:[işlem veya işlem@operatorId],dependsOn:[adım kimlikleri],inputs:[kaynak veya girdi yolları],outputs:[proje içi yollar],acceptance:[{measure,target}],maxCost:0,provider:\"local\"}]}. Her adım tek bir işlem içersin. Kayıtlı işlem tek ana çıktı taşır; yardımcı dosyaları yürütücü oluşturur. Kayıtlı render/media/audio vb. için catalog'daki TAM operatör kimliğini operation@id biçiminde ve gerçek operatör skill yolunu yaz. Planı "+(workspace||"repo içindeki geçici çalışma klasörü")+" altında roadmap-proposal.json olarak yaz. "+(transport==="managed"?"gs_plan ile öneriyi ana yürütücüye gönder.":"Sonra tek başına `node tools/roadmap.cjs propose \"<roadmap-proposal.json yolu>\"` çalıştır.")+" Sistem planı kullanıcıya sunar; kullanıcı onaylamadan kilit veya üretim oluşmaz. Onay beklerken dur. Başarısızlıkta gerekçeli plan revizyonu da kullanıcı onayı gerektirir; bütçe değişmez.";
 }
 module.exports={required,candidateList,validate,lock,publish,prompt,digest};

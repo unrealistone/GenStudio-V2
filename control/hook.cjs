@@ -359,6 +359,11 @@ function main() {
           const absolute=path.resolve(root,skill);
           if(!seen.skills.has(skillName)&&![...seen.read].some(read=>path.resolve(e.cwd||root,read)===absolute))throw Error("Yol haritasındaki uzmanlık henüz okunmadı: "+skill);
         }
+        if(locked.brandReferences?.images.length){
+          const observed=new Set([...seen.read].map(p=>path.resolve(e.cwd||root,p)));
+          const unread=locked.brandReferences.images.filter(p=>!observed.has(path.resolve(p)));
+          if(unread.length)throw Error("Sahi planı için mevcut görsel referansları görüntü okuma aracıyla incele: "+unread.join(", "));
+        }
         state.active.pendingRoadmap=locked;
         task.save(file,state);
       } catch(error){return deny(error.message);}

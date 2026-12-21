@@ -5,14 +5,9 @@ Invoked automatically by `.agents/skills/sahi-style/checks.json` and
 `.agents/skills/sahi-canvas/checks.json` via `control/checks.cjs` whenever a
 scene HTML file is written.
 
-Enforces 2 objective, zero-false-positive anti-shortcut rules:
-1. Real Sahi system usage (`sahi-kit-unused`):
-   The scene must actually use at least one concrete Sahi visual/canvas primitive
-   (e.g. `sahi-canvas-kit.js`, `sahi-base.css`, `SahiCanvasKit`, `drawMaskedLetterPortrait`,
-   `drawBrushBand`, `drawRoughLine/Box/Circle`, `drawCarrierRibbon`, `drawDiamond`,
-   `sahi-chamfer-tag`, `sahi-torn-`, `sahi-mask-line`, `slit-pocket`, `clip()` mask,
-   or `sahi-logo-v2.svg`). Pure `<div class="bg"><img></div><div class="hero">77%</div>`
-   slides FAIL immediately.
+Checks two structural anti-shortcut rules (not a guarantee of visual quality):
+1. A concrete Sahi kit function must be called in scene JavaScript. Names in CSS,
+   logos, strings and comments are not sufficient.
 2. Anti-repetition across sibling scenes (`repeated-slide-template`):
    Scans sibling `*.html` files in the same `scenes/` folder. If 3 or more scenes
    share the exact same `data-beat` value, it flags a copy-paste template loop
@@ -27,27 +22,14 @@ from pathlib import Path
 from typing import Any
 
 
-SAHI_SIGNALS = [
-    "sahi-canvas-kit",
-    "SahiCanvasKit",
-    "sahi-base.css",
-    "drawMaskedLetterPortrait",
-    "drawBrushBand",
-    "drawRoughLine",
-    "drawRoughBox",
-    "drawRoughCircle",
-    "drawCarrierRibbon",
-    "drawDiamond",
-    "sahi-chamfer-tag",
-    "sahi-torn-",
-    "sahi-diamond-dot",
-    "sahi-mask-line",
-    "slit-pocket",
-    "slit-window",
-    "slit-frame",
-    "sahi-logo-v2",
-    "sahiReel",
-]
+KIT_CALL_RE = re.compile(r'\b(?:SahiCanvasKit\.(?:drawCover|drawDiamond|drawRoughLine|drawRoughBox|drawRoughCircle|drawBrushBand|drawMaskedLetterPortrait|drawCarrierRibbon|applyGrain|tintLogo)|sahiReel\.(?:progress|beats|words|scene|trace|ease))\s*\(')
+SCRIPT_RE = re.compile(r'<script\b[^>]*>(.*?)</script\s*>', re.I | re.S)
+JS_LITERAL_RE = re.compile(r'''(?:"(?:\\.|[^"\\])*"|'(?:\\.|[^'\\])*'|\x60(?:\\.|[^\x60\\])*\x60|/\*[\s\S]*?\*/|//[^\r\n]*)''')
+
+def kit_calls(raw: str) -> list[str]:
+    code = "\n".join(JS_LITERAL_RE.sub(" ", part) for part in SCRIPT_RE.findall(raw))
+    return sorted(set(m.group(0).rstrip("(").strip() for m in KIT_CALL_RE.finditer(code)))
+
 DATA_BEAT_RE = re.compile(r'\bdata-beat\s*=\s*["\']([a-zA-Z0-9_-]+)["\']', re.IGNORECASE)
 
 
@@ -79,10 +61,10 @@ def check_sahi_scene(scene_path: Path, force: bool = False) -> dict[str, Any]:
         return {"ok": True, "skipped": True, "file": str(scene_path), "errors": [], "signals": []}
 
     raw = scene_path.read_text(encoding="utf-8", errors="replace")
-    matched = [s for s in SAHI_SIGNALS if s in raw]
+    matched = kit_calls(raw)
 
     # Gate 1: Must genuinely use Sahi style/canvas kit primitives (no empty slop slide)
-    if len(matched) < 2:
+    if not matched:
         errors.append(
             "FAIL [sahi-kit-unused]: Sahne HTML'inde hicbir Sahi stil/canvas mekanigi yok "
             "(sahi-canvas-kit.js, sahi-base.css, drawMaskedLetterPortrait, drawBrushBand, "

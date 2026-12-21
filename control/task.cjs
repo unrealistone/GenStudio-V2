@@ -54,7 +54,7 @@ function onPrompt(state, text, describe) {
   if(next.active?.pendingRoadmap&&!next.active.closed){
     const active=next.active;
     if(consent.confirmed(request)){
-      next.active={...active,roadmap:active.pendingRoadmap,pendingRoadmap:null,discussion:false,stopNudged:false};
+      next.active={...active,roadmap:active.pendingRoadmap,pendingRoadmap:null,previousRoadmap:null,planFeedback:null,discussion:false,stopNudged:false};
       return {state:next,started:false,planApproved:true,continued:true};
     }
     if(consent.revise(request)){

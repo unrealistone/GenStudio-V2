@@ -64,6 +64,10 @@ function renderRoadmap(plan){
   if(key==="topic"||key==="paid"||v===""||v==null||Array.isArray(v)&&!v.length)continue;
   lines.push("- "+key+": "+(Array.isArray(v)?v.join(", "):String(v)));
  }
+ if(plan.brandReferences){
+  const n=plan.brandReferences.images.length;
+  lines.push(n?"Marka referansları: "+n+" yerel görsel bulundu.":"Marka referansları: yerel görsel bulunamadı; moodboard doğrulanamadı.");
+ }
  lines.push("### Uzmanlık planı");
  for(const s of plan.steps){
   lines.push("**"+s.id+" · "+s.role+"**","Hedef: "+s.goal,"Yöntem: "+s.method,"Gerekçe: "+s.reason,

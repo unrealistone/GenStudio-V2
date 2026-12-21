@@ -125,11 +125,17 @@ def inline_kit(source):
     if source.suffix.lower() not in ('.html', '.htm'):
         return source
     text = source.read_text(encoding='utf-8')
-    if KIT_MARK not in text:
+    kits = {
+        KIT_MARK: ROOT / 'brands' / 'sahi' / 'motion-kit' / 'sahi-reel-kit.js',
+        '/*@sahi-canvas-kit*/': ROOT / 'brands' / 'sahi' / 'canvas-kit' / 'sahi-canvas-kit.js',
+    }
+    if not any(mark in text for mark in kits):
         return source
-    kit = (ROOT / 'brands' / 'sahi' / 'motion-kit' / 'sahi-reel-kit.js').read_text(encoding='utf-8')
+    for mark, kit in kits.items():
+        if mark in text:
+            text = text.replace(mark, kit.read_text(encoding='utf-8'))
     built = source.with_name(source.stem + '.built' + source.suffix)
-    built.write_text(text.replace(KIT_MARK, kit), encoding='utf-8')
+    built.write_text(text, encoding='utf-8')
     return built
 
 
