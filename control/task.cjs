@@ -75,7 +75,7 @@ function onPrompt(state, text, describe) {
     if(!Object.hasOwn(submission,"values")||Object.hasOwn(submission,"cancel"))
       return {state:next,started:false,error:"Widget form yanıtı geçersiz."};
   }
-  if(next.form&&next.formDisplay?.transport==="widget"&&consent.confirmed(request))
+  if(next.form&&next.formDisplay?.transport==="widget"&&!submission?.widgetRevision&&(consent.confirmed(request)||submission?.projectForm||consent.confirmed(request.split(/\r?\n/).at(-1))))
     return {state:next,started:false,error:"Formdaki seçimlerin henüz gönderilmedi. Formu onayla düğmesiyle seçimlerini gönder."};
   let approved;
   try {

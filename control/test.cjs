@@ -103,7 +103,9 @@ for(const platform of ["claude","codex","antigravity"]){
  assert(state(platform,session).form.fields.some(x=>x.label==="Logo hangi kullanım yüzeyinde okunmalı?"));
  assert.equal(state(platform,session).formDisplay.formId,sessionForm.id);
  assert(denied(pre("Write",{file_path:"x.md"})));
- assert.equal(prompt(forms.submission(sessionForm,{})).status,0);
+ const currentForm=state(platform,session);
+ const submitted=platform==="claude"?JSON.stringify({projectForm:currentForm.form.id,widgetRevision:currentForm.formDisplay.widgetRevision,values:Object.fromEntries(currentForm.form.fields.map(f=>[f.id,f.initial]))}):forms.submission(currentForm.form,{});
+ assert.equal(prompt(submitted).status,0);
  assert(state(platform,session).active.approval);assert(denied(pre("Write",{file_path:"x.md"})));
  assert(denied(pre("Write",{file_path:"RULES.md"})));
  prompt("iptal");assert(!state(platform,session).active);

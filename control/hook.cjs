@@ -385,7 +385,7 @@ function main() {
   if (e.type === "PreToolUse") {
     if(state.form&&!state.active&&!state.form.proposal&&state.formDraft?.formId===state.form.id&&draftWrite(e,state.formDraft))return allow();
     if(platform==="claude"&&state.form&&(!state.active||state.active.closed)){
-      if(e.tool==="AskUserQuestion")return deny("Bu proje için tek parça inline widget kullan; soru menüsü yok. "+widgetForm.prompt());
+      if(e.tool==="AskUserQuestion")return deny("Bu proje için tek parça inline widget kullan; soru menüsü yok. "+widgetForm.prompt(state.form,task.hash(JSON.stringify(state.form))));
       if(e.tool===widgetForm.GUIDE)return allow();
       if(e.tool===widgetForm.TOOL){
         if(state.formDisplay?.transport!=="widget"||state.formDisplay.signature!==task.hash(JSON.stringify(state.form)))
@@ -536,7 +536,7 @@ function main() {
         if(["presented","requested","unavailable"].includes(status))return out({});
         if(!state.formDisplay.nudged){
           state.formDisplay.nudged=true;task.save(file,state);
-          return out(require("./native-evidence.cjs").stopOutput(platform,widgetForm.prompt(),true));
+          return out(require("./native-evidence.cjs").stopOutput(platform,widgetForm.prompt(state.form,state.formDisplay.widgetRevision),true));
         }
         state.formDisplay.status="unavailable";task.save(file,state);
         return out(require("./native-evidence.cjs").stopOutput(platform,"GenStudio: inline widget çağrısı doğrulanmadı; kullanıcı formu onaylamadı.",false));

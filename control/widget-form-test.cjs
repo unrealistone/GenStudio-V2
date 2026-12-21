@@ -17,6 +17,8 @@ const state={form,formDisplay:{transport:"widget",signature:revision,widgetRevis
 const vals=Object.fromEntries(form.fields.map(f=>[f.id,f.initial]));vals.visuals=["Motion design","3D animasyon"];vals.duration=15;vals.budget=0;
 const message=JSON.stringify({projectForm:form.id,widgetRevision:revision,values:vals});
 assert(!task.onPrompt(state,"Onaylıyorum",()=>null).started);
+assert(!task.onPrompt(state,forms.submission(form,vals),()=>null).started);
+assert(!task.onPrompt(state,"Süre: 12\nOnaylıyorum",()=>null).started);
 assert(!task.onPrompt(state,JSON.stringify({projectForm:form.id,widgetRevision:"old",values:vals}),()=>null).started);
 const result=task.onPrompt(state,message,require("./production-task.cjs").describe);
 assert(result.started);

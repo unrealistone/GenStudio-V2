@@ -15,7 +15,7 @@ const CSS=[
  ".gs-project .option-group{margin:9px 0 5px}.gs-project .range-value{margin-left:7px}.gs-project .group{border:1px solid var(--color-border-tertiary,GrayText);border-radius:9px;padding:0 10px;margin:10px 0}",
  ".gs-project summary{cursor:pointer;padding:10px 0}.gs-project summary span{display:block;font-weight:400}.gs-project .auto{display:flex;gap:6px;align-items:center;margin:7px 0}.gs-project .exact{display:block;margin-top:5px}.gs-project .custom-choice{margin-top:5px}",
  ".gs-project footer{margin:14px 0;padding-top:12px}.gs-project button{font:inherit;color:inherit;background:var(--color-background-secondary,Canvas);border:1px solid var(--color-border-secondary,GrayText);border-radius:7px;padding:9px 15px;cursor:pointer;margin-right:6px}",
- ".gs-project button[type=submit]{background:var(--color-text-primary,CanvasText);color:var(--color-background-primary,Canvas);font-weight:600}.gs-project [hidden]{display:none!important}.gs-project :focus-visible{outline:2px solid var(--color-text-primary,CanvasText);outline-offset:2px}"
+ ".gs-project button[data-approve]{background:var(--color-text-primary,CanvasText);color:var(--color-background-primary,Canvas);font-weight:600}.gs-project [hidden]{display:none!important}.gs-project :focus-visible{outline:2px solid var(--color-text-primary,CanvasText);outline-offset:2px}"
 ].join("\n");
 function client(root,schema,revision,readValues){
  const project=root.querySelector("form"),status=root.querySelector("[role=status]");
@@ -50,8 +50,8 @@ function client(root,schema,revision,readValues){
   try{sendPrompt(JSON.stringify(message));status.textContent="Seçimler sohbete aktarıldı. Otomatik gönderilmediyse mesajı gönder.";}
   catch{status.textContent="Form yanıtı aktarılamadı. Onay verilmedi.";}
  }
- project.addEventListener("submit",event=>{
-  event.preventDefault();
+ project.addEventListener("submit",event=>event.preventDefault());
+ root.querySelector("[data-approve]").addEventListener("click",event=>{
   if(!event.isTrusted)return;
   const values=current();
   if(!values.topic?.trim()){status.textContent="Konu boş olamaz.";return;}
@@ -76,7 +76,7 @@ function payload(form,revision){
  const widget_code="<style>"+CSS+"</style>\n"+
  '<div class="gs-project" id="'+forms.escapeHtml(id)+'"><form>'+
  forms.renderFields({...form,fields:schema.fields},{conditionalCss:false})+
- '<footer><button type="submit">Formu onayla</button><button type="button" data-cancel>İptal</button><p class="help">Bu onay yalnız planlamayı açar. Üretim planı ayrıca onaylanır.</p><p role="status" aria-live="polite"></p></footer></form></div>\n'+
+ '<footer><button type="button" data-approve>Formu onayla</button><button type="button" data-cancel>İptal</button><p class="help">Bu onay yalnız planlamayı açar. Üretim planı ayrıca onaylanır.</p><p role="status" aria-live="polite"></p></footer></form></div>\n'+
  "<script>("+client.toString()+")(document.getElementById("+js(id)+"),"+js(schema)+","+js(revision)+","+controls.readFormValues.toString()+");</script>";
  return {title:"genstudio_project_form_"+form.id.slice(0,12),loading_messages:["Proje formu hazırlanıyor"],widget_code};
 }
