@@ -41,8 +41,18 @@ function producing(command, check) {
   const tool = new RegExp("(?:^|\\s)(?:python[\\d.]*|py|node)(?:\\.exe)?[\"']?\\s+(?:-\\S+\\s+)*[\"']?[^\\s\"']*(?:" + check.after.cmd + ")", "i");
   return String(command).split(/&&|\|\||[;|\n]/).filter(s => tool.test(s) && !/(?:^|\s)(?:-h|--help)(?:\s|$)/.test(s)).pop() ?? null;
 }
+// Third-party and repository folders are never something a task produced.
+const NEVER_OUTPUT = /[\\/](?:node_modules|\.git)(?:[\\/]|$)/i;
+// The parts of a command line that can produce something. Searching for, printing or listing a
+// tool's name runs nothing. Separators inside quotes (a grep pattern) do not split.
+const MENTION_ONLY = /^\s*(?:\w+=\S*\s+)*(?:echo|printf|grep|rg|cat|type|ls|dir|head|tail|less|more|sed|awk|find|wc|git|Select-String|Get-Content|Get-ChildItem|Write-Output|Write-Host)\b/i;
+function executed(command) {
+  const parts = String(command).match(/(?:"(?:\\.|[^"\\])*"|'[^']*'|\\.|[^;|&\n"'\\]|&(?!&)|["'\\])+/g) ?? [];
+  return parts.filter(s => !MENTION_ONLY.test(s) && !/(?:^|\s)(?:-h|--help)(?:\s|$)/.test(s));
+}
 // Also drops records that an earlier, wrong guess left behind (a folder or a text file as "audio").
 function valid(root, u) {
+  if (NEVER_OUTPUT.test(String(u.out))) return false;
   const c = all(root).find(c => c.id === u.id && c.skill === u.skill);
   return !c?.outputs || new RegExp(c.outputs, "i").test(String(u.out));
 }
@@ -132,13 +142,14 @@ function triggered(root, e, cwd, active) {
     let target = null;
     if (cmd && c.after.cmd && new RegExp(c.after.cmd, "i").test(cmd) && !/(?:asset_gate|subtitle_check|script_check|cad_verify|speech_gap_check|motion_check|color_check|type_check|sahi_scene_check)\.py/.test(cmd)) {
       // A check may name its own target inside the job (e.g. the voice stem production_run writes).
-      const step = c.outputs ? producing(cmd, c) : cmd;
+      const ran = executed(cmd).filter(s => new RegExp(c.after.cmd, "i").test(s)).join(" ; ");
+      const step = !ran ? null : c.outputs ? producing(ran, c) : ran;
       if (step) target = c.target ? path.resolve(cwd, String(c.target).replace(/\{workspace\}/g, active?.production?.workspace ?? cwd)) : outputOf(step, cwd);
       if (target && c.outputs && !new RegExp(c.outputs, "i").test(target)) target = null;
     }
     else if (written && c.after.write && new RegExp(c.after.write, "i").test(written)) target = path.resolve(cwd, written);
     // Only a real produced output is checked; a wrong guess of the output path must never block work.
-    if (!target || !fs.existsSync(target) || (c.skip && new RegExp(c.skip, "i").test(target))) continue;
+    if (!target || NEVER_OUTPUT.test(target) || !fs.existsSync(target) || (c.skip && new RegExp(c.skip, "i").test(target))) continue;
     out.push({ check: c, out: target });
   }
   return out;

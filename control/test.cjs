@@ -358,6 +358,18 @@ try {
     assert(ok(s.tool("Write", { file_path: path.join(root, "tools", "new_helper.py"), content: "x" })), "other tools stay writable");
   });
 
+  test("a command that only mentions a render tool leaves no check behind", () => {
+    const checks = require("./checks.cjs");
+    const active = { production: { kind: "video", workspace: os.tmpdir() } };
+    const mods = path.join(root, "node_modules").replace(/\\/g, "/");
+    const hit = command => checks.triggered(root, { input: { command } }, root, active).map(x => x.check.id);
+    for (const c of [`echo render_webcodecs.mjs "${mods}"`, `grep -n "x\\|render_webcodecs.mjs" control/checks.cjs`, `cat tools/render_webcodecs.mjs control/README.md`])
+      assert.deepEqual(hit(c), [], c);
+    assert.deepEqual(hit(`node tools/render_webcodecs.mjs --html a.html --out control/README.md`).includes("render-output"), true, "a real render is still checked");
+    assert.equal(checks.valid(root, { skill: "genstudio-3d", id: "render-output", out: path.join(root, "node_modules") }), false, "stuck record is dropped");
+    assert.equal(checks.valid(root, { skill: "genstudio-3d", id: "render-output", out: path.join(root, "exports", "a.mp4") }), true);
+  });
+
   test("voice is produced with an expression direction", () => {
     const s = claude("style");
     const brief = ctx(s.prompt("Sahi için dikey video yapacağız, konu yeni kulaklık -go"));

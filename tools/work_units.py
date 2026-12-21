@@ -169,7 +169,8 @@ def read_part(project, request):
         request = read_json(inside(project, request))
     allowed = {'id','operation','feature','source','output','query','duration','fps','retake','music','audio','captions','sfx_plan','style','language','sources','limit','font','primary_hex','highlight_hex','outline_hex','max_words','mode','html','genre','technique','domain','inputs','bpm','first','event_times'}
     if not isinstance(request, dict) or set(request) - allowed:
-        error('İş parçası alanları geçersiz.')
+        unknown = sorted(set(request) - allowed) if isinstance(request, dict) else []
+        error('İş parçası alanları geçersiz.' + (' Tanınmayan alan: ' + ', '.join(unknown) if unknown else ''))
     if not re.fullmatch(r'[a-zA-Z0-9_-]{1,80}', str(request.get('id',''))):
         error('İş parçası kimliği gerekli.')
     return request
