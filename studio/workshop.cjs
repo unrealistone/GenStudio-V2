@@ -45,7 +45,7 @@ function realRunner(root=ROOT){
  }
  return {
   async setup(approval,home){
-   return python([path.join(root,"studio","setup.py"),"--json"],{input:JSON.stringify(approval.values),env:localEnv(home),timeout:1800000});
+   return python([path.join(root,"studio","setup.py"),"--json"],{input:JSON.stringify({kind:approval.kind,values:approval.values}),env:localEnv(home),timeout:1800000});
   },
   async prepare(spec,home){
    return python([path.join(root,"tools","production_run.py"),"prepare"],{input:JSON.stringify(spec),env:localEnv(home),timeout:300000});

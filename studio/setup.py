@@ -15,12 +15,13 @@ def call(args):
     subprocess.run(args, cwd=ROOT, check=True, stdin=subprocess.DEVNULL,
                    stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, timeout=1200)
 
-def setup(values):
+def setup(approval):
     """Install only relevant existing dependencies; use the repository lock."""
-    if not all(shutil.which(x) for x in ("ffmpeg", "ffprobe")):
+    kind, values = approval["kind"], approval["values"]
+    if kind in ("video", "audio") and not all(shutil.which(x) for x in ("ffmpeg", "ffprobe")):
         return {"ok": False, "error": "FFmpeg/ffprobe PATH üzerinde yok; sistem paketi kurulumu ayrıca doğrulanmalı."}
     visuals = values.get("visuals") or []
-    motion = not visuals or any(x in visuals for x in ("Motion design", "Veri görselleştirme", "Taktik animasyonları"))
+    motion = kind == "video" and (not visuals or any(x in visuals for x in ("Motion design", "Veri görselleştirme", "Taktik animasyonları")))
     changes = []
     if motion:
         import givemotion_render as gm
@@ -40,8 +41,8 @@ def setup(values):
                 return {"ok": False, "error": "GiveMotion gerçek tarayıcı kontrolü geçmedi."}
     # Existing Python environment is not modified blindly. The candidate
     # reports missing native modules and keeps the same project open.
-    modules = ["PIL", "numpy"]
-    if values.get("voice") not in (None, "none"):
+    modules = ["PIL", "numpy"] if kind == "video" else []
+    if kind in ("video", "audio") and values.get("voice") not in (None, "none"):
         modules.append("faster_whisper")
     missing = [x for x in modules if not importlib.util.find_spec(x)]
     if missing:
