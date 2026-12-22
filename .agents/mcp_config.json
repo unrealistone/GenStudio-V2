@@ -1,0 +1,10 @@
+{
+  "mcpServers": {
+    "genstudio_workshop": {
+      "command": "node",
+      "args": [
+        "studio/mcp.cjs"
+      ]
+    }
+  }
+}

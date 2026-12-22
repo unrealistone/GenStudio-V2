@@ -1,75 +1,13 @@
 {
   "hooks": {
-    "SessionStart": [
-      {
-        "hooks": [
-          {
-            "type": "command",
-            "command": "node \"$(git rev-parse --show-toplevel)/control/hook.cjs\" codex",
-            "commandWindows": "node \"$(git rev-parse --show-toplevel)/control/hook.cjs\" codex",
-            "timeout": 10,
-            "additionalContextLimit": 12000
-          }
-        ]
-      }
-    ],
-    "UserPromptSubmit": [
-      {
-        "hooks": [
-          {
-            "type": "command",
-            "command": "node \"$(git rev-parse --show-toplevel)/control/hook.cjs\" codex",
-            "commandWindows": "node \"$(git rev-parse --show-toplevel)/control/hook.cjs\" codex",
-            "timeout": 30,
-            "additionalContextLimit": 12000
-          }
-        ]
-      }
-    ],
     "PreToolUse": [
       {
         "hooks": [
           {
             "type": "command",
-            "command": "node \"$(git rev-parse --show-toplevel)/control/hook.cjs\" codex",
-            "commandWindows": "node \"$(git rev-parse --show-toplevel)/control/hook.cjs\" codex",
+            "command": "node \"$(git rev-parse --show-toplevel)/studio/native-guard.cjs\" codex",
+            "commandWindows": "node \"$(git rev-parse --show-toplevel)/studio/native-guard.cjs\" codex",
             "timeout": 10
-          }
-        ]
-      }
-    ],
-    "PostToolUse": [
-      {
-        "hooks": [
-          {
-            "type": "command",
-            "command": "node \"$(git rev-parse --show-toplevel)/control/hook.cjs\" codex",
-            "commandWindows": "node \"$(git rev-parse --show-toplevel)/control/hook.cjs\" codex",
-            "timeout": 180
-          }
-        ]
-      }
-    ],
-    "Stop": [
-      {
-        "hooks": [
-          {
-            "type": "command",
-            "command": "node \"$(git rev-parse --show-toplevel)/control/hook.cjs\" codex",
-            "commandWindows": "node \"$(git rev-parse --show-toplevel)/control/hook.cjs\" codex",
-            "timeout": 30
-          }
-        ]
-      }
-    ],
-    "SubagentStop": [
-      {
-        "hooks": [
-          {
-            "type": "command",
-            "command": "node \"$(git rev-parse --show-toplevel)/control/hook.cjs\" codex",
-            "commandWindows": "node \"$(git rev-parse --show-toplevel)/control/hook.cjs\" codex",
-            "timeout": 30
           }
         ]
       }

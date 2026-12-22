@@ -14,6 +14,8 @@ def locate(kind):
         ROOT.parent/"GenStudio"/"brands/sahi"/kind,
         ROOT.parent/"GenStudio-GiveMotion"/"brands/sahi"/kind,
     ]
+    if not configured and kind=="fonts":
+        roots += [p.with_name("Fonts") for p in roots]
     suffixes={".ttf",".otf"} if kind=="fonts" else {".png",".jpg",".jpeg",".webp",".avif"}
     for candidate in roots:
         try:

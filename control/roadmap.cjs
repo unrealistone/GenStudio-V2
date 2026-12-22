@@ -146,7 +146,7 @@ function lock(approval,proposal,available,reports,options){
   plan.specialists=chosen;
  }
  if(approval.kind==="video"&&approval.values.brand==="sahi"){
-  const directory=path.resolve(process.env.GENSTUDIO_SAHI_REFERENCES_DIR||path.join(root,"brands","sahi","references"));
+  const directory=path.resolve(options?.referencesDirectory||process.env.GENSTUDIO_SAHI_REFERENCES_DIR||path.join(root,"brands","sahi","references"));
   let images=[];
   try{images=fs.readdirSync(directory,{withFileTypes:true}).filter(e=>e.isFile()&&/\.(png|jpe?g|webp|avif)$/i.test(e.name)).map(e=>path.join(directory,e.name)).sort();}catch{}
   plan.brandReferences={directory,images};

@@ -65,7 +65,7 @@ function realRunner(root=ROOT){
   }
  };
 }
-function workshop({home=process.env.GENSTUDIO_WORKSHOP_HOME||path.join(os.homedir(),".genstudio","workshop"),root=ROOT,forms,roadmap,runner}={}){
+function workshop({root=ROOT,home=process.env.GENSTUDIO_WORKSHOP_HOME||path.join(root,".genstudio","workshop"),forms,roadmap,runner}={}){
  home=path.resolve(home);forms??=require("../control/project-form.cjs");roadmap??=require("../control/roadmap.cjs");runner??=realRunner(root);
  function dir(id){if(typeof id!=="string"||!UUID.test(id))throw Error("Geçersiz proje kimliği.");return path.join(home,"jobs",id);}
  const file=id=>path.join(dir(id),"workshop.json");
@@ -101,7 +101,7 @@ function workshop({home=process.env.GENSTUDIO_WORKSHOP_HOME||path.join(os.homedi
   },
   async prepare({id}){
    const record=get(id),base=dir(id);
-   if(record.workspace)return {ok:true,id,workspace:current(record),catalog:await runner.catalog(base),cached:true};
+   if(record.workspace)return {ok:true,id,workspace:current(record),catalog:await runner.catalog(base),setup:record.setup??{},requestedDrive:record.requestedDrive,cached:true};
    const setup=await runner.setup(record.approval,base);
    if(setup.ok!==true)throw Error("Yerel kurulum doğrulanmadı.");
    // Preserve a failed preparation, but do not let a half-created job
@@ -113,7 +113,7 @@ function workshop({home=process.env.GENSTUDIO_WORKSHOP_HOME||path.join(os.homedi
    }
    const result=await runner.prepare(record.job,base);
    if(!result?.ok||typeof result.workspace!=="string")throw Error("Hazırlık gerçek iş kaydı oluşturmadı.");
-   record.workspace=result.workspace;current(record);record.jobHash=crypto.createHash("sha256").update(fs.readFileSync(path.join(record.workspace,"job.json"))).digest("hex");save(file(id),record);
+   record.workspace=result.workspace;record.setup=setup;current(record);record.jobHash=crypto.createHash("sha256").update(fs.readFileSync(path.join(record.workspace,"job.json"))).digest("hex");save(file(id),record);
    return {ok:true,id,workspace:record.workspace,setup,catalog:await runner.catalog(base),missingContext:result.missingContext??[],brain:result.brain??null,requestedDrive:record.requestedDrive};
   },
   async plan({id,proposal},ask){
@@ -121,7 +121,8 @@ function workshop({home=process.env.GENSTUDIO_WORKSHOP_HOME||path.join(os.homedi
    const available=await runner.catalog(dir(id));
    // Reuse the production engine's checked contract. There is no second
    // team-report protocol: native agents deliver actual working files.
-   const plan=roadmap.lock(record.approval,compile(record.approval,proposal,available),available,undefined,{nativeWorkshop:true});
+   const plan=roadmap.lock(record.approval,compile(record.approval,proposal,available),available,undefined,{nativeWorkshop:true,referencesDirectory:record.setup?.brandAssets?.references});
+   if(record.approval.kind==="video"&&record.approval.values.brand==="sahi"&&!plan.brandReferences?.images?.length)throw Error("SAHİ gerçek referans görselleri bulunamadı. Mevcut marka klasörünü kullan; referans uydurma.");
    if(plan.plannedCost!==0)throw Error("Aday sürüm ek ücretli planı yürütmez.");
    if(!ui.accepted(await ask(ui.planText(record.approval,plan),ui.confirmSchema)))return {approved:false,id};
    roadmap.publish(w,plan);
@@ -150,10 +151,10 @@ function workshop({home=process.env.GENSTUDIO_WORKSHOP_HOME||path.join(os.homedi
   },
   async write({id,relative,content}){
    const r=get(id),w=current(r);
-   if(typeof relative!=="string"||path.isAbsolute(relative)||/[\\:*?<>|]/.test(relative)||relative.split("/").some(x=>!x||x==="."||x===".."||x.startsWith(".")))throw Error("Geçersiz proje yolu.");
+   if(typeof relative!=="string"||path.isAbsolute(relative)||/[\\:*?<>|]/.test(relative)||relative.split("/").some(x=>!x||x==="."||x===".."||x.startsWith(".")||/[. ]$/.test(x)||/^(?:CON|PRN|AUX|NUL|COM[1-9]|LPT[1-9])(?:\.|$)/i.test(x)))throw Error("Geçersiz proje yolu.");
    const research=["claims.json","script/material.md"].includes(relative);
    if(!research&&!/^(?:script|scenes|build|assets|audio|parts)\//.test(relative))throw Error("Sistem kaydı veya kapsam dışı dosya.");
-   if(/^(?:script\/sources\/|script\/(?:style|[a-z]+)_context\.md$|parts\/(?:requests|\.receipts|\.decisions)\/)/.test(relative))throw Error("Sistem kaydı yazılamaz.");
+   if(/^(?:script\/sources\/|script\/(?:style|[a-z]+)_context\.md$|parts\/(?:requests|\.receipts|\.decisions)\/)/i.test(relative))throw Error("Sistem kaydı yazılamaz.");
    if(!research&&!r.planHash)throw Error("Önce plan onayı gerekli.");
    if(r.planHash){
     const lock=read(path.join(w,"roadmap.lock.json"));const {sha256,...body}=lock;

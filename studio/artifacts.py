@@ -74,7 +74,7 @@ def story(p, j, draft):
 def source(p, url):
     from research import read
     result = read(url)
-    f = source_path(p, result["url"])
+    f = inside(p, source_path(p, result["url"]).relative_to(p).as_posix(), must_exist=False)
     write_json(f, result)
     return {"ok": True, "url": result["url"], "file": f.relative_to(p).as_posix(), "text": result["text"]}
 

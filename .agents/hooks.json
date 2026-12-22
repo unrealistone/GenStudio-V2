@@ -1,46 +1,13 @@
 {
   "genstudio-control": {
-    "SessionStart": [
-      {
-        "type": "command",
-        "command": "node ../control/hook.cjs antigravity",
-        "timeout": 10
-      }
-    ],
-    "PreInvocation": [
-      {
-        "type": "command",
-        "command": "node ../control/hook.cjs antigravity",
-        "timeout": 30
-      }
-    ],
     "PreToolUse": [
       {
         "matcher": "*",
         "hooks": [
           {
             "type": "command",
-            "command": "node ../control/hook.cjs antigravity",
+            "command": "node ../studio/native-guard.cjs antigravity",
             "timeout": 10
-          }
-        ]
-      }
-    ],
-    "Stop": [
-      {
-        "type": "command",
-        "command": "node ../control/hook.cjs antigravity",
-        "timeout": 30
-      }
-    ],
-    "PostToolUse": [
-      {
-        "matcher": "*",
-        "hooks": [
-          {
-            "type": "command",
-            "command": "node ../control/hook.cjs antigravity",
-            "timeout": 180
           }
         ]
       }

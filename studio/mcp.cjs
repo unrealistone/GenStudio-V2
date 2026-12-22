@@ -19,7 +19,7 @@ const TOOLS=[
  tool("write_artifact","Write a project-local research record or approved production input/output, never system records.",obj({id:str,relative:str,content:{}}))
 ];
 function serve(ops,{input=process.stdin,output=process.stdout}={}){
- let client=null,seq=0,busy=false,closed=false;
+ let client=null,version=VERSION,seq=0,busy=false,closed=false;
  const pending=new Map();
  const send=x=>{if(!closed)output.write(JSON.stringify({jsonrpc:"2.0",...x})+"\n");};
  const fail=(id,code,message)=>send({id,error:{code,message}});
@@ -30,7 +30,7 @@ function serve(ops,{input=process.stdin,output=process.stdout}={}){
   const id="elicitation-"+(++seq);
   return new Promise((resolve,reject)=>{
    pending.set(id,{resolve,reject});
-   send({id,method:"elicitation/create",params:{mode:"form",message,requestedSchema}});
+   send({id,method:"elicitation/create",params:{...(version==="2025-11-25"?{mode:"form"}:{}),message,requestedSchema}});
   });
  }
  async function dispatch(m){
@@ -47,7 +47,8 @@ function serve(ops,{input=process.stdin,output=process.stdout}={}){
   if(!Object.hasOwn(m,"id"))return;
   if(m.method==="initialize"){
    client=m.params?.capabilities??{};
-   return result(m.id,{protocolVersion:VERSION,capabilities:{tools:{}},serverInfo:{name:"genstudio-workshop",version:"0.1.0"}});
+   version=["2025-11-25","2025-06-18"].includes(m.params?.protocolVersion)?m.params.protocolVersion:VERSION;
+   return result(m.id,{protocolVersion:version,capabilities:{tools:{}},serverInfo:{name:"genstudio-workshop",version:"0.1.0"}});
   }
   if(m.method==="ping")return result(m.id,{});
   if(!client)return fail(m.id,-32002,"Initialize required.");

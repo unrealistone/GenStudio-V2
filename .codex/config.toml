@@ -1,0 +1,5 @@
+[mcp_servers.genstudio_workshop]
+command = "node"
+args = ["studio/mcp.cjs"]
+cwd = "."
+tool_timeout_sec = 1800
