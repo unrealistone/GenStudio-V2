@@ -1,0 +1,1 @@
+Original sources from https://github.com/avenoxai/avenoxskills, commit `33f72d428425638db77a617c72a15bdb22083da5`, MIT. Reference only until the platform, dependencies and cost policy have been verified. No upstream scripts are automatically executed or given credentials.
