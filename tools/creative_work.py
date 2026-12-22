@@ -342,6 +342,19 @@ def story_current(project):
     story = p / "01_story_radio.json"
     if not story.is_file():
         return False
+    try:
+        job = read_json(p / "job.json")
+        if job.get("native_workshop"):
+            from production_run import inside
+            receipt = read_json(p / "parts/.receipts/workshop-story.json")
+            deps = receipt.get("dependencies")
+            if receipt.get("job") != job["id"] or receipt.get("sha256") != sha(story) or not isinstance(deps, dict):
+                return False
+            if job.get("news") and not {"claims.json", "script/material.md"} <= set(deps):
+                return False
+            return all(sha(inside(p, rel)) == digest for rel,digest in deps.items())
+    except (OSError, ValueError, KeyError, TypeError, RuntimeError):
+        return False
     for file in (p / "parts" / ".receipts").glob("creative-*.json"):
         try:
             receipt = read_json(file)

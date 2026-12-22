@@ -51,6 +51,7 @@ function realRunner(root=ROOT){
    return python([path.join(root,"tools","production_run.py"),"prepare"],{input:JSON.stringify(spec),env:localEnv(home),timeout:300000});
   },
   async catalog(home){return python([path.join(root,"tools","production_run.py"),"catalog"],{env:localEnv(home),timeout:60000});},
+  async artifact(workspace,request,home){return python([path.join(root,"studio","artifacts.py")],{input:JSON.stringify({project:workspace,...request}),env:localEnv(home),timeout:180000});},
   async part(workspace,request,home){
    const f=path.join(workspace,"parts","requests",crypto.randomUUID()+".json");save(f,request);
    return python([path.join(root,"tools","production_run.py"),"part","--project",workspace,"--request",f],{env:localEnv(home),timeout:180000});
@@ -92,7 +93,7 @@ function workshop({home=process.env.GENSTUDIO_WORKSHOP_HOME||path.join(os.homedi
    if(!spec||!["video","audio","script"].includes(approval.kind))throw Error("Bu atölye adayı yalnız video, ses ve metin işlerini destekliyor.");
    if(approval.values.budget!==0)throw Error("Aday sürüm yalnız 0 ek maliyetle çalışır; ücretli iş başlatılmadı.");
    const id=approval.formId;
-   const job={...spec,id,brief:forms.brief(approval),managed_host:true,native_host:true,drive:false};
+   const job={...spec,id,brief:forms.brief(approval),managed_host:true,native_host:true,native_workshop:true,drive:false};
    const record={approval,job,requestedDrive:Boolean(spec.drive),workspace:null,planHash:null,jobHash:null};
    save(file(id),record);
    return {approved:true,id,approval};
@@ -126,6 +127,7 @@ function workshop({home=process.env.GENSTUDIO_WORKSHOP_HOME||path.join(os.homedi
    record.planHash=plan.sha256;save(file(id),record);
    return {approved:true,id,workspace:w,planHash:plan.sha256};
   },
+  async source({id,url}){const r=get(id),w=current(r);return runner.artifact(w,{operation:"source",url},dir(id));},
   async context({id,phase}){
    const r=get(id),w=current(r),j=read(path.join(w,"job.json")),entry=j.phase_contexts?.[phase];
    if(!entry)throw Error("Bu uzmanlık bu görevde yok.");
@@ -173,6 +175,7 @@ function workshop({home=process.env.GENSTUDIO_WORKSHOP_HOME||path.join(os.homedi
    if(request.retake)throw Error("Aday sürüm yeni ses çağrısı için otomatik tekrar yapmaz.");
    // Existing runner checks exact typed operator, outputs, dependencies,
    // skills, real media and budget. Never accept arbitrary shell commands.
+   if(request.operation==="story")return runner.artifact(w,{operation:"story",draft:request.source},dir(id));
    const result=await runner.run(w,request,dir(id));
    return result;
   },

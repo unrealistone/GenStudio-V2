@@ -313,7 +313,7 @@ def execute(project, request, *, _compiled=False):
     if planned and q["operation"] == "voice":
         if q.get("retake"):
             error("Aynı ücretli seslendirme için yeni çağrı yol haritasında ayrı yetki gerektirir.")
-    if j.get("creative_protocol") and not _compiled and q.get("operation") in ("render", "score") and chosen["id"] in ("web-canvas","web-page","givemotion","ft-motion","reelforge-gpu","ft-score","hyperframes"):
+    if j.get("creative_protocol") and not j.get("native_workshop") and not _compiled and q.get("operation") in ("render", "score") and chosen["id"] in ("web-canvas","web-page","givemotion","ft-motion","reelforge-gpu","ft-score","hyperframes"):
         source = pr.inside(p,q["source"])
         if source.relative_to(p).parts[0] in ("scenes","build","audio"):
             error("Yazılan sahne, seçilen yaratıcı kararın artifact/operator girdisiyle yürütülür.")
