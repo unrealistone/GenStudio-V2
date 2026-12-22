@@ -52,7 +52,8 @@ def setup(approval):
         if any(not importlib.util.find_spec(m) for m in missing):
             return {"ok":False,"error":"Yerel Python kurulumu doğrulanamadı."}
         changes.extend(missing)
-    return {"ok": True, "installed": changes, "givemotion": motion}
+    from studio_brand_assets import inventory
+    return {"ok": True, "installed": changes, "givemotion": motion, "brandAssets": inventory() if values.get("brand")=="sahi" else {}}
 
 if __name__ == "__main__":
     p = argparse.ArgumentParser()

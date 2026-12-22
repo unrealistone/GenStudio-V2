@@ -16,6 +16,8 @@ ROOT = Path(__file__).resolve().parents[1]
 # The same registry supplies discovery, context and execution. Source format
 # determines compatibility; the video genre never fixes a universal engine.
 OPERATORS = (
+    ('sahi-color', 'palette', 'color_palette.py', 'color', 'none', '.json', ()),
+    ('sahi-type', 'typography', 'type_system.py', 'typography', 'none', '.json', ()),
     ('image-source', 'media', 'media_fetch.py', 'footage', 'image', 'directory', ('image',)),
     ('video-source', 'media', 'footage_fetch.py', 'footage', 'video', 'directory', ('video',)),
     ('givemotion', 'render', 'givemotion_render.py', 'motion-craft', '.html', '.mp4', ('givemotion',)),
@@ -44,6 +46,9 @@ def tool_path(tool):
 
 
 def available(tool, operator=None):
+    if tool == 'type_system.py':
+        from studio_brand_assets import locate
+        return locate('fonts') is not None
     if tool == 'motion_engines.py':
         from motion_engines import ready
         return ready(operator)
@@ -173,7 +178,7 @@ def read_part(project, request):
     from production_run import inside, read_json
     if not isinstance(request, dict):
         request = read_json(inside(project, request))
-    allowed = {'id','operation','feature','source','output','query','duration','fps','retake','music','audio','captions','sfx_plan','style','language','sources','limit','font','primary_hex','highlight_hex','outline_hex','max_words','mode','html','genre','technique','domain','inputs','bpm','first','event_times'}
+    allowed = {'mood','theme','harmony','subject_hex','extract_from','avoid_pair','guest','aesthetic','id','operation','feature','source','output','query','duration','fps','retake','music','audio','captions','sfx_plan','style','language','sources','limit','font','primary_hex','highlight_hex','outline_hex','max_words','mode','html','genre','technique','domain','inputs','bpm','first','event_times'}
     if not isinstance(request, dict) or set(request) - allowed:
         unknown = sorted(set(request) - allowed) if isinstance(request, dict) else []
         error('İş parçası alanları geçersiz.' + (' Tanınmayan alan: ' + ', '.join(unknown) if unknown else ''))
@@ -188,7 +193,7 @@ def context(project, job, request, chosen):
     """
     from production_run import sha
     skill = chosen['skill']
-    phase = {'audio-edit':'audio','footage':'visual','motion-craft':'visual','visuals':'visual','subtitles':'subtitles','director':'director','critic':'quality'}.get(skill,'director')
+    phase = {'audio-edit':'audio','footage':'visual','motion-craft':'visual','visuals':'visual','color':'visual','typography':'visual','subtitles':'subtitles','director':'director','critic':'quality'}.get(skill,'director')
     texts, files, warnings = [], [], []
     seen = set()
     def add(file, label, expected=None):
@@ -208,7 +213,7 @@ def context(project, job, request, chosen):
             warnings.append(label + ': erişilemedi')
     add(ROOT/'.agents'/'skills'/('genstudio-'+skill)/'SKILL.md', 'Skill: '+skill)
     from roadmap_guard import load_plan
-    if job.get('projectForm') and (project / 'roadmap.lock.json').is_file():
+    if not job.get('native_workshop') and job.get('projectForm') and (project / 'roadmap.lock.json').is_file():
         locked = load_plan(project, job)
         for step in locked['steps']:
             if any(op.endswith('@' + chosen['id']) for op in step['operations'] + [f['operation'] for f in step.get('fallbacks', [])]):
@@ -231,7 +236,7 @@ def context(project, job, request, chosen):
     if chosen['operation'] == 'voice':
         item = job.get('phase_contexts', {}).get('script')
         if item: add(project/item['path'], 'Onaylı anlatım', item['sha256'])
-    stages = {'media':'visual-research','render':'motion','subtitles':'subtitles','transcribe':'edit','cutout':'design','depth':'3d','audio':'audio','score':'audio','review':'quality','voice':'voice','assemble':'edit','finish':'quality','timeline':'edit'}
+    stages = {'palette':'design','typography':'design','media':'visual-research','render':'motion','subtitles':'subtitles','transcribe':'edit','cutout':'design','depth':'3d','audio':'audio','score':'audio','review':'quality','voice':'voice','assemble':'edit','finish':'quality','timeline':'edit'}
     lc = dict(job.get('learning_context') or {})
     lc.update({k:request[k] for k in ('genre','technique','domain') if isinstance(request.get(k),str)})
     lc['tool'] = chosen['tool']
@@ -351,7 +356,12 @@ def _execute_selected(p, j, q, prepared, planned, planned_output):
     def cmd(*args):
         return [sys.executable,tool_path(tool),*args]
     argv=None; output=None; result=None
-    if op=='voice':
+    if op in ('palette','typography'):
+        from studio_brand_assets import build_brand_output
+        output, result = build_brand_output(p, j, q, op)
+        remember(p,j,planned,planned_output,result,actual)
+        return {**result,'part':q['id'],'operation':op,'selected':chosen['id'],'tool':tool}
+    elif op=='voice':
         result=pr.voice(p,q.get('style',''),str(src('music')) if q.get('music') else None,q.get('source'),bool(q.get('retake')))
     elif op=='assemble':
         result=pr.assemble(p,str(src()),str(src('audio')) if q.get('audio') else None,str(dst()),q.get('captions'),fps=fps())

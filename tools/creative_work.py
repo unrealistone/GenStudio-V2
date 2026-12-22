@@ -343,7 +343,7 @@ def story_current(project):
     if not story.is_file():
         return False
     try:
-        job = read_json(p / "job.json")
+        job = read_json(p / "job.json") if (p / "job.json").is_file() else {}
         if job.get("native_workshop"):
             from production_run import inside
             receipt = read_json(p / "parts/.receipts/workshop-story.json")

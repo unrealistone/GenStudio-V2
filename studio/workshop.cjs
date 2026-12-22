@@ -2,6 +2,7 @@
 const fs=require("node:fs"),path=require("node:path"),os=require("node:os"),crypto=require("node:crypto");
 const {spawn}=require("node:child_process");
 const ui=require("./contract.cjs");
+const {compile}=require("./plan.cjs");
 const ROOT=path.resolve(__dirname,"..");
 const UUID=/^[a-f0-9]{8}-[a-f0-9]{4}-[a-f0-9]{4}-[a-f0-9]{4}-[a-f0-9]{12}$/i;
 function save(file,data){
@@ -100,7 +101,7 @@ function workshop({home=process.env.GENSTUDIO_WORKSHOP_HOME||path.join(os.homedi
   },
   async prepare({id}){
    const record=get(id),base=dir(id);
-   if(record.workspace)return {ok:true,workspace:current(record),catalog:await runner.catalog(base),cached:true};
+   if(record.workspace)return {ok:true,id,workspace:current(record),catalog:await runner.catalog(base),cached:true};
    const setup=await runner.setup(record.approval,base);
    if(setup.ok!==true)throw Error("Yerel kurulum doğrulanmadı.");
    // Preserve a failed preparation, but do not let a half-created job
@@ -120,7 +121,7 @@ function workshop({home=process.env.GENSTUDIO_WORKSHOP_HOME||path.join(os.homedi
    const available=await runner.catalog(dir(id));
    // Reuse the production engine's checked contract. There is no second
    // team-report protocol: native agents deliver actual working files.
-   const plan=roadmap.lock(record.approval,proposal,available,undefined,{nativeWorkshop:true});
+   const plan=roadmap.lock(record.approval,compile(record.approval,proposal,available),available,undefined,{nativeWorkshop:true});
    if(plan.plannedCost!==0)throw Error("Aday sürüm ek ücretli planı yürütmez.");
    if(!ui.accepted(await ask(ui.planText(record.approval,plan),ui.confirmSchema)))return {approved:false,id};
    roadmap.publish(w,plan);
@@ -143,7 +144,9 @@ function workshop({home=process.env.GENSTUDIO_WORKSHOP_HOME||path.join(os.homedi
    const lock=read(path.join(w,"roadmap.lock.json"));
    const {sha256,...body}=lock;
    if(sha256!==r.planHash||crypto.createHash("sha256").update(JSON.stringify(body)).digest("hex")!==sha256)throw Error("Onaylı plan değişti.");
-   return runner.part(w,request,dir(id));
+   const result=await runner.part(w,request,dir(id));
+   if(result?.context?.text){const {text,...rest}=result.context;return {...result,context:rest};}
+   return result;
   },
   async write({id,relative,content}){
    const r=get(id),w=current(r);

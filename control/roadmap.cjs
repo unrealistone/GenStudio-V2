@@ -12,7 +12,7 @@ const roles={
   role("direction","Yönetmen / sanat yönetmeni","video direction storyboard visual narrative brand typography color",["plan"]),
   role("research","Araştırmacı","research source fact verification footage references",["research"]),
   role("script","Senarist","narrative script writing story polish",["creative:script"]),
-  role("visual","Görsel tasarım ve sahne sorumlusu","motion graphics render compositing footage source 3D design",["plan","creative:visual","media","render","cutout","depth","native"]),
+  role("visual","Görsel tasarım ve sahne sorumlusu","motion graphics render compositing footage source 3D design",["plan","creative:visual","media","render","cutout","depth","palette","typography","native"]),
   role("audio","Ses tasarımcısı / miks mühendisi","voice sound design audio analysis music effects mixing mastering",["plan","creative:audio","voice","audio","score","transcribe","native"]),
   role("editing","Kurgucu","editing timeline pacing subtitles assembly",["subtitles","timeline","assemble"]),
   role("quality","Kalite kontrol ve teslim","critic video technical review quality delivery",["review","finish"])
@@ -102,6 +102,7 @@ function validate(approval,proposal,available,{nativeWorkshop=false}={}){
   pass(STR(s.tool)&&Array.isArray(s.dependsOn)&&s.dependsOn.every(x=>typeof x==="string"),"Araç ve bağımlılıklar gerekli: "+s.id);
   pass(Array.isArray(s.inputs)&&s.inputs.every(STR),"İhtiyaç duyulan girdiler gerekli: "+s.id);
   pass(Array.isArray(s.outputs)&&s.outputs.length&&s.outputs.every(x=>STR(x)&&!path.isAbsolute(x)&&!x.split(/[\\/]/).includes("..")&&!/[\\:*?<>|]/.test(x)),"Proje içi çıktı yolları gerekli: "+s.id);
+  if(nativeWorkshop)pass(s.outputs.every(o=>!/(?:^|\/)(?:\.git|\.genstudio|\.receipts|\.decisions)(?:\/|$)|^(?:job\.json|plan\.json|BRIEF\.md|PROJECT\.md|roadmap\.lock\.json|script\/sources\/|script\/(?:style|[a-z]+)_context\.md)/i.test(o)),"Korunan çıktı yolu.");
   if(s.operations[0]==="plan")pass(s.outputs.every(o=>/\.(?:md|json|txt)$/i.test(o)),"Planlama çıktısı belge olmalı: "+s.id);
   if(s.operations[0].includes("@")||s.operations[0].startsWith("creative:"))pass(s.outputs.length===1,"Kayıtlı işlem için tek doğrulanabilir ana çıktı gerekli; diğer işlemler ayrı adım olmalı: "+s.id);
   for(const output of s.outputs){pass(!outputs.has(output),"İki adım aynı çıktıya sahip: "+output);outputs.add(output);}
@@ -124,6 +125,10 @@ function validate(approval,proposal,available,{nativeWorkshop=false}={}){
  if(approval.kind==="video"){
   for(const op of ["creative:script","assemble","finish"])pass(hasOperation(op),"Zorunlu video işlemi eksik: "+op);
   pass(hasOperation("render")||steps.some(s=>["visual","motion","footage","animation3d","vfx"].includes(s.role)&&s.operations.includes("native")),"Gerçek görüntü üretim operatörü gerekli.");
+  if(nativeWorkshop&&approval.values.brand==="sahi"){
+   pass(outputFor("palette","color_script.json"),"SAHİ renk üreticisi gerekli.");
+   pass(outputFor("typography","type_script.json"),"SAHİ gerçek font üreticisi gerekli.");
+  }
   pass(outputFor("finish","critic/job_delivery.json"),"Mevcut teslim doğrulama kaydı zorunludur.");
   pass(steps.some(s=>s.operations.some(o=>o.startsWith("assemble@"))&&s.outputs.some(o=>/^exports\/[^/]+\.mp4$/.test(o))),"Kurgu gerçek MP4 teslim çıktısı üretmeli.");
   const end=steps.find(s=>s.operations.some(o=>o.split("@")[0]==="finish"));
