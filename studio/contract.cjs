@@ -46,7 +46,7 @@ function planText(approval,plan){
   "Konu: "+v.topic,
   [v.brand,v.channel,v.aspect,v.duration==null?"Süre: otomatik":v.duration+" sn",v.voice].filter(Boolean).join(" · "),
   "Ek ücret üst sınırı: "+plan.plannedCost+" USD",
-  ...plan.steps.map(s=>s.id+": "+s.goal+"\nYöntem: "+s.method+" / "+s.tool+"\nKararlar: "+s.decisions.join("; ")+"\nÇıktı: "+s.outputs.join(", ")+"\nKabul: "+s.acceptance.map(a=>a.measure+" = "+a.target).join("; "))
+  ...plan.steps.map(s=>s.id+": "+s.goal+"\nYöntem: "+s.method+" / "+s.tool+"\nKararlar: "+s.decisions.join("; ")+"\nGirdi: "+s.inputs.join(", ")+"\nÇıktı: "+s.outputs.join(", ")+"\nBağımlılık: "+s.dependsOn.join(", ")+"\nKabul: "+s.acceptance.map(a=>a.measure+" = "+a.target).join("; "))
  ].join("\n\n");
 }
 module.exports={formSchema,responseValues,confirmSchema,accepted,planText};

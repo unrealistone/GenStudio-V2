@@ -51,6 +51,10 @@ function realRunner(root=ROOT){
    return python([path.join(root,"tools","production_run.py"),"prepare"],{input:JSON.stringify(spec),env:localEnv(home),timeout:300000});
   },
   async catalog(home){return python([path.join(root,"tools","production_run.py"),"catalog"],{env:localEnv(home),timeout:60000});},
+  async part(workspace,request,home){
+   const f=path.join(workspace,"parts","requests",crypto.randomUUID()+".json");save(f,request);
+   return python([path.join(root,"tools","production_run.py"),"part","--project",workspace,"--request",f],{env:localEnv(home),timeout:180000});
+  },
   async status(workspace,home){return python([path.join(root,"tools","production_run.py"),"roadmap-status","--project",workspace],{env:localEnv(home),timeout:60000});},
   async run(workspace,request,home){
    const file=path.join(workspace,"parts","requests",crypto.randomUUID()+".json");
@@ -68,7 +72,8 @@ function workshop({home=process.env.GENSTUDIO_WORKSHOP_HOME||path.join(os.homedi
   if(!record.workspace)throw Error("Önce yerel hazırlığı tamamla.");
   const w=fs.realpathSync(record.workspace),base=fs.realpathSync(dir(record.approval.formId));
   if(!within(base,w))throw Error("Proje yerel çalışma alanından çıkıyor.");
-  const j=read(path.join(w,"job.json"));
+  const jobFile=path.join(w,"job.json"),j=read(jobFile);
+  if(record.jobHash&&crypto.createHash("sha256").update(fs.readFileSync(jobFile)).digest("hex")!==record.jobHash)throw Error("Onaylı iş kaydı değişti.");
   if(j.id!==record.approval.formId||j.projectForm!==record.approval.formId||JSON.stringify(j.approvedForm)!==JSON.stringify(record.approval))throw Error("İş kaydı onaylı projeyle eşleşmiyor.");
   return w;
  }
@@ -88,7 +93,7 @@ function workshop({home=process.env.GENSTUDIO_WORKSHOP_HOME||path.join(os.homedi
    if(approval.values.budget!==0)throw Error("Aday sürüm yalnız 0 ek maliyetle çalışır; ücretli iş başlatılmadı.");
    const id=approval.formId;
    const job={...spec,id,brief:forms.brief(approval),managed_host:true,native_host:true,drive:false};
-   const record={approval,job,requestedDrive:Boolean(spec.drive),workspace:null,planHash:null};
+   const record={approval,job,requestedDrive:Boolean(spec.drive),workspace:null,planHash:null,jobHash:null};
    save(file(id),record);
    return {approved:true,id,approval};
   },
@@ -106,20 +111,57 @@ function workshop({home=process.env.GENSTUDIO_WORKSHOP_HOME||path.join(os.homedi
    }
    const result=await runner.prepare(record.job,base);
    if(!result?.ok||typeof result.workspace!=="string")throw Error("Hazırlık gerçek iş kaydı oluşturmadı.");
-   record.workspace=result.workspace;current(record);save(file(id),record);
-   return {ok:true,workspace:record.workspace,setup,catalog:await runner.catalog(base),missingContext:result.missingContext??[],brain:result.brain??null,requestedDrive:record.requestedDrive};
+   record.workspace=result.workspace;current(record);record.jobHash=crypto.createHash("sha256").update(fs.readFileSync(path.join(record.workspace,"job.json"))).digest("hex");save(file(id),record);
+   return {ok:true,id,workspace:record.workspace,setup,catalog:await runner.catalog(base),missingContext:result.missingContext??[],brain:result.brain??null,requestedDrive:record.requestedDrive};
   },
   async plan({id,proposal},ask){
    const record=get(id),w=current(record);
    const available=await runner.catalog(dir(id));
    // Reuse the production engine's checked contract. There is no second
    // team-report protocol: native agents deliver actual working files.
-   const plan=roadmap.lock(record.approval,proposal,available);
+   const plan=roadmap.lock(record.approval,proposal,available,undefined,{nativeWorkshop:true});
    if(plan.plannedCost!==0)throw Error("Aday sürüm ek ücretli planı yürütmez.");
    if(!ui.accepted(await ask(ui.planText(record.approval,plan),ui.confirmSchema)))return {approved:false,id};
    roadmap.publish(w,plan);
    record.planHash=plan.sha256;save(file(id),record);
    return {approved:true,id,workspace:w,planHash:plan.sha256};
+  },
+  async context({id,phase}){
+   const r=get(id),w=current(r),j=read(path.join(w,"job.json")),entry=j.phase_contexts?.[phase];
+   if(!entry)throw Error("Bu uzmanlık bu görevde yok.");
+   const target=fs.realpathSync(path.resolve(w,entry.path));
+   if(!within(w,target))throw Error("Geçersiz bağlam yolu.");
+   const body=fs.readFileSync(target);
+   if(crypto.createHash("sha256").update(body).digest("hex")!==entry.sha256)throw Error("Bağlam değişti.");
+   return {path:target,text:body.toString("utf8")};
+  },
+  async part({id,request}){
+   const r=get(id),w=current(r);
+   if(!r.planHash)throw Error("Üretim planı onaylanmadı.");
+   const lock=read(path.join(w,"roadmap.lock.json"));
+   const {sha256,...body}=lock;
+   if(sha256!==r.planHash||crypto.createHash("sha256").update(JSON.stringify(body)).digest("hex")!==sha256)throw Error("Onaylı plan değişti.");
+   return runner.part(w,request,dir(id));
+  },
+  async write({id,relative,content}){
+   const r=get(id),w=current(r);
+   if(typeof relative!=="string"||path.isAbsolute(relative)||/[\\:*?<>|]/.test(relative)||relative.split("/").some(x=>!x||x==="."||x===".."||x.startsWith(".")))throw Error("Geçersiz proje yolu.");
+   const research=["claims.json","script/material.md"].includes(relative);
+   if(!research&&!/^(?:script|scenes|build|assets|audio|parts)\//.test(relative))throw Error("Sistem kaydı veya kapsam dışı dosya.");
+   if(/^(?:script\/sources\/|script\/(?:style|[a-z]+)_context\.md$|parts\/(?:requests|\.receipts|\.decisions)\/)/.test(relative))throw Error("Sistem kaydı yazılamaz.");
+   if(!research&&!r.planHash)throw Error("Önce plan onayı gerekli.");
+   if(r.planHash){
+    const lock=read(path.join(w,"roadmap.lock.json"));const {sha256,...body}=lock;
+    if(sha256!==r.planHash||crypto.createHash("sha256").update(JSON.stringify(body)).digest("hex")!==sha256)throw Error("Onaylı plan değişti.");
+    if(!research&&!lock.steps.some(s=>s.inputs.includes(relative)||s.outputs.includes(relative)||s.outputs.some(o=>o.endsWith("/")&&relative.startsWith(o))))throw Error("Dosya plan kapsamı dışında.");
+   }
+   const target=path.resolve(w,relative);if(!within(w,target))throw Error("Proje dışı dosya.");
+   for(let d=target;d!==w;d=path.dirname(d))if(fs.existsSync(d)&&fs.lstatSync(d).isSymbolicLink())throw Error("Sembolik bağlantı hedefi.");
+   const data=typeof content==="string"?content:JSON.stringify(content,null,2);
+   if(typeof data!=="string"||Buffer.byteLength(data)>2*1024*1024)throw Error("Dosya içeriği geçersiz.");
+   fs.mkdirSync(path.dirname(target),{recursive:true});
+   const tmp=target+"."+crypto.randomUUID()+".tmp";fs.writeFileSync(tmp,data,"utf8");fs.renameSync(tmp,target);
+   return {ok:true,path:target};
   },
   async run({id,request}){
    const record=get(id),w=current(record);

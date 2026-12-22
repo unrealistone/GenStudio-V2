@@ -70,7 +70,7 @@ function candidateList(approval){
    external:select({...inventory,items:external},query,5).items.map(i=>({kind:i.kind,path:i.entry,availability:i.availability}))};
  });
 }
-function validate(approval,proposal,available){
+function validate(approval,proposal,available,{nativeWorkshop=false}={}){
  pass(approval?.formId&&proposal?.formId===approval.formId,"Yol haritası onaylı form ile eşleşmeli.");
  pass(Array.isArray(proposal.steps)&&proposal.steps.length>0,"Yol haritasında uzman adımları gerekli.");
  const expected=required(approval),steps=proposal.steps,ids=new Set(),outputs=new Set();
@@ -116,7 +116,7 @@ function validate(approval,proposal,available){
  const seen=new Set(),visiting=new Set();
  function visit(id){pass(ids.has(id),"Bilinmeyen bağımlılık: "+id);pass(!visiting.has(id),"Döngüsel bağımlılık: "+id);if(seen.has(id))return;visiting.add(id);steps.find(s=>s.id===id).dependsOn.forEach(visit);visiting.delete(id);seen.add(id);}
  for(const s of steps)visit(s.id);
- for(const r of expected)pass(steps.some(s=>s.role===r.id),"Uzmanlık planı eksik: "+r.label);
+ if(!nativeWorkshop)for(const r of expected)pass(steps.some(s=>s.role===r.id),"Uzmanlık planı eksik: "+r.label);
  const hasOperation=op=>steps.some(s=>s.operations.some(o=>o===op||o.startsWith(op+"@")));
  const outputFor=(op,output)=>steps.some(s=>s.operations.some(o=>o===op||o.startsWith(op+"@"))&&s.outputs.includes(output));
  if(["video","script"].includes(approval.kind))pass(outputFor("creative:script","01_story_radio.json"),"Senaryo çıktısı mevcut yaratıcı derleyiciyle uyumlu olmalı.");
@@ -133,8 +133,8 @@ function validate(approval,proposal,available){
  }
  return {version:1,approval,steps,plannedCost:Math.round(budget*100)/100};
 }
-function lock(approval,proposal,available,reports){
- const plan=validate(approval,proposal,available);
+function lock(approval,proposal,available,reports,options){
+ const plan=validate(approval,proposal,available,options);
  if(reports!==undefined){
   const {chosen,missing}=team.choose(approval,required(approval),reports);
   pass(!missing.length,"Gerçek uzman çıktısı eksik: "+missing.map(g=>g.labels.join(" / ")).join("; "));

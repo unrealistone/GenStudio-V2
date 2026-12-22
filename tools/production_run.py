@@ -698,8 +698,8 @@ def voice(project, style="", music=None, source=None, retake=False):
             reuse = True
     if not reuse:
         existing_bridge = (p / "audio" / "bridge_tts_request.json").is_file()
-        client = modal_voice_client()
         mode = os.environ.get("GENSTUDIO_MODAL_BRIDGE")
+        client = None if mode == "0" else modal_voice_client()
         # Use the already configured cloud transport first. A blocked Google
         # endpoint is detected before the single paid request, never after it.
         if mode == "0" or (not existing_bridge and not client and mode != "1" and direct_gemini_available()):

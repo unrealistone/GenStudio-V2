@@ -12,7 +12,10 @@ const TOOLS=[
  tool("prepare","Prepare the approved local project; install needed existing local dependencies and return actual capabilities.",obj({id:str})),
  tool("approve_plan","Show the actual shared production plan to the user once; publish only after an affirmative form response.",obj({id:str,proposal:{type:"object"}})),
  tool("execute","Execute a registered production operation under the approved plan. No arbitrary shell or cloud fallback.",obj({id:str,request:{type:"object"}})),
- tool("status","Read existing project and checked progress without invoking a model.",obj({id:str}))
+ tool("status","Read existing project and checked progress without invoking a model.",obj({id:str})),
+ tool("context","Read only the selected actual phase context.",obj({id:str,phase:str})),
+ tool("prepare_part","Prepare an actual production input or select its registered operator after plan approval.",obj({id:str,request:{type:"object"}})),
+ tool("write_artifact","Write a project-local research record or approved production input/output, never system records.",obj({id:str,relative:str,content:{}}))
 ];
 function serve(ops,{input=process.stdin,output=process.stdout}={}){
  let client=null,seq=0,busy=false,closed=false;
@@ -55,7 +58,7 @@ function serve(ops,{input=process.stdin,output=process.stdout}={}){
   if(busy)return toolResult(m.id,{error:"Başka atölye işlemi sürüyor; aynı işlemi tekrarlama."},true);
   busy=true;
   try{
-   const method={open_project:"open",prepare:"prepare",approve_plan:"plan",execute:"run",status:"status"}[name];
+   const method={open_project:"open",prepare:"prepare",approve_plan:"plan",execute:"run",status:"status",context:"context",prepare_part:"part",write_artifact:"write"}[name];
    toolResult(m.id,await ops[method](args,ask));
   }catch(e){toolResult(m.id,{ok:false,error:String(e.message).slice(0,1500)},true);}
   finally{busy=false;}

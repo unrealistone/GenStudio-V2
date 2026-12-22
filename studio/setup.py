@@ -46,7 +46,12 @@ def setup(approval):
         modules.append("faster_whisper")
     missing = [x for x in modules if not importlib.util.find_spec(x)]
     if missing:
-        return {"ok": False, "error": "Yerel Python modülleri eksik: " + ", ".join(missing), "installed": changes}
+        packages = {"PIL":"pillow>=10.0.0","numpy":"numpy>=1.26.0","faster_whisper":"faster-whisper>=1.0.3"}
+        call([sys.executable, "-m", "pip", "install", "--disable-pip-version-check", *[packages[m] for m in missing]])
+        importlib.invalidate_caches()
+        if any(not importlib.util.find_spec(m) for m in missing):
+            return {"ok":False,"error":"Yerel Python kurulumu doğrulanamadı."}
+        changes.extend(missing)
     return {"ok": True, "installed": changes, "givemotion": motion}
 
 if __name__ == "__main__":
